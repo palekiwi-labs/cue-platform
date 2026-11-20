@@ -662,9 +662,14 @@ export class WalkthroughView implements Component {
     };
     const pushGrouped = (markdown: string): void => {
       let group: string[] = [];
+      let first = true;
       for (const line of [...markdownRows(markdown, pw), ""]) {
         if (line.trim() === "") {
-          if (group.length > 0) pushBlock(group);
+          if (group.length > 0) {
+            if (!first) push("");
+            first = false;
+            pushBlock(group);
+          }
           group = [];
         } else group.push(line);
       }
