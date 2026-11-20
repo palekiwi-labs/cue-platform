@@ -262,3 +262,43 @@ test("scrolling the focused step off screen moves focus to the first visible ste
     Object.defineProperty(process.stdout, "rows", { value: rows, configurable: true });
   }
 });
+
+test("focus is on by default; f toggles dimming outside the focused step", () => {
+  const rows = process.stdout.rows;
+  Object.defineProperty(process.stdout, "rows", { value: 60, configurable: true });
+  try {
+    const v = view(v2, [[`${HEAD}:p.rb`, lines(6, "new")], [`${BASE}:p.rb`, lines(6, "old")], [`${BASE}:q.rb`, lines(2, "q")], [`${OTHER}:p.rb`, lines(1, "mid")]]);
+    const row = (needle: string): string => v.render(140).map((l) => (l.split("│")[0] ?? "")).find((l) => stripTerminalSequences(l).includes(needle)) ?? "";
+    press(v, CTRL_DOWN, CTRL_DOWN, CTRL_DOWN, CTRL_DOWN);
+    v.render(140);
+    press(v, DOWN, DOWN);
+    assert.ok(row("Now it is per person.") !== "" && !row("Now it is per person.").startsWith("  \x1b[2m"));
+    assert.ok(row("Before, rounding was here.").startsWith("  \x1b[2m"));
+    press(v, "f");
+    assert.ok(!row("Before, rounding was here.").startsWith("  \x1b[2m"));
+    press(v, "f");
+    assert.ok(row("Before, rounding was here.").startsWith("  \x1b[2m"));
+  } finally {
+    Object.defineProperty(process.stdout, "rows", { value: rows, configurable: true });
+  }
+});
+
+test("up/down step blocks on the overview and chunk pages", () => {
+  const v = view(v1, []);
+  const row = (needle: string): string => v.render(140).map((l) => (l.split("│")[0] ?? "")).find((l) => stripTerminalSequences(l).includes(needle)) ?? "";
+  assert.ok(!row("Chunk intro.").startsWith("  \x1b[2m"));
+  assert.ok(row("Second chunk").startsWith("  \x1b[2m"));
+  press(v, DOWN, DOWN);
+  assert.ok(!row("Second chunk").startsWith("  \x1b[2m"));
+  press(v, CTRL_DOWN);
+  assert.ok(row("Alpha").startsWith("  \x1b[2m"));
+  press(v, DOWN);
+  assert.ok(!row("Alpha").startsWith("  \x1b[2m"));
+  assert.ok(row("Beta").startsWith("  \x1b[2m") || row("Beta") === "");
+  press(v, "f");
+  assert.ok(!row("Beta").startsWith("  \x1b[2m"));
+});
+
+function press(v: WalkthroughView, ...keys: string[]): void {
+  for (const k of keys) v.handleInput(k);
+}
