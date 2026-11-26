@@ -45,12 +45,6 @@ function trimBlank(lines: string[]): string[] {
   return lines.slice(a, b)
 }
 
-function sourceText(chunk: SourceChunk): string {
-  if (chunk.indent === 0) return chunk.text
-  const pad = " ".repeat(chunk.indent)
-  return chunk.text.split("\n").map((l) => (l.trim() === "" ? l : pad + l)).join("\n")
-}
-
 function renderChunk(chunk: SourceChunk, inner: number, markdown: MarkdownTheme): string[] {
   const indent = Math.min(chunk.indent, Math.max(0, inner - 1))
   const pad = " ".repeat(indent)
@@ -296,7 +290,7 @@ export class TurnReader implements Component {
             }
           }
         }
-        body.chunks.push({ start, end: body.lines.length - 1, key, quote: sourceText(chunk), text: chunk.text, note })
+        body.chunks.push({ start, end: body.lines.length - 1, key, quote: chunk.text, text: chunk.text, note })
       }
     })
     this.current = Math.min(this.current, Math.max(0, body.chunks.length - 1))

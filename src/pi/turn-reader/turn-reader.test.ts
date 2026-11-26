@@ -447,6 +447,17 @@ describe("TurnReader chunk comments", () => {
     }
   })
 
+  test("a comment on a list item continuation quotes the dedented source", () => {
+    const comments = new TurnComments()
+    const reader = open(["1. Step\n\n   More about it.\n   Second line."], comments)
+    reader.move(1)
+    reader.render(60)
+    reader.comment(editor())
+    type(reader, "why?")
+    reader.composeInput("\r")
+    expect(comments.entries()).toEqual([["0:1", { quote: "More about it.\nSecond line.", text: "why?" }]])
+  })
+
   test("c composes on the focused chunk and enter saves it inline under the chunk", () => {
     const comments = new TurnComments()
     const reader = open(["one\n\ntwo"], comments)
