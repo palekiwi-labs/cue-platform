@@ -72,6 +72,8 @@ describe("footer and env", () => {
     expect(sessionStatusText(undefined, undefined)).toBeUndefined()
     expect(sessionStatusText("o/r/c", undefined)).toBe("c")
     expect(sessionStatusText("o/r/c", "o/r/c/task/a.md")).toBe("c / a")
+    expect(sessionStatusText("o/r/c", "o/r/c/task/a.md", "build")).toBe("c / a [build]")
+    expect(sessionStatusText("o/r/c", undefined, "build")).toBe("c")
   })
 
   test("sets CUE_TASK and the footer, red no context without one", () => {
@@ -86,12 +88,13 @@ describe("footer and env", () => {
     }
     let branch: unknown[] = [link("o/r/c"), task("o/r/c/task/a.md")]
     const ctx = { hasUI: true, ui, sessionManager: { getBranch: () => branch as never } }
-    syncSessionState(ctx, env)
+    const kindOf = () => "review"
+    syncSessionState(ctx, env, kindOf)
     expect(env.CUE_TASK).toBe("o/r/c/task/a.md")
     branch = []
-    syncSessionState(ctx, env)
+    syncSessionState(ctx, env, kindOf)
     expect(env.CUE_TASK).toBeUndefined()
-    expect(statuses).toEqual(["c / a", "<red>no context</red>"])
+    expect(statuses).toEqual(["c / a [review]", "<red>no context</red>"])
   })
 })
 

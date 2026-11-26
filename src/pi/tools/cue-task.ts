@@ -43,6 +43,22 @@ const parameters = Type.Object({
       { description: "Priority of the task. The only scheduling field. Default: normal." },
     ),
   ),
+  kind: Type.Optional(
+    Type.Union(
+      [
+        Type.Literal("research"),
+        Type.Literal("design"),
+        Type.Literal("build"),
+        Type.Literal("review"),
+        Type.Literal("learn"),
+      ],
+      {
+        description:
+          "Kind of work the task is. It selects the behaviour of a " +
+          "session working on the task (the matching cue-<kind> skill).",
+      },
+    ),
+  ),
   parent: Type.Optional(
     Type.String({
       description:

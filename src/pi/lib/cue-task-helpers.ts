@@ -6,9 +6,8 @@
  * being written. Captured ideas that genuinely await triage are notes, not
  * tasks; `inbox` is not a status the model defines.
  *
- * There is no `kind`: it describes what ends a container of work, which is a
- * property of the context, not of a task. A context may hold several tasks
- * sharing one log, spec and plan.
+ * `kind` is the kind of work the task is (research, design, build, review,
+ * learn); it is written only when given.
  *
  * Kept pure for unit testing.
  */
@@ -18,6 +17,7 @@ export function taskFrontmatter(args: {
   priority?: string
   parent?: string
   refs?: string[]
+  kind?: string
 }): Record<string, string | string[]> {
   const fm: Record<string, string | string[]> = {
     title: args.title,
@@ -27,6 +27,9 @@ export function taskFrontmatter(args: {
   }
   if (args.parent) {
     fm.parent = args.parent
+  }
+  if (args.kind) {
+    fm.kind = args.kind
   }
   return fm
 }

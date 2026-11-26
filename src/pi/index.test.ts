@@ -268,6 +268,18 @@ describe("argv mapping", () => {
     expect(args).not.toContain("--task")
     expect(args).not.toContain("--root")
     expect(args[args.indexOf("--type") + 1]).toBe("task")
+    expect(args.some((a: string) => a.startsWith("kind="))).toBe(false)
+  })
+
+  test("cue-task: passes kind as frontmatter", async () => {
+    const { execCalls } = await runTool("cue-task", {
+      filename: "spike.md",
+      content: "goal",
+      title: "Spike",
+      kind: "research",
+      context: "ctx",
+    })
+    expect(execCalls[0].args).toContain("kind=research")
   })
 
   test("cue-review: valid object posts add with review type and metadata flags", async () => {
