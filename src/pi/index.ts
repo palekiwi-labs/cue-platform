@@ -1,5 +1,6 @@
 import type { ExtensionAPI } from "@earendil-works/pi-coding-agent"
 import { registerAcuityListener } from "./acuity"
+import { registerAgentBash } from "./agent-actor"
 import { registerActivityRecording } from "./lib/activity"
 import { registerCompactionTrigger } from "./compaction/trigger"
 import { registerContextCurrentCommand } from "./commands/context-current"
@@ -58,6 +59,7 @@ export default function cuePlatform(pi: ExtensionAPI): void {
   // Registered individually: each factory yields a distinctly-typed
   // ToolDefinition, so a homogeneous loop would widen to an incompatible union.
   registerConfig(pi)
+  registerAgentBash(pi)
   pi.registerTool(cueAddTool(pi))
   pi.registerTool(cueContextTool(pi))
   pi.registerTool(cueContextExploreTool(pi))

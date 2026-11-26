@@ -8,6 +8,7 @@ export interface TaskSetData {
   address: string
   sessionId?: string
   reason?: string
+  actor?: string
 }
 
 /**
@@ -37,6 +38,7 @@ export function buildTaskSetEvent(
     scope: "session",
     session_id: data.sessionId,
     reason: data.reason === "session_birth" ? "session_birth" : "selection",
+    ...(data.actor ? { actor: data.actor } : {}),
   }
 }
 

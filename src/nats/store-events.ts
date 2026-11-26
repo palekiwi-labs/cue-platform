@@ -26,6 +26,9 @@ export interface StoreEvent {
 
 export const TASK_SET_REASONS = ["selection", "session_birth"] as const
 
+/** Actor of writes made by an agent's tool calls. */
+export const AGENT_ACTOR = "agent"
+
 const ID = /^[\w.:-]{1,128}$/
 const ACTOR = /^[a-z][a-z0-9-]{0,31}$/
 const TITLE_MAX = 1024
@@ -93,6 +96,11 @@ const VERBS: Record<StoreEventName, string> = {
   context_create: "created",
   log_entry_add: "logged",
   task_set: "set active task",
+}
+
+/** Whether the event was written by this session's agent, which already knows about it. */
+export function isOwnAgentEvent(event: StoreEvent, sessionId: string | undefined): boolean {
+  return sessionId !== undefined && event.actor === AGENT_ACTOR && event.origin_session === sessionId
 }
 
 export function storeEventLine(event: StoreEvent, currentSessionId?: string): string {

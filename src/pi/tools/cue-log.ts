@@ -2,6 +2,7 @@ import type { ExtensionAPI, ToolDefinition } from "@earendil-works/pi-coding-age
 import { Type } from "typebox"
 import type { HasSession } from "../lib/session-thresholds"
 import { contextFlag, dirFlag, storeFlag } from "../lib/cue-args"
+import { agentEnv } from "../agent-actor"
 import { runCue } from "../lib/cue-exec"
 import { buildReport, contextNote, type Thresholds } from "../lib/context-usage"
 import { withTempFile } from "../lib/temp"
@@ -99,7 +100,7 @@ export function cueLogTool(
       "Add a structured milestone, discovery, or post-commit log entry to " +
       "the cue memory system.",
     parameters,
-    async execute(_toolCallId, args, _signal, _onUpdate, ctx) {
+    async execute(toolCallId, args, _signal, _onUpdate, ctx) {
       // Absent fields are dropped by JSON.stringify rather than
       // serialised as null, which cue's entry reader rejects for the
       // array fields.
@@ -117,7 +118,7 @@ export function cueLogTool(
           ...storeFlag(args.store),
           ...contextFlag(args.context),
         ]
-        return runCue(pi, ["log", "add", ...flags, "--file", tempPath], ctx.cwd)
+        return runCue(pi, ["log", "add", ...flags, "--file", tempPath], ctx.cwd, agentEnv(toolCallId))
       })
 
       const note = contextStateLine(ctx, thresholds(ctx))

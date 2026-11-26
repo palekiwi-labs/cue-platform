@@ -11,6 +11,14 @@ interface ExecCall {
   command: string
   args: string[]
   cwd?: string
+  env?: Record<string, string>
+}
+
+function unwrapEnv(command: string, args: string[]): Pick<ExecCall, "command" | "args" | "env"> {
+  if (command !== "env") return { command, args }
+  const i = args.findIndex((a) => !a.includes("="))
+  const env = Object.fromEntries(args.slice(0, i).map((a) => a.split("=", 2) as [string, string]))
+  return { command: args[i]!, args: args.slice(i + 1), env }
 }
 
 interface ExecResult {
@@ -42,7 +50,7 @@ function makeMockPi(handler: ExecHandler = () => ok()) {
     sendUserMessage: (_content: string) => {},
     on: () => {},
     exec: async (command: string, args: string[], options?: { cwd?: string }) => {
-      const call = { command, args, cwd: options?.cwd }
+      const call = { ...unwrapEnv(command, args), cwd: options?.cwd }
       execCalls.push(call)
       return { ...handler(call), killed: false }
     },
@@ -98,6 +106,7 @@ describe("cuePlugins registration", () => {
     const { pi, tools } = makeMockPi()
     cuePlugins(pi)
     expect(tools.map((t) => t.name).sort()).toEqual([
+      "bash",
       "cue-add",
       "cue-context",
       "cue-context-explore",
@@ -125,9 +134,10 @@ describe("argv mapping", () => {
       context: "auth",
       frontmatter: { refs: ["a", "b"], status: "open" },
     })
-    const { command, args, cwd } = execCalls[0]!
+    const { command, args, cwd, env } = execCalls[0]!
     expect(command).toBe("cue")
     expect(cwd).toBe("/work")
+    expect(env).toEqual({ CUE_ACTOR: "agent", CUE_TOOL_CALL_ID: "id" })
     expect(args[0]).toBe("add")
     expect(args).toContain("--context")
     expect(args[args.indexOf("--context") + 1]).toBe("auth")

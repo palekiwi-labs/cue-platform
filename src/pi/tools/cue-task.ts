@@ -1,6 +1,7 @@
 import type { ExtensionAPI, ToolDefinition } from "@earendil-works/pi-coding-agent"
 import { Type } from "typebox"
 import { contextFlag, dirFlag, provenanceFlags, storeFlag } from "../lib/cue-args"
+import { agentEnv } from "../agent-actor"
 import { runCue } from "../lib/cue-exec"
 import { taskFrontmatter } from "../lib/cue-task-helpers"
 import { frontmatterFlags } from "../lib/frontmatter"
@@ -90,7 +91,7 @@ export function cueTaskTool(pi: ExtensionAPI): ToolDefinition<typeof parameters>
       "artifact that can be done: it is defined by a goal and a " +
       "completion condition.",
     parameters,
-    async execute(_toolCallId, args, _signal, _onUpdate, ctx) {
+    async execute(toolCallId, args, _signal, _onUpdate, ctx) {
       return withTempFile(args.content, "cue-task", "md", async (tempPath) => {
         const flags = [
           ...dirFlag(args.dir, ctx.cwd),
@@ -103,6 +104,7 @@ export function cueTaskTool(pi: ExtensionAPI): ToolDefinition<typeof parameters>
           pi,
           ["add", ...flags, "--type", "task", "--file", tempPath, args.filename],
           ctx.cwd,
+          agentEnv(toolCallId),
         )
         return { content: [{ type: "text", text: output }], details: {} }
       })

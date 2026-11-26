@@ -43,6 +43,14 @@ describe("runCue", () => {
     ])
   })
 
+  test("sets env through env(1) when given", async () => {
+    const { pi, calls } = makePi({ stdout: "ok", stderr: "", code: 0 })
+    await runCue(pi, ["log", "add"], "/work", { CUE_ACTOR: "agent", CUE_TOOL_CALL_ID: "t1" })
+    expect(calls).toEqual([
+      { command: "env", args: ["CUE_ACTOR=agent", "CUE_TOOL_CALL_ID=t1", "cue", "log", "add"], cwd: "/work" },
+    ])
+  })
+
   test("throws cue's diagnostic on non-zero exit", async () => {
     const { pi } = makePi({ stdout: "", stderr: "Error: nope\n", code: 1 })
     await expect(runCue(pi, ["add"], "/work")).rejects.toThrow(

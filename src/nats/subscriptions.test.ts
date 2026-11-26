@@ -63,7 +63,7 @@ test("status and listing formats", () => {
   ].join("\n"))
 })
 
-test.skipIf(!natsServerBin)("store events reach the linked session once, including the session's own writes, and are counted", async () => {
+test.skipIf(!natsServerBin)("store events reach the linked session once, except the session agent's own writes, and are counted", async () => {
   const server = await startJetStreamServer()
   const a = "org/repo/hooks"
   const b = "org/repo/other"
@@ -92,6 +92,8 @@ test.skipIf(!natsServerBin)("store events reach the linked session once, includi
     await send(first)
     await send(first)
     await send(event(a, { origin_session: "self-session", address: `${a}/note/own.md`, title: "Own" }))
+    await send(event(a, { origin_session: "self-session", actor: "agent", address: `${a}/note/agent.md` }))
+    await send(event(a, { origin_session: "peer-session", actor: "agent", address: `${a}/note/peer-agent.md` }))
     await send(event(a, { event: "log_entry_add", type: "log", address: `${a}/log/1.json`, title: "Shipped" }))
     await send(event(a, {
       event: "artifact_update", type: "review", address: `${a}/review/runs/r/v.json`, title: null,
@@ -99,7 +101,7 @@ test.skipIf(!natsServerBin)("store events reach the linked session once, includi
     }))
     await send(event(a), storeSubject(a, "log_entry_add"))
     await send(event(b, { context: a }), storeSubject(b, "artifact_create"))
-    await waitFor(async () => (await self.list()).includes("events   4"))
+    await waitFor(async () => (await self.list()).includes("events   5"))
     expect(self.emit("before_agent_start", { messageType: "custom" })).toBeUndefined()
     expect(peer.emit("before_agent_start", { messageType: "user" })).toBeUndefined()
     const result = self.emit("before_agent_start", { messageType: "user" })
@@ -108,6 +110,7 @@ test.skipIf(!natsServerBin)("store events reach the linked session once, includi
       "<session-events>",
       `[cue] created: ${a}/note/idea.md`,
       `[cue] created: ${a}/note/own.md`,
+      `[agent] created: ${a}/note/peer-agent.md`,
       `[cue] logged: ${a}/log/1.json`,
       `[operator] updated: ${a}/review/runs/r/v.json (F3 open -> dismissed)`,
       "</session-events>",
@@ -182,4 +185,21 @@ test("a queued task_set outside the linked context is not injected", () => {
     scope: "session", session_id: "s", reason: "selection",
   })
   expect(h.emit("before_agent_start", { messageType: "user" })).toBeUndefined()
+})
+
+test("a task_set by the session's own agent is not injected; the operator's is", () => {
+  const h = harness("nats://127.0.0.1:1", "org/repo/hooks", "self-session")
+  h.emit("session_start")
+  const taskSet = (id: string, actor?: string) => ({
+    v: 1, event: "task_set", event_id: id, address: "org/repo/hooks/task/t.md",
+    occurred_at: new Date().toISOString(), context: "org/repo/hooks", type: "task", title: null,
+    origin_session: "self-session", parent_event_id: null, root_event_id: id, depth: 0,
+    scope: "session", session_id: "self-session", reason: "selection", ...(actor ? { actor } : {}),
+  })
+  h.fire("cue:task-set-queued", taskSet("by-agent", "agent"))
+  expect(h.emit("before_agent_start", { messageType: "user" })).toBeUndefined()
+  h.fire("cue:task-set-queued", taskSet("by-operator"))
+  expect(h.emit("before_agent_start", { messageType: "user" }).message.content)
+    .toContain("[cue] set active task: org/repo/hooks/task/t.md")
+  h.emit("session_shutdown")
 })

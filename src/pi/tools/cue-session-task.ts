@@ -5,6 +5,7 @@ import { Type } from "typebox"
 import { linkContext } from "../commands/context-pins"
 import { storeRoot } from "../commands/cue-browser"
 import type { ActivityCtx } from "../lib/activity"
+import { AGENT_ACTOR } from "../../nats/store-events"
 import { currentContext } from "../lib/current-context"
 import {
   currentTask,
@@ -40,11 +41,12 @@ export async function applySessionTask(
   ctx: ActivityCtx & SessionStateCtx & { cwd: string },
   rawAddress: string | undefined,
   root: (cwd: string) => string = storeRoot,
+  actor?: string,
 ): Promise<SessionTaskResult> {
   const previous = currentTask(ctx.sessionManager.getBranch())
   if (rawAddress === undefined || rawAddress.trim() === "") {
     if (!previous) return { text: "No active task to clear.", task: undefined, previous }
-    setSessionTask(pi, ctx, null)
+    setSessionTask(pi, ctx, null, "selection", actor)
     return { text: `Active task cleared (was ${previous}).`, task: undefined, previous }
   }
   const address = normalizeTaskAddress(rawAddress)
@@ -64,7 +66,7 @@ export async function applySessionTask(
   if (currentContext(ctx.sessionManager.getBranch()) !== context) {
     await linkContext(pi, ctx, context)
   }
-  setSessionTask(pi, ctx, address)
+  setSessionTask(pi, ctx, address, "selection", actor)
   const from = previous ? ` (was ${previous})` : ""
   return { text: `Active task set to ${address}${from}.`, task: address, previous }
 }
@@ -82,7 +84,7 @@ export function cueSessionTaskTool(pi: ExtensionAPI): ToolDefinition<typeof para
       "context, and tell the operator what you set or cleared.",
     parameters,
     async execute(_toolCallId, args, _signal, _onUpdate, ctx) {
-      const r = await applySessionTask(pi, ctx, args.address)
+      const r = await applySessionTask(pi, ctx, args.address, storeRoot, AGENT_ACTOR)
       return {
         content: [{ type: "text", text: r.text }],
         details: { task: r.task, previous: r.previous },
