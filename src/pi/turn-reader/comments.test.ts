@@ -68,6 +68,28 @@ describe("replyText", () => {
     expect(replyText(c)).toBe("> line one\n>\n>   indented\n\nfirst note\nsecond line\n\n> later\n\nsecond note")
   })
 
+  test("fences a pasted multi-line comment as text, keeping single-line comments plain", () => {
+    const c = new TurnComments()
+    c.save("0:0", "a", "error: boom\n  at main", true)
+    c.save("0:1", "b", "one line", true)
+    c.save("0:2", "c", "plain\nprose")
+    expect(replyText(c)).toBe("> a\n\n```text\nerror: boom\n  at main\n```\n\n> b\n\none line\n\n> c\n\nplain\nprose")
+  })
+
+  test("fences typed multi-line comments with lines Markdown would reformat", () => {
+    for (const text of ["see:\n# not a heading", "a\n* b", "| x | y |\n| 1 | 2 |", "a\n> b"]) {
+      const c = new TurnComments()
+      c.save("0:0", "q", text)
+      expect(replyText(c)).toBe(`> q\n\n\`\`\`text\n${text}\n\`\`\``)
+    }
+  })
+
+  test("a fence longer than any backtick run in the comment wraps it", () => {
+    const c = new TurnComments()
+    c.save("0:0", "q", "````md\n```\nx\n```\n````", true)
+    expect(replyText(c)).toBe("> q\n\n`````text\n````md\n```\nx\n```\n````\n`````")
+  })
+
   test("is empty without comments", () => {
     expect(replyText(new TurnComments())).toBe("")
   })

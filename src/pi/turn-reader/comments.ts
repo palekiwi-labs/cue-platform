@@ -2,6 +2,8 @@
 export interface ChunkComment {
   quote: string
   text: string
+  /** Whether text was pasted into the comment. */
+  pasted?: boolean
 }
 
 /** Key of chunk `chunk` (0-based, within its message) of message `message` of the turn. */
@@ -39,11 +41,11 @@ export class TurnComments {
   }
 
   /** Save `text` as the comment on `key`; empty text deletes the comment. */
-  save(key: string, quote: string, text: string): void {
+  save(key: string, quote: string, text: string, pasted = false): void {
     const trimmed = text.trim()
     if (trimmed === "") return this.remove(key)
     this.discarded.delete(key)
-    this.drafts.set(key, { quote, text: trimmed })
+    this.drafts.set(key, pasted ? { quote, text: trimmed, pasted } : { quote, text: trimmed })
     this.version++
   }
 
@@ -82,9 +84,23 @@ function quoted(text: string): string {
   return text.split("\n").map((l) => (l.trim() === "" ? ">" : `> ${l}`)).join("\n")
 }
 
-/** Reply text: each commented chunk quoted, followed by its comment, in turn order. */
+const REFORMATTED = /^\s*([#*|>]|`{3,}|~{3,})/
+
+function verbatim(comment: ChunkComment): string {
+  const lines = comment.text.split("\n")
+  if (lines.length < 2 || !(comment.pasted || lines.some((l) => REFORMATTED.test(l)))) return comment.text
+  const longest = Math.max(2, ...lines.map((l) => /^\s*(`*)/.exec(l)![1]!.length))
+  const fence = "`".repeat(longest + 1)
+  return `${fence}text\n${comment.text}\n${fence}`
+}
+
+/**
+ * Reply text: each commented chunk quoted, followed by its comment, in turn
+ * order. A multi-line comment that was pasted, or that has lines Markdown
+ * would reformat, is fenced as text so it is kept verbatim.
+ */
 export function replyText(comments: TurnComments): string {
-  return comments.entries().map(([, c]) => `${quoted(c.quote)}\n\n${c.text}`).join("\n\n")
+  return comments.entries().map(([, c]) => `${quoted(c.quote)}\n\n${verbatim(c)}`).join("\n\n")
 }
 
 /** `existing` editor text with `reply` appended after a blank line; non-blank `existing` is kept as is. */

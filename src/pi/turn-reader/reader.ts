@@ -63,6 +63,7 @@ function plainText(text: string): string {
     .replace(/[\x00-\x09\x0b-\x1f\x7f]/g, "")
 }
 
+const PASTE_START = "\x1b[200~"
 const FAINT = "\x1b[2m"
 const NORMAL = "\x1b[22m"
 
@@ -124,6 +125,7 @@ interface Chunk {
 interface Composer {
   editor: CommentEditor
   key: string
+  pasted: boolean
 }
 
 interface Body {
@@ -405,18 +407,22 @@ export class TurnReader implements Component {
     editor.setText(this.comments.draft(key))
     editor.focused = true
     editor.onSubmit = (text) => {
-      this.comments.save(key, quote, text)
+      this.comments.save(key, quote, text, this.composer?.pasted)
       editor.focused = false
       this.composer = undefined
       this.composeRows = 0
       this.revealNext = true
     }
-    this.composer = { editor, key }
+    this.composer = { editor, key, pasted: this.comments.get(key)?.pasted ?? false }
     return true
   }
 
-  /** Forward input to the comment editor; alt+enter inserts a newline in any key encoding. */
+  /**
+   * Forward input to the comment editor; alt+enter inserts a newline in any
+   * key encoding. A bracketed paste marks the comment as pasted.
+   */
   composeInput(data: string): void {
+    if (this.composer && data.includes(PASTE_START)) this.composer.pasted = true
     if (matchesKey(data, "alt+enter")) this.composer?.editor.insertTextAtCursor("\n")
     else this.composer?.editor.handleInput(data)
   }

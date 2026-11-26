@@ -209,6 +209,25 @@ describe("chunk comments in the reader", () => {
     })
   }
 
+  const paste = (s: string) => `\x1b[200~${s}\x1b[201~`
+
+  test("a multi-line paste inserts as text and the reply fences it verbatim", async () => {
+    const { ctx, keys, editor } = fakeCtx(commentTurn("one"), true)
+    keys.push("c", ...chars("got:"), "\x1b[13;3u", paste("$ ls\r\n# out\r\n* x"), ENTER, ENTER)
+    await openTurnReader(ctx)
+    expect(editor.text).toBe("> one\n\n```text\ngot:\n$ ls\n# out\n* x\n```")
+  })
+
+  test("a paste of over 1000 lines is expanded verbatim into the reply", async () => {
+    const starts = ["# heading", "* bullet", "| a | b |", "plain"]
+    const lines = Array.from({ length: 1200 }, (_, i) => `${starts[i % starts.length]} ${i}`)
+    const { ctx, keys, editor, frames } = fakeCtx(commentTurn("one"), true)
+    keys.push("c", paste(lines.join("\n")), ENTER, ENTER)
+    await openTurnReader(ctx)
+    expect(hasLine(frames[1], "[paste #1 +1200 lines]")).toBe(true)
+    expect(editor.text).toBe(`> one\n\n\`\`\`text\n${lines.join("\n")}\n\`\`\``)
+  })
+
   test("comments are visible inline and inserting never sends", async () => {
     const { ctx, keys, frames, editor } = fakeCtx(commentTurn(), true)
     keys.push("c", ...chars("hi"), ENTER, ENTER)
