@@ -3,17 +3,23 @@ import { stripFrontmatter } from "@earendil-works/pi-coding-agent"
 import { readFile } from "node:fs/promises"
 import { runCue } from "./lib/cue-exec"
 import { currentTask } from "./lib/session-task"
+import { taskKind } from "./lib/task-kind"
 
 /** Name of the foundational skill injected into every session. */
 export const CUE_SKILL_NAME = "cue"
 
 /**
  * Session state for the system prompt. With an active task only its
- * address is given: the task's context is implied. Otherwise the raw
- * `cue status` output (null when unavailable) and `active task: none`.
+ * address and kind are given: the task's context is implied. Otherwise
+ * the raw `cue status` output (null when unavailable) and
+ * `active task: none`.
  */
-export function sessionState(status: string | null, task: string | undefined): string {
-  if (task) return `active task: ${task}`
+export function sessionState(
+  status: string | null,
+  task: string | undefined,
+  kind?: string,
+): string {
+  if (task) return kind ? `active task: ${task}\ntask kind: ${kind}` : `active task: ${task}`
   const context =
     status === null || status === ""
       ? "cue status unavailable: no active context is resolved. Do not " +
@@ -100,7 +106,7 @@ export function registerCueSkillInjection(pi: ExtensionAPI): void {
 
     const task = currentTask(ctx.sessionManager.getBranch())
     const status = task ? null : await cueStatus(pi, ctx.cwd)
-    const block = buildCueSkillBlock(body, skill.filePath, sessionState(status, task))
+    const block = buildCueSkillBlock(body, skill.filePath, sessionState(status, task, task ? taskKind(task) : undefined))
     return { systemPrompt: `${event.systemPrompt}\n\n${block}` }
   })
 }

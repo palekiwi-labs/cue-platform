@@ -1,6 +1,7 @@
 import type { ExtensionAPI } from "@earendil-works/pi-coding-agent"
 import { execFile } from "node:child_process"
 import { type BranchEntry, currentContext, slugOf } from "./current-context"
+import { taskKind } from "./task-kind"
 
 /**
  * The session's active task: the newest `custom` entry of this type on
@@ -53,14 +54,16 @@ export function currentTask(branch: readonly BranchEntry[]): string | undefined 
   return undefined
 }
 
-/** Footer text: context slug, plus the task slug when a task is active. */
+/** Footer text: context slug, plus the task slug and kind when a task is active. */
 export function sessionStatusText(
   context: string | undefined,
   task: string | undefined,
+  kind?: string,
 ): string | undefined {
   if (!context) return undefined
   if (!task) return slugOf(context)
-  return `${slugOf(context)} / ${taskSlug(task)}`
+  const text = `${slugOf(context)} / ${taskSlug(task)}`
+  return kind ? `${text} [${kind}]` : text
 }
 
 export interface SessionStateCtx {
@@ -80,6 +83,7 @@ export interface SessionStateCtx {
 export function syncSessionState(
   ctx: SessionStateCtx,
   env: NodeJS.ProcessEnv = process.env,
+  kindOf: (task: string) => string | undefined = taskKind,
 ): void {
   const branch = ctx.sessionManager.getBranch()
   const task = currentTask(branch)
@@ -88,7 +92,7 @@ export function syncSessionState(
   publishTmuxTask(task, env)
   if (!ctx.hasUI || !ctx.ui) return
   const text =
-    sessionStatusText(currentContext(branch), task) ??
+    sessionStatusText(currentContext(branch), task, task ? kindOf(task) : undefined) ??
     (ctx.ui.theme ? ctx.ui.theme.fg("error", "no context") : "no context")
   ctx.ui.setStatus(SESSION_STATUS_KEY, text)
 }

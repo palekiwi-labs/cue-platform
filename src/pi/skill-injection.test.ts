@@ -67,6 +67,12 @@ describe("sessionState", () => {
     )
   })
 
+  test("adds the task kind when the task has one", () => {
+    expect(sessionState(null, "o/r/c/task/t.md", "design")).toBe(
+      "active task: o/r/c/task/t.md\ntask kind: design",
+    )
+  })
+
   test("appends active task: none to the context status", () => {
     expect(sessionState("active context: x", undefined)).toBe(
       "active context: x\nactive task: none",
