@@ -16,9 +16,18 @@ describe("sourceChunks", () => {
     expect(texts("\n\r\na\r\nb\r\n\r\nc\n\n")).toEqual(["a\nb", "c"])
   })
 
-  test("keeps a fenced code block with blank lines in one chunk", () => {
+  test("keeps a fenced code block with blank lines in one chunk of its own", () => {
     const source = "before\n```ts\nconst a = 1\n\nconst b = 2\n```\n\nafter"
-    expect(texts(source)).toEqual(["before\n```ts\nconst a = 1\n\nconst b = 2\n```", "after"])
+    expect(texts(source)).toEqual(["before", "```ts\nconst a = 1\n\nconst b = 2\n```", "after"])
+  })
+
+  test("splits a heading, a fence and a trailing sentence in tight Markdown", () => {
+    const source = "## Deploy\n```bash\ngcloud run deploy api --region europe-west1\n```\nThen check the logs."
+    expect(texts(source)).toEqual([
+      "## Deploy",
+      "```bash\ngcloud run deploy api --region europe-west1\n```",
+      "Then check the logs.",
+    ])
   })
 
   test("matches tilde fences and longer closing fences", () => {
@@ -28,6 +37,25 @@ describe("sourceChunks", () => {
 
   test("an unclosed fence runs to the end", () => {
     expect(texts("```\na\n\nb")).toEqual(["```\na\n\nb"])
+    expect(texts("para\n```\na\n\n- b")).toEqual(["para", "```\na\n\n- b"])
+  })
+
+  test("a four-backtick fence wraps a three-backtick fence", () => {
+    const source = "````md\n```sh\nls\n```\n\nmore\n````\nafter"
+    expect(texts(source)).toEqual(["````md\n```sh\nls\n```\n\nmore\n````", "after"])
+  })
+
+  test("keeps a blockquote with blank lines, items and a fence in one chunk", () => {
+    const source = "> note:\n> - a\n> - b\n> ```\n> x\n>\n> y\n> ```\n\nafter"
+    expect(texts(source)).toEqual(["> note:\n> - a\n> - b\n> ```\n> x\n>\n> y\n> ```", "after"])
+  })
+
+  test("a backtick line inside an indented code block does not open a fence", () => {
+    expect(texts("para\n\n    code\n    ```\n    more\n\nafter")).toEqual([
+      "para",
+      "    code\n    ```\n    more",
+      "after",
+    ])
   })
 
   test("inline backticks at a line start are not a fence", () => {
@@ -41,6 +69,75 @@ describe("sourceChunks", () => {
       { text: "More about it.", indent: 3 },
       { text: "```sh\nls\n\npwd\n```", indent: 3 },
       { text: "2. Next", indent: 0 },
+    ])
+  })
+
+  test("splits a tight ordered list of ten items into ten chunks", () => {
+    const items = Array.from({ length: 10 }, (_, i) => `${i + 1}. item ${i + 1}`)
+    expect(texts(items.join("\n"))).toEqual(items)
+  })
+
+  test("splits task list items", () => {
+    expect(texts("- [ ] a\n- [x] b")).toEqual(["- [ ] a", "- [x] b"])
+  })
+
+  test("keeps lazy continuation lines with their item", () => {
+    expect(texts("- foo\nbar\n- baz")).toEqual(["- foo\nbar", "- baz"])
+  })
+
+  test("keeps indented continuation and nested lists with their item", () => {
+    expect(texts("1. a\n   more a\n   - a.1\n   - a.2\n     1. deep\n2. b\n   - b.1\n- c\n  - c.1")).toEqual([
+      "1. a\n   more a\n   - a.1\n   - a.2\n     1. deep",
+      "2. b\n   - b.1",
+      "- c\n  - c.1",
+    ])
+  })
+
+  test("splits items of every bullet and ordered marker", () => {
+    expect(texts("+ a\n+ b\n* c\n* d\n1) e\n2) f\n- g")).toEqual(["+ a", "+ b", "* c", "* d", "1) e", "2) f", "- g"])
+  })
+
+  test("a thematic break is not a list item", () => {
+    expect(texts("- a\n\n* * *\n\nb")).toEqual(["- a", "* * *", "b"])
+  })
+
+  test("a lead-in sentence glued to a list is its own chunk", () => {
+    expect(texts("Steps:\n1. a\n2. b")).toEqual(["Steps:", "1. a", "2. b"])
+    expect(texts("Options:\n- a\n- b")).toEqual(["Options:", "- a", "- b"])
+  })
+
+  test("splits a fence out of a list item as an indented continuation", () => {
+    expect(sourceChunks("1. Run:\n   ```sh\n   ls\n\n   pwd\n   ```\n   then this.\n2. Next")).toEqual([
+      { text: "1. Run:", indent: 0 },
+      { text: "```sh\nls\n\npwd\n```", indent: 3 },
+      { text: "then this.", indent: 3 },
+      { text: "2. Next", indent: 0 },
+    ])
+    expect(sourceChunks("- Run:\n  ~~~\n  ls\n  ~~~\n- Next")).toEqual([
+      { text: "- Run:", indent: 0 },
+      { text: "~~~\nls\n~~~", indent: 2 },
+      { text: "- Next", indent: 0 },
+    ])
+  })
+
+  test("a fence in an item opens only within three columns of the item content", () => {
+    expect(texts("- a\n\n        ```\n        x\n\n- b")).toEqual(["- a", "      ```\n      x", "- b"])
+  })
+
+  test("an unclosed fence in a list item ends with the item", () => {
+    expect(sourceChunks("1. a\n   ```\n   x\n\n   y\n2. b\n3. c")).toEqual([
+      { text: "1. a", indent: 0 },
+      { text: "```\nx\n\ny", indent: 3 },
+      { text: "2. b", indent: 0 },
+      { text: "3. c", indent: 0 },
+    ])
+  })
+
+  test("a table followed directly by a list splits before the list", () => {
+    expect(texts("| a | b |\n| - | - |\n| 1 | 2 |\n- item\n- next")).toEqual([
+      "| a | b |\n| - | - |\n| 1 | 2 |",
+      "- item",
+      "- next",
     ])
   })
 
@@ -101,6 +198,27 @@ describe("copyText", () => {
     expect(copyText("`` echo `date` ``")).toBe("echo `date`")
     expect(copyText("``echo `date` ``")).toBe("echo `date` ")
     expect(copyText("`` `x` ``")).toBe("`x`")
+  })
+
+  test("strips the marker and backticks of a list item that is only inline code", () => {
+    expect(copyText("- `git status`")).toBe("git status")
+    expect(copyText("3. `` echo `date` ``")).toBe("echo `date`")
+    expect(copyText("* `ls`  ")).toBe("ls")
+  })
+
+  test("leaves list items with prose or several lines unchanged", () => {
+    for (const source of ["- run `ls`", "- `ls` now", "- `ls`\n  more", "- [ ] `ls`", "-`ls`"]) {
+      expect(copyText(source)).toBe(source)
+    }
+  })
+
+  test("copies each fenced command of a tight heading, fence and sentence", () => {
+    const source = "## Deploy\n```bash\ngcloud run deploy api --region europe-west1\n```\nThen check the logs."
+    expect(sourceChunks(source).map((c) => copyText(c.text))).toEqual([
+      "## Deploy",
+      "gcloud run deploy api --region europe-west1",
+      "Then check the logs.",
+    ])
   })
 
   test("leaves inline code mixed with prose or other spans unchanged", () => {

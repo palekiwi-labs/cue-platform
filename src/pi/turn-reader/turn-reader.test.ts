@@ -351,6 +351,29 @@ describe("TurnReader chunk focus", () => {
     expect(rows).toEqual(["1. Step", "", "   More", "", "2. Next"])
   })
 
+  test("each item of a tight ordered list is a chunk that keeps its number", () => {
+    const list = Array.from({ length: 10 }, (_, i) => `${i + 1}. item ${i + 1}`).join("\n")
+    const reader = new TurnReader(plain, md, [list], () => 40)
+    reader.render(60)
+    for (let i = 0; i < 6; i++) reader.move(1)
+    const lines = reader.render(60)
+    expect(lines[0]).toContain("chunk 7/10")
+    expect(focusedText(lines)).toEqual(["7. item 7"])
+    expect(reader.focusedSource()).toBe("7. item 7")
+  })
+
+  test("a fence inside a list item renders indented as list content", () => {
+    const reader = new TurnReader(plain, md, ["1. Run:\n   ```sh\n   ls\n   ```\n2. Next"], () => 40)
+    reader.render(60)
+    reader.move(1)
+    const lines = reader.render(60)
+    expect(lines[0]).toContain("chunk 2/3")
+    expect(body(lines).filter((l) => !isFaint(l) && text(l) !== "").map((l) => l.slice(3, -3).trimEnd())).toEqual([
+      "   ```sh", "     ls", "   ```",
+    ])
+    expect(reader.focusedSource()).toBe("```sh\nls\n```")
+  })
+
   test("chunks run across messages and the rule is dimmed", () => {
     const reader = new TurnReader(plain, md, ["a1\n\na2", "b1"], () => 40)
     reader.toggle()
@@ -422,6 +445,17 @@ describe("TurnReader chunk comments", () => {
         expect(comments.entries()).toEqual([["0:0", { quote: "one", text: "ab\ncd" }]])
       })
     }
+  })
+
+  test("a comment on a list item continuation quotes the dedented source", () => {
+    const comments = new TurnComments()
+    const reader = open(["1. Step\n\n   More about it.\n   Second line."], comments)
+    reader.move(1)
+    reader.render(60)
+    reader.comment(editor())
+    type(reader, "why?")
+    reader.composeInput("\r")
+    expect(comments.entries()).toEqual([["0:1", { quote: "More about it.\nSecond line.", text: "why?" }]])
   })
 
   test("c composes on the focused chunk and enter saves it inline under the chunk", () => {
