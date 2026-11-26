@@ -68,6 +68,8 @@ message=$(jq -c \
   --arg type "$type" \
   --arg parent "${CUE_HOOK_PARENT_EVENT_ID:-}" \
   --arg root "${CUE_HOOK_ROOT_EVENT_ID:-}" \
+  --arg actor "${CUE_ACTOR:-}" \
+  --arg tool_call "${CUE_TOOL_CALL_ID:-}" \
   --argjson depth "$depth" \
   --argjson extra "$extra" '
   def nonempty: if . == "" then null else . end;
@@ -76,7 +78,12 @@ message=$(jq -c \
         parent_event_id: ($parent | nonempty),
         root_event_id: (($root | nonempty) // .event_id),
         depth: $depth}
-     + ($extra | with_entries(select(.key == "title" or .value != null))))
+     + ($extra | with_entries(select(.key == "title" or .value != null)))
+     + (if .actor == null and ($actor | test("^[a-z][a-z0-9-]{0,31}$"))
+        then {actor: $actor}
+          + (if $tool_call | test("^[\\w.:-]{1,128}$")
+             then {tool_call_id: $tool_call} else {} end)
+        else {} end))
   as $body
   | {subject: ("cue.evt.v1."
       + ($context | @base64 | gsub("\\+"; "-") | gsub("/"; "_")

@@ -13,9 +13,17 @@ import { saveBranchDiffTool } from "./save-branch-diff"
 
 function fakePi() {
   const cueCalls: string[][] = []
+  const agentEnvs: string[][] = []
   const pi = {
-    exec: async (cmd: string, args: string[]) => {
-      if (cmd === "cue") cueCalls.push(args)
+    exec: async (command: string, argv: string[]) => {
+      const wrapped = command === "env"
+      const at = wrapped ? argv.findIndex((a) => !a.includes("=")) : -1
+      const cmd = wrapped ? argv[at]! : command
+      const args = wrapped ? argv.slice(at + 1) : argv
+      if (cmd === "cue") {
+        cueCalls.push(args)
+        agentEnvs.push(wrapped ? argv.slice(0, at) : [])
+      }
       const stdout =
         cmd === "git" && args[0] === "diff"
           ? "diff --git a/x b/x\n"
@@ -29,7 +37,7 @@ function fakePi() {
       return { stdout, stderr: "", code: 0, killed: false }
     },
   } as unknown as ExtensionAPI
-  return { pi, cueCalls }
+  return { pi, cueCalls, agentEnvs }
 }
 
 const ctx = {
@@ -61,6 +69,8 @@ describe("artifact tools pass provenance to cue add", () => {
         "--session-id",
         "sess-9",
       ])
+      const at = f.cueCalls.indexOf(add!)
+      expect(f.agentEnvs[at]).toEqual(["CUE_ACTOR=agent", "CUE_TOOL_CALL_ID=id"])
     })
   }
 })

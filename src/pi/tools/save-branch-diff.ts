@@ -4,6 +4,7 @@ import { homedir } from "node:os"
 import { Type } from "typebox"
 import { diffFilename, resolveBase } from "../lib/branch-diff-helpers"
 import { provenanceFlags } from "../lib/cue-args"
+import { agentEnv } from "../agent-actor"
 import { runCue } from "../lib/cue-exec"
 import { withTempFile } from "../lib/temp"
 
@@ -80,7 +81,7 @@ export function saveBranchDiffTool(pi: ExtensionAPI): ToolDefinition<typeof para
       "Defaults to the session directory; pass dir to target another " +
       "worktree of the repository.",
     parameters,
-    async execute(_toolCallId, args, _signal, _onUpdate, ctx) {
+    async execute(toolCallId, args, _signal, _onUpdate, ctx) {
       // 1. Pick the git tree to operate on
       const targetDir = resolveTargetDir(args.dir, ctx.cwd) ?? ctx.cwd
 
@@ -140,6 +141,7 @@ export function saveBranchDiffTool(pi: ExtensionAPI): ToolDefinition<typeof para
             filename,
           ],
           targetDir,
+          agentEnv(toolCallId),
         ),
       )
 

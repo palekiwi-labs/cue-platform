@@ -63,6 +63,13 @@ describe("applySessionTask", () => {
     expect(process.env.CUE_TASK).toBeUndefined()
   })
 
+  test("the actor travels on the task-set event", async () => {
+    const emitted: unknown[] = []
+    const tagged = { ...pi, events: { emit: (_name: string, data: unknown) => emitted.push(data) } } as unknown as ExtensionAPI
+    await apply(tagged, ctx, "o/r/c/task/a.md", () => store, "agent")
+    expect(emitted).toEqual([{ address: "o/r/c/task/a.md", sessionId: "s1", reason: "selection", actor: "agent" }])
+  })
+
   test("rejects non-task and missing addresses", async () => {
     await expect(applySessionTask(pi, ctx, "o/r/c")).rejects.toThrow("not a task address")
     await expect(applySessionTask(pi, ctx, "o/r/c/task/x.md")).rejects.toThrow("no such task")

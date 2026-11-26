@@ -19,6 +19,13 @@ describe("buildTaskSetEvent", () => {
     expect(parseTaskSetEvent(e)).toBeDefined()
   })
 
+  test("carries the actor when given", () => {
+    const e = buildTaskSetEvent({ address: "o/r/c/task/t.md", sessionId: "s1", actor: "agent" })
+    expect(e.actor).toBe("agent")
+    expect(parseTaskSetEvent(e)).toBeDefined()
+    expect(buildTaskSetEvent({ address: "o/r/c/task/t.md" })).not.toHaveProperty("actor")
+  })
+
   test("an unknown reason falls back to selection; session id is optional", () => {
     const e = buildTaskSetEvent({ address: "o/r/c/task/t.md" })
     expect(e.reason).toBe("selection")

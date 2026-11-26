@@ -110,6 +110,7 @@ export function setSessionTask(
   ctx: SessionStateCtx,
   address: string | null,
   reason: TaskSetReason = "selection",
+  actor?: string,
 ): void {
   const previous = currentTask(ctx.sessionManager.getBranch())
   const data: SessionTaskData = { address }
@@ -120,6 +121,7 @@ export function setSessionTask(
       address,
       sessionId: ctx.sessionManager.getSessionId?.(),
       reason,
+      ...(actor ? { actor } : {}),
     })
   }
 }

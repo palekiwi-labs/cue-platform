@@ -23,6 +23,11 @@ Mutation fields (`mutation_id`, `field`, `old`, `new`) pass through unchanged.
 Update subjects have no field suffix. The publisher does not infer session
 attribution from its own environment.
 
+The actor does come from the environment: when `$CUE_ACTOR` is set (pi
+sets `agent` on commands run by the agent's tool calls) and the payload
+has no `actor`, the body gains `actor` and, from `$CUE_TOOL_CALL_ID`,
+`tool_call_id`. Writes without the variable carry no actor.
+
 Requires `bash`, `jq`, the `nats` CLI and `cue` on PATH (`nats` falls
 back to `/run/current-system/sw/bin/nats`; `$CUE_BIN` overrides `cue`).
 It finishes in well under the 3 s hook timeout; the publish itself is
