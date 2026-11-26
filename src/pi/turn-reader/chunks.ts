@@ -1,12 +1,22 @@
-const FENCE_OPEN = /^\s*(`{3,}(?=[^`]*$)|~{3,})/
-const FENCE_CLOSE = /^\s*(`{3,}|~{3,})\s*$/
-const LIST_ITEM = /^\s*(?:[-*+]|\d{1,9}[.)])(?:\s|$)/
+const LIST_ITEM = /^( {0,3})([-*+]|(\d{1,9})[.)])( *)(.*)$/
+const THEMATIC_BREAK = /^ {0,3}([-*_])( *\1){2,} *$/
+const INTERRUPTS_LAZY = /^ {0,3}(>|#{1,6}(\s|$))/
 const FENCE_LINE = /^( {0,3})(`{3,}|~{3,})(.*)$/
 
 /** A run of source lines rendered as one unit, dedented by `indent` columns. */
 export interface SourceChunk {
   text: string
   indent: number
+}
+
+interface ListMarker {
+  content: number
+  rest: string
+}
+
+interface OpenFence {
+  fence: string
+  base: number
 }
 
 function indentOf(line: string): number {
@@ -17,6 +27,31 @@ function fenceLine(line: string): { pad: number; fence: string; info: string } |
   const match = FENCE_LINE.exec(line)
   if (!match) return undefined
   return { pad: match[1]!.length, fence: match[2]!, info: match[3]! }
+}
+
+function fenceOpener(line: string, base: number): OpenFence | undefined {
+  const rel = indentOf(line) - base
+  if (rel < 0 || rel > 3) return undefined
+  const open = fenceLine(line.trimStart())
+  if (!open || (open.fence[0] === "`" && open.info.includes("`"))) return undefined
+  return { fence: open.fence, base }
+}
+
+function closesFence(line: string, open: OpenFence): boolean {
+  if (indentOf(line) - open.base > 3) return false
+  const close = fenceLine(line.trimStart())
+  return close !== undefined && close.fence[0] === open.fence[0] && close.fence.length >= open.fence.length &&
+    close.info.trim() === ""
+}
+
+function listMarker(line: string): ListMarker | undefined {
+  if (THEMATIC_BREAK.test(line)) return undefined
+  const match = LIST_ITEM.exec(line)
+  if (!match) return undefined
+  const [, pad, marker, , spaces, rest] = match
+  if (spaces === "" && rest !== "") return undefined
+  const gap = rest === "" || spaces!.length > 4 ? 1 : spaces!.length
+  return { content: pad!.length + marker!.length + gap, rest: rest! }
 }
 
 function fencedContent(source: string): string | undefined {
@@ -44,50 +79,104 @@ function inlineContent(source: string): string | undefined {
   return inner.length >= 2 && inner.startsWith(" ") && inner.endsWith(" ") ? inner.slice(1, -1) : inner
 }
 
-/**
- * The text to copy for a chunk's Markdown source: the content of a chunk
- * that is wholly one closed fenced code block or one inline code span,
- * without its fences, info string or backticks; otherwise the source as is.
- */
-export function copyText(source: string): string {
-  const trimmed = source.replace(/\s+$/, "").replace(/^(\s*\n)+/, "")
-  return fencedContent(trimmed) ?? inlineContent(trimmed.trim()) ?? source
+function listItemCode(source: string): string | undefined {
+  if (source.includes("\n")) return undefined
+  const item = listMarker(source)
+  return item && inlineContent(item.rest.trim())
 }
 
 /**
- * Split Markdown source into chunks: runs of non-blank lines separated by
- * blank lines. Blank lines inside a fenced code block do not split it, and an
- * unclosed fence runs to the end. An indented chunk that continues a list
- * item is dedented so it renders as list content rather than as code, and
- * keeps its indent for display.
+ * The text to copy for a chunk's Markdown source: the content of a chunk
+ * that is wholly one closed fenced code block, one inline code span, or one
+ * list item holding only an inline code span, without its fences, info
+ * string, backticks or list marker; otherwise the source as is.
+ */
+export function copyText(source: string): string {
+  const trimmed = source.replace(/\s+$/, "").replace(/^(\s*\n)+/, "")
+  return fencedContent(trimmed) ?? inlineContent(trimmed.trim()) ?? listItemCode(trimmed) ?? source
+}
+
+/**
+ * Split Markdown source into chunks. Blank lines separate chunks, except
+ * inside a fenced code block. A fenced block is always one chunk of its own,
+ * and an unclosed fence runs to the end, or to the end of the list item it
+ * is in. A line opening a top-level list item
+ * starts a chunk that keeps its indented and lazy continuation lines and its
+ * nested lists. Chunks that continue a list item, including fences inside
+ * it, are dedented to the item's content column so they render as list
+ * content, and keep that indent for display.
  */
 export function sourceChunks(source: string): SourceChunk[] {
-  const runs: string[][] = []
+  const chunks: SourceChunk[] = []
   let run: string[] = []
-  let fence: string | undefined
+  let indent = 0
+  let item: ListMarker | undefined
+  let lazy = false
+  let fence: OpenFence | undefined
+  const flush = () => {
+    if (run.length > 0) {
+      chunks.push({ text: run.map((l) => l.slice(Math.min(indent, indentOf(l)))).join("\n"), indent })
+    }
+    run = []
+    indent = 0
+  }
+  const start = (line: string, at: number) => {
+    flush()
+    indent = at
+    run.push(line)
+  }
   for (const line of source.replace(/\t/g, "   ").split(/\r?\n/)) {
+    if (fence && fence.base > 0 && line.trim() !== "" && indentOf(line) < fence.base) {
+      fence = undefined
+      flush()
+    }
     if (fence) {
       run.push(line)
-      const close = FENCE_CLOSE.exec(line)?.[1]
-      if (close && close[0] === fence[0] && close.length >= fence.length) fence = undefined
+      if (closesFence(line, fence)) {
+        fence = undefined
+        lazy = false
+        flush()
+      }
       continue
     }
     if (line.trim() === "") {
-      if (run.length > 0) runs.push(run)
-      run = []
+      flush()
+      lazy = false
       continue
     }
+    const marker = listMarker(line)
+    if (item !== undefined && indentOf(line) >= item.content) {
+      fence = fenceOpener(line, item.content)
+      if (fence) start(line, item.content)
+      else {
+        if (run.length === 0) indent = item.content
+        run.push(line)
+      }
+      lazy = !fence
+      continue
+    }
+    fence = fenceOpener(line, 0)
+    if (fence) {
+      item = undefined
+      start(line, 0)
+      continue
+    }
+    if (marker) {
+      item = marker
+      lazy = true
+      start(line, 0)
+      continue
+    }
+    if (item !== undefined) {
+      if (lazy && run.length > 0 && !INTERRUPTS_LAZY.test(line) && !THEMATIC_BREAK.test(line)) {
+        run.push(line)
+        continue
+      }
+      item = undefined
+      flush()
+    }
     run.push(line)
-    fence = FENCE_OPEN.exec(line)?.[1]
   }
-  if (run.length > 0) runs.push(run)
-
-  let inList = false
-  return runs.map((lines) => {
-    const indent = Math.min(...lines.filter((l) => l.trim() !== "").map(indentOf))
-    const continues = inList && indent > 0
-    inList = continues || LIST_ITEM.test(lines[0]!)
-    if (!continues) return { text: lines.join("\n"), indent: 0 }
-    return { text: lines.map((l) => l.slice(Math.min(indent, indentOf(l)))).join("\n"), indent }
-  })
+  flush()
+  return chunks
 }

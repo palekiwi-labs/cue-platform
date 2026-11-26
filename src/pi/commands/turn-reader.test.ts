@@ -445,6 +445,24 @@ describe("copying from the reader", () => {
     expect(c.copied).toEqual(["Run:", "bun run context --latest"])
   })
 
+  test("y copies the command of a tight heading, fence and sentence without its fences", async () => {
+    const text = "## Deploy\n```bash\ngcloud run deploy api --region europe-west1\n```\nThen check the logs."
+    const { ctx, keys } = fakeCtx([turn[0], { type: "message", message: { role: "assistant", content: [{ type: "text", text }] } }])
+    const c = clipboard()
+    keys.push("j", COPY_KEY, "j", COPY_KEY, "q")
+    await openTurnReader(ctx, undefined, c.copy)
+    expect(c.copied).toEqual(["gcloud run deploy api --region europe-west1", "Then check the logs."])
+  })
+
+  test("y copies a list item that is only inline code without its marker", async () => {
+    const text = "Check:\n- `git status`\n- `git log`"
+    const { ctx, keys } = fakeCtx([turn[0], { type: "message", message: { role: "assistant", content: [{ type: "text", text }] } }])
+    const c = clipboard()
+    keys.push("j", COPY_KEY, "j", COPY_KEY, "q")
+    await openTurnReader(ctx, undefined, c.copy)
+    expect(c.copied).toEqual(["git status", "git log"])
+  })
+
   test("y does nothing with focus off", async () => {
     const { ctx, keys, notes, frames } = fakeCtx(chunked)
     const c = clipboard()
