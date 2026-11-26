@@ -32,6 +32,11 @@ describe("taskFrontmatter", () => {
     })
   })
 
+  test("adds kind only when given", () => {
+    expect(taskFrontmatter({ title: "T" }).kind).toBeUndefined()
+    expect(taskFrontmatter({ title: "T", kind: "research" }).kind).toBe("research")
+  })
+
   test("refs default to empty array (emits no flags downstream)", () => {
     const fm = taskFrontmatter({ title: "T" })
     expect(fm.refs).toEqual([])
