@@ -51,6 +51,32 @@ const SPEAK_CHUNK_NOTES = speakNotes("the focused chunk")
 
 let live: ReaderMessage | undefined
 
+/** Opens another view on the turn with `key`; the reader closes first. */
+export type TurnSwitch = (ctx: ExtensionContext, key: string) => Promise<void>
+
+/** Reader key that switches to the view set with `setReaderTab`. */
+export const READER_TAB_KEY = "tab"
+
+let tabTarget: TurnSwitch | undefined
+
+/** Set the view the reader's tab key switches to. */
+export function setReaderTab(target: TurnSwitch | undefined): void {
+  tabTarget = target
+}
+
+/**
+ * Index into `turns` of the turn with `key`, else of the nearest turn before
+ * it in `all`, else the last turn. `turns` is a subsequence of `all`.
+ */
+export function nearestTurn(turns: readonly { key: string }[], all: readonly { key: string }[], key?: string): number {
+  if (key === undefined) return turns.length - 1
+  const at = all.findIndex((t) => t.key === key)
+  if (at < 0) return turns.length - 1
+  const wanted = new Set(all.slice(0, at + 1).map((t) => t.key))
+  for (let i = turns.length - 1; i >= 0; i--) if (wanted.has(turns[i]!.key)) return i
+  return 0
+}
+
 const drafts = new Map<string, TurnComments>()
 
 function turnComments(key: string): TurnComments {
@@ -105,16 +131,19 @@ export async function openTurnReader(
   ctx: ExtensionContext,
   speaker?: TurnSpeaker,
   copy: ClipboardWriter = copyToClipboard,
+  turnKey?: string,
 ): Promise<void> {
   if (!ctx.hasUI) return
   const branch = ctx.sessionManager.getBranch() as Parameters<typeof branchTurns>[0]
-  const turns = branchTurns(branch, live).filter((t) => t.texts.length > 0)
+  const all = branchTurns(branch, live)
+  const turns = all.filter((t) => t.texts.length > 0)
   if (turns.length === 0) {
     ctx.ui.notify("No assistant text in the session yet", "info")
     return
   }
   const running = !ctx.isIdle()
-  let at = turns.length - 1
+  let at = nearestTurn(turns, all, turnKey)
+  let switchTo: string | undefined
   const position = () => ({ index: at, total: turns.length, latest: turns[at]!.latest })
   const shown = () => turns[at]!
   const comments = () => turnComments(shown().key)
@@ -149,6 +178,10 @@ export async function openTurnReader(
           if (reader.composing()) {
             if (kb.matches(data, "tui.select.cancel")) reader.cancelComment()
             else reader.composeInput(data)
+          }
+          else if (tabTarget && matchesKey(data, READER_TAB_KEY)) {
+            switchTo = shown().key
+            return close()
           }
           else if (data === COMMENT_KEY) reader.comment(new Editor(tui, editorTheme))
           else if (data === DELETE_KEY) reader.deleteComment()
@@ -197,6 +230,7 @@ export async function openTurnReader(
       }),
     },
   )
+  if (switchTo !== undefined && tabTarget) await tabTarget(ctx, switchTo)
 }
 
 export function registerTurnReader(pi: ExtensionAPI, speaker?: TurnSpeaker): void {

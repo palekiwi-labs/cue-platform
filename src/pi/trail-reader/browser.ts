@@ -1,10 +1,6 @@
 import { truncateToWidth, visibleWidth, wrapTextWithAnsi } from "@earendil-works/pi-tui"
 import { commandText, summary, type TrailCall } from "./calls"
 
-/** Terminal rows left free above and below the reader. */
-export const MARGIN_Y = 1
-/** Terminal columns left free left and right of the reader. */
-export const MARGIN_X = 2
 /** Share of the inner height the call list takes. */
 export const LIST_SHARE = 0.35
 
@@ -39,8 +35,8 @@ function duration(ms: number | undefined): string {
   return ms < 1000 ? `${ms}ms` : `${(ms / 1000).toFixed(1)}s`
 }
 
-/** Full-width view of the tool calls of one turn: a call list above the selected call's detail. */
-export class TrailReader {
+/** Full-screen view of the tool calls of one turn: a call list above the selected call's detail. */
+export class TrailBrowser {
   private calls: TrailCall[] = []
   private all: TrailCall[] = []
   private selected = 0
@@ -54,8 +50,10 @@ export class TrailReader {
     private rows: () => number,
     private position: TrailPosition,
     calls: TrailCall[],
+    selected = 0,
   ) {
     this.setCalls(calls)
+    this.move(selected)
   }
 
   showTurn(calls: TrailCall[], position: TrailPosition): void {
@@ -109,7 +107,7 @@ export class TrailReader {
   invalidate(): void {}
 
   private heights(): { list: number; detail: number } {
-    const inner = Math.max(4, this.rows() - 2 * MARGIN_Y - 4)
+    const inner = Math.max(4, this.rows() - 3)
     const list = Math.max(1, Math.floor(inner * LIST_SHARE))
     return { list, detail: Math.max(1, inner - list) }
   }
@@ -172,8 +170,8 @@ export class TrailReader {
     const turn = `${p.latest ? "latest turn" : "turn"} ${p.index + 1}/${p.total}`
     const count = `${this.calls.length}${this.errorsOnly ? ` failed of ${this.all.length}` : ""} call${this.all.length === 1 ? "" : "s"}`
     const more = body.length > detail ? ` · ${this.detailTop + 1}-${Math.min(body.length, this.detailTop + detail)}/${body.length}` : ""
-    const title = ` trail · ${turn} · ${count}${more} `
-    const keys = this.flash || "j/k call · J/K scroll · ←/→ turn · y copy call · Y copy output · e errors · q close"
+    const title = ` trail browser · ${turn} · ${count}${more} `
+    const keys = this.flash || "j/k call · J/K scroll · ←/→ turn · y copy call · Y copy output · e errors · q back"
 
     const border = (s: string) => t.fg("border", s)
     const row = (s: string) => border("│ ") + truncateToWidth(s, inner) + " ".repeat(Math.max(0, inner - visibleWidth(truncateToWidth(s, inner)))) + border(" │")

@@ -1,6 +1,7 @@
-import { describe, expect, test } from "bun:test"
-import { type ExtensionContext, initTheme } from "@earendil-works/pi-coding-agent"
-import { openTrailReader } from "./trail-reader"
+import { afterEach, describe, expect, test } from "bun:test"
+import { type ExtensionAPI, type ExtensionContext, initTheme } from "@earendil-works/pi-coding-agent"
+import { openTrail, registerTrailReader } from "./trail-reader"
+import { setReaderTab } from "./turn-reader"
 
 initTheme("dark", false)
 
@@ -23,9 +24,12 @@ function fakeCtx(branch: unknown[]) {
   const kb = { matches: (data: string, id: string) => KEYS[id] === data }
   const ctx = {
     hasUI: true,
+    isIdle: () => true,
     sessionManager: { getBranch: () => branch },
     ui: {
       notify: (msg: string) => notes.push(msg),
+      getEditorText: () => "",
+      setEditorText: () => {},
       custom: async (factory: Function) => {
         let closed = false
         const component = factory(tui, theme, kb, () => {
@@ -33,9 +37,8 @@ function fakeCtx(branch: unknown[]) {
           closed = true
         })
         frames.push(component.render(100))
-        for (const key of keys) {
-          if (closed) break
-          component.handleInput(key)
+        while (!closed && keys.length > 0) {
+          component.handleInput(keys.shift()!)
           await new Promise((resolve) => setTimeout(resolve, 0))
           frames.push(component.render(100))
         }
@@ -67,47 +70,67 @@ const branch = [
 ]
 
 const has = (lines: string[], text: string) => lines.some((l) => l.includes(text))
+const ENTER = "\r"
+const TAB = "\t"
 
-describe("openTrailReader", () => {
+function run(b: unknown[]) {
+  const f = fakeCtx(b)
+  registerTrailReader({ registerCommand() {}, registerShortcut() {} } as unknown as ExtensionAPI, undefined, f.copy)
+  return f
+}
+
+describe("openTrail", () => {
+  afterEach(() => setReaderTab(undefined))
+
   test("notifies when the session has no tool calls", async () => {
-    const { ctx, notes, events } = fakeCtx(branch.slice(0, 1))
-    await openTrailReader(ctx)
+    const { ctx, notes, events } = run(branch.slice(0, 1))
+    await openTrail(ctx)
     expect(notes).toEqual(["No tool calls in the session yet"])
     expect(events).toEqual([])
   })
 
-  test("opens on the last turn with calls, even when the latest turn has none", async () => {
-    const { ctx, keys, frames, events } = fakeCtx(branch)
+  test("opens on the last turn with calls, with counts and one line per call", async () => {
+    const { ctx, keys, frames, events } = run(branch)
     keys.push("q")
-    await openTrailReader(ctx)
-    expect(frames[0]![0]).toContain("trail · turn 2/2 · 2 calls")
-    expect(has(frames[0]!, "git status")).toBe(true)
-    expect(has(frames[0]!, "clean")).toBe(true)
+    await openTrail(ctx)
+    const first = frames[0]!
+    expect(first[0]).toContain("trail · turn 2/2 · 2 calls")
+    expect(has(first, "1 git · 1 shell · 1 failed")).toBe(true)
+    expect(has(first, "git status")).toBe(true)
+    expect(has(first, "clean")).toBe(false)
     expect(events.slice(-2)).toEqual(["backdrop hidden", "done"])
   })
 
-  test("y and Y copy the selected call and its output", async () => {
-    const { ctx, keys, copied, copy } = fakeCtx(branch)
-    keys.push("j", "y", "Y", "q")
-    await openTrailReader(ctx, copy)
-    expect(copied).toEqual(["false", "boom"])
-  })
-
-  test("e shows failed calls only", async () => {
-    const { ctx, keys, frames } = fakeCtx(branch)
-    keys.push("e", "q")
-    await openTrailReader(ctx)
-    expect(frames[1]![0]).toContain("1 failed of 2 calls")
-    expect(has(frames[1]!, "boom")).toBe(true)
-    expect(has(frames[1]!, "clean")).toBe(false)
+  test("y copies the highlighted call, starting on the last call", async () => {
+    const { ctx, keys, copied } = run(branch)
+    keys.push("y", "k", "y", "q")
+    await openTrail(ctx)
+    expect(copied).toEqual(["false", "git status"])
   })
 
   test("left goes to the earlier turn", async () => {
-    const { ctx, keys, frames } = fakeCtx(branch)
+    const { ctx, keys, frames } = run(branch)
     keys.push(LEFT, LEFT, "q")
-    await openTrailReader(ctx)
+    await openTrail(ctx)
     expect(frames[1]![0]).toContain("turn 1/2")
-    expect(has(frames[1]!, "old.ts")).toBe(true)
+    expect(has(frames[1]!, "read old.ts")).toBe(true)
     expect(has(frames[2]!, "already at the first turn")).toBe(true)
+  })
+
+  test("enter opens the browser on the highlighted call and q returns to the trail", async () => {
+    const { ctx, keys, frames } = run(branch)
+    keys.push("k", ENTER, "Y", "q", "q")
+    await openTrail(ctx)
+    const browser = frames.find((f) => f[0]!.includes("trail browser"))!
+    expect(has(browser, "clean")).toBe(true)
+    expect(frames.at(-1)![0]).toContain("trail · turn 2/2")
+  })
+
+  test("tab opens the turn reader on the same turn", async () => {
+    const withText = [...branch.slice(0, 2), { type: "message", message: { role: "assistant", content: [{ type: "text", text: "said one" }] } }, ...branch.slice(2)]
+    const { ctx, keys, frames } = run(withText)
+    keys.push(LEFT, TAB, "q")
+    await openTrail(ctx)
+    expect(has(frames.at(-1)!, "said one")).toBe(true)
   })
 })

@@ -1,5 +1,5 @@
 import { describe, expect, test } from "bun:test"
-import { commandText, summary, trailTurns } from "./calls"
+import { category, categoryCounts, commandText, summary, trailTurns } from "./calls"
 
 const user = (id: string) => ({ type: "message", id, message: { role: "user", content: id } })
 const call = (id: string, name: string, args: object) => ({ type: "toolCall", id, name, arguments: args })
@@ -44,5 +44,22 @@ describe("commandText and summary", () => {
     const c = { id: "a", name: "cue-log", args: { title: "T", context: "x" }, isError: false }
     expect(commandText(c)).toBe('{\n  "title": "T",\n  "context": "x"\n}')
     expect(summary(c)).toBe("title=T context=x")
+  })
+})
+
+describe("category", () => {
+  const c = (name: string, args: object = {}) => ({ id: "a", name, args: args as Record<string, unknown>, isError: false })
+  test("classifies tools and the first program of a shell command", () => {
+    expect(category(c("bash", { command: "cd x && git push" }))).toBe("git")
+    expect(category(c("bash", { command: "FOO=1 cue list" }))).toBe("cue")
+    expect(category(c("bash", { command: "ls" }))).toBe("shell")
+    expect(category(c("cue-log"))).toBe("cue")
+    expect(category(c("edit"))).toBe("files")
+    expect(category(c("delegate"))).toBe("delegate")
+    expect(category(c("web_search"))).toBe("web_search")
+  })
+
+  test("counts are sorted by frequency", () => {
+    expect(categoryCounts([c("read"), c("cue-log"), c("edit")])).toEqual([["files", 2], ["cue", 1]])
   })
 })
