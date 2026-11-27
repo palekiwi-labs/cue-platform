@@ -8,8 +8,6 @@ import { dropBackdrop, releaseBackdrop, showBackdrop } from "../lib/backdrop"
 import { MARGIN_Y } from "../turn-reader/reader"
 import { nearestTurn, openTurnReader, READER_TAB_KEY, setReaderTab, type TurnSpeaker } from "./turn-reader"
 
-/** Open the trail on the latest turn with tool calls. */
-export const TRAIL_SHORTCUT = "alt+r"
 /** Trail key that opens the full-screen browser on the highlighted call. */
 export const BROWSE_KEY = "enter"
 
@@ -95,7 +93,7 @@ export async function openTrail(ctx: ExtensionContext, turnKey?: string, callInd
             next = { view: "text", key: turns[at]!.key }
             return close()
           }
-          else if (kb.matches(data, "tui.select.cancel") || matchesKey(data, TRAIL_SHORTCUT) || data === "q") {
+          else if (kb.matches(data, "tui.select.cancel") || data === "q") {
             return close()
           }
           tui.requestRender()
@@ -181,9 +179,5 @@ export function registerTrailReader(pi: ExtensionAPI, speaker?: TurnSpeaker, cop
   pi.registerCommand("cue:trail", {
     description: "Glance at the tool calls of the latest turn",
     handler: async (_args, ctx) => openTrail(ctx),
-  })
-  pi.registerShortcut(TRAIL_SHORTCUT, {
-    description: "Glance at the tool calls of the latest turn",
-    handler: async (ctx) => openTrail(ctx),
   })
 }

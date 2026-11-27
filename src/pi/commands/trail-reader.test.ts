@@ -86,7 +86,7 @@ const TAB = "\t"
 
 function run(b: unknown[]) {
   const f = fakeCtx(b)
-  registerTrailReader({ registerCommand() {}, registerShortcut() {} } as unknown as ExtensionAPI, undefined, f.copy)
+  registerTrailReader({ registerCommand() {} } as unknown as ExtensionAPI, undefined, f.copy)
   return f
 }
 
