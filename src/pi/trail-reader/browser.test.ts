@@ -59,4 +59,17 @@ describe("TrailBrowser", () => {
     expect(render(1, seen).some((l) => l.includes("<error>missing</>"))).toBe(true)
     expect(seen).toEqual([])
   })
+
+  test("pageDetail scrolls the detail pane by half its height", () => {
+    const long: TrailCall = { id: "9", name: "read", args: { path: "x" }, isError: false, output: Array.from({ length: 40 }, (_, i) => `line ${i}`).join("\n") }
+    const browser = new TrailBrowser(theme, () => 20, position, [long])
+    const top = browser.render(80)
+    expect(top.includes("line 6")).toBe(false)
+    browser.pageDetail(1)
+    const paged = browser.render(80)
+    expect(paged.includes("line 6")).toBe(true)
+    expect(paged.at(-1)).toContain("output 6-15/")
+    browser.pageDetail(-1)
+    expect(browser.render(80).includes("line 6")).toBe(false)
+  })
 })

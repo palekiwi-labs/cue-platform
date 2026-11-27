@@ -159,6 +159,8 @@ export async function openTrailBrowser(ctx: ExtensionContext, turnKey?: string, 
           else if (matchesKey(data, NEXT_TURN_KEY)) go(1)
           else if (kb.matches(data, "tui.select.up") || data === "k") browser.move(-1)
           else if (kb.matches(data, "tui.select.down") || data === "j") browser.move(1)
+          else if (matchesKey(data, "shift+up")) browser.pageDetail(-1)
+          else if (matchesKey(data, "shift+down")) browser.pageDetail(1)
           else if (data === "K" || kb.matches(data, "tui.select.pageUp")) browser.scrollDetail(-5)
           else if (data === "J" || kb.matches(data, "tui.select.pageDown") || data === " ") browser.scrollDetail(5)
           else if (matchesKey(data, "home") || data === "g") browser.top()
