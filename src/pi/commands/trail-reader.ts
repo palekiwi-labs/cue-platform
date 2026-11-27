@@ -4,6 +4,7 @@ import { readerWidth } from "../turn-reader/reader"
 import { commandText, type TrailTurn, trailTurns } from "../trail-reader/calls"
 import { COPY_COMMAND_KEY, COPY_OUTPUT_KEY, ERRORS_KEY, NEXT_TURN_KEY, PREV_TURN_KEY, TrailBrowser } from "../trail-reader/browser"
 import { TrailGlance } from "../trail-reader/glance"
+import { dropBackdrop, releaseBackdrop, showBackdrop } from "../lib/backdrop"
 import { MARGIN_Y } from "../turn-reader/reader"
 import { nearestTurn, openTurnReader, READER_TAB_KEY, setReaderTab, type TurnSpeaker } from "./turn-reader"
 
@@ -38,13 +39,6 @@ function loadTurns(ctx: ExtensionContext): { all: TrailTurn[]; turns: TrailTurn[
   return { all, turns: all.filter((t) => t.calls.length > 0) }
 }
 
-function backdrop(tui: { terminal: { rows: number }; showOverlay: Function }): { hide(): void } {
-  return tui.showOverlay(
-    { render: (width: number) => Array(tui.terminal.rows).fill(" ".repeat(width)), invalidate: () => {} },
-    { anchor: "top-left", width: "100%", maxHeight: "100%", nonCapturing: true },
-  )
-}
-
 type Next = { view: "text"; key: string } | { view: "browse"; key: string; call: number } | undefined
 
 /** Open the compact trail on the turn with `turnKey`, else on the latest turn with tool calls. */
@@ -52,6 +46,7 @@ export async function openTrail(ctx: ExtensionContext, turnKey?: string, callInd
   if (!ctx.hasUI) return
   const { all, turns } = loadTurns(ctx)
   if (turns.length === 0) {
+    dropBackdrop()
     ctx.ui.notify("No tool calls in the session yet", "info")
     return
   }
@@ -60,7 +55,7 @@ export async function openTrail(ctx: ExtensionContext, turnKey?: string, callInd
   const position = () => ({ index: at, total: turns.length, latest: turns[at]!.latest })
   await ctx.ui.custom<void>(
     (tui, theme, kb, done) => {
-      const back = backdrop(tui)
+      const back = showBackdrop(tui)
       const glance = new TrailGlance(theme, () => tui.terminal.rows, turns[at]!.calls, position())
       if (callIndex !== undefined && turns[at]!.key === turnKey) glance.move(callIndex - glance.index())
       const go = (direction: 1 | -1) => {
@@ -71,7 +66,7 @@ export async function openTrail(ctx: ExtensionContext, turnKey?: string, callInd
         glance.showTurn(turns[at]!.calls, position())
       }
       const close = () => {
-        back.hide()
+        releaseBackdrop(back, next !== undefined)
         done()
       }
       return {
