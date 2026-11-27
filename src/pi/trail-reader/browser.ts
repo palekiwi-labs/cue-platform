@@ -107,6 +107,11 @@ export class TrailBrowser {
     this.move(this.calls.length)
   }
 
+  /** Scroll the detail pane by half its height in `direction`. */
+  pageDetail(direction: 1 | -1): void {
+    this.scrollDetail(direction * Math.max(1, Math.floor(this.heights().detail / 2)))
+  }
+
   scrollDetail(delta: number): void {
     this.detailTop = Math.max(0, this.detailTop + delta)
   }
@@ -204,7 +209,7 @@ export class TrailBrowser {
     const n = this.all.length
     const count = `${this.errorsOnly ? `${this.calls.length} failed of ${n}` : n} call${n === 1 ? "" : "s"}`
     const head = `${t.fg("accent", t.bold("trail browser"))}  ${t.bold(turn)}  ${t.fg("muted", count)}  ${this.statsLine()}`
-    const keys = ["j/k call", "J/K scroll", "←/→ turn", "y copy call", "Y copy output", `e ${this.errorsOnly ? "all" : "errors"}`, "q back"]
+    const keys = ["j/k call", "shift+↑↓ J/K scroll", "←/→ turn", "y copy call", "Y copy output", `e ${this.errorsOnly ? "all" : "errors"}`, "q back"]
     const more = body.length > detail ? `output ${this.detailTop + 1}-${Math.min(body.length, this.detailTop + detail)}/${body.length}` : ""
     const rule = t.fg("border", "-".repeat(width))
     const lines = [head, t.fg("dim", keys.join(" | ")), rule, ...shownList, rule, ...shownDetail]
