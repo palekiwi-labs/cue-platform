@@ -37,10 +37,13 @@ function loadTurns(ctx: ExtensionContext): { all: TrailTurn[]; turns: TrailTurn[
   return { all, turns: all.filter((t) => t.calls.length > 0) }
 }
 
-type Next = { view: "text"; key: string } | { view: "browse"; key: string; call: number } | undefined
+type Next = { view: "text"; key: string } | { view: "browse"; key: string; call: number; errors: boolean } | undefined
 
-/** Open the compact trail on the turn with `turnKey`, else on the latest turn with tool calls. */
-export async function openTrail(ctx: ExtensionContext, turnKey?: string, callIndex?: number): Promise<void> {
+/**
+ * Open the compact trail on the turn with `turnKey`, else on the latest turn
+ * with tool calls; `errors` opens it listing only the failed calls.
+ */
+export async function openTrail(ctx: ExtensionContext, turnKey?: string, callIndex?: number, errors = false): Promise<void> {
   if (!ctx.hasUI) return
   const { all, turns } = loadTurns(ctx)
   if (turns.length === 0) {
@@ -54,8 +57,8 @@ export async function openTrail(ctx: ExtensionContext, turnKey?: string, callInd
   await ctx.ui.custom<void>(
     (tui, theme, kb, done) => {
       const back = showBackdrop(tui)
-      const glance = new TrailGlance(theme, () => tui.terminal.rows, turns[at]!.calls, position())
-      if (callIndex !== undefined && turns[at]!.key === turnKey) glance.move(callIndex - glance.index())
+      const glance = new TrailGlance(theme, () => tui.terminal.rows, turns[at]!.calls, position(), errors)
+      if (callIndex !== undefined && turns[at]!.key === turnKey) glance.select(callIndex)
       const go = (direction: 1 | -1) => {
         const target = at + direction
         if (target < 0) return glance.showFlash("already at the first turn")
@@ -79,6 +82,7 @@ export async function openTrail(ctx: ExtensionContext, turnKey?: string, callInd
           else if (kb.matches(data, "tui.select.down") || data === "j") glance.move(1)
           else if (matchesKey(data, "home") || data === "g") glance.top()
           else if (matchesKey(data, "end") || data === "G") glance.bottom()
+          else if (data === ERRORS_KEY) glance.toggleErrors()
           else if (data === COPY_COMMAND_KEY && call) {
             void copyWith(ctx, deps.copy, commandText(call), "call").then((flash) => {
               glance.showFlash(flash)
@@ -86,7 +90,7 @@ export async function openTrail(ctx: ExtensionContext, turnKey?: string, callInd
             })
           }
           else if (matchesKey(data, BROWSE_KEY)) {
-            next = { view: "browse", key: turns[at]!.key, call: glance.index() }
+            next = { view: "browse", key: turns[at]!.key, call: Math.max(0, glance.index()), errors: glance.errors() }
             return close()
           }
           else if (matchesKey(data, READER_TAB_KEY)) {
@@ -110,11 +114,14 @@ export async function openTrail(ctx: ExtensionContext, turnKey?: string, callInd
     },
   )
   if (next?.view === "text") await openTurnReader(ctx, deps.speaker, undefined, next.key)
-  else if (next?.view === "browse") await openTrailBrowser(ctx, next.key, next.call)
+  else if (next?.view === "browse") await openTrailBrowser(ctx, next.key, next.call, next.errors)
 }
 
-/** Open the full-screen trail browser on call `callIndex` of the turn with `turnKey`. */
-export async function openTrailBrowser(ctx: ExtensionContext, turnKey?: string, callIndex?: number): Promise<void> {
+/**
+ * Open the full-screen trail browser on call `callIndex` of the turn with
+ * `turnKey`; `errors` opens it listing only the failed calls.
+ */
+export async function openTrailBrowser(ctx: ExtensionContext, turnKey?: string, callIndex?: number, errors = false): Promise<void> {
   if (!ctx.hasUI) return
   const { all, turns } = loadTurns(ctx)
   if (turns.length === 0) {
@@ -122,12 +129,12 @@ export async function openTrailBrowser(ctx: ExtensionContext, turnKey?: string, 
     return
   }
   let at = nearestTurn(turns, all, turnKey)
-  let back: { key: string; call: number } | undefined
+  let back: { key: string; call: number; errors: boolean } | undefined
   const position = () => ({ index: at, total: turns.length, latest: turns[at]!.latest })
   const start = turns[at]!.key === turnKey ? (callIndex ?? 0) : 0
   await ctx.ui.custom<void>(
     (tui, theme, kb, done) => {
-      const browser = new TrailBrowser(theme, () => tui.terminal.rows, position(), turns[at]!.calls, start)
+      const browser = new TrailBrowser(theme, () => tui.terminal.rows, position(), turns[at]!.calls, start, errors)
       const go = (direction: 1 | -1) => {
         const target = at + direction
         if (target < 0) return browser.showFlash("already at the first turn")
@@ -161,7 +168,7 @@ export async function openTrailBrowser(ctx: ExtensionContext, turnKey?: string, 
           else if (data === COPY_OUTPUT_KEY) copyOut(call?.output, "output")
           else if (kb.matches(data, "tui.select.cancel") || data === "q") {
             const shown = call ? turns[at]!.calls.indexOf(call) : -1
-            back = { key: turns[at]!.key, call: Math.max(0, shown) }
+            back = { key: turns[at]!.key, call: Math.max(0, shown), errors: browser.errors() }
             return done()
           }
           tui.requestRender()
@@ -170,7 +177,7 @@ export async function openTrailBrowser(ctx: ExtensionContext, turnKey?: string, 
     },
     { overlay: true, overlayOptions: { anchor: "top-left", width: "100%", maxHeight: "100%", margin: 0 } },
   )
-  if (back) await openTrail(ctx, back.key, back.call)
+  if (back) await openTrail(ctx, back.key, back.call, back.errors)
 }
 
 export function registerTrailReader(pi: ExtensionAPI, speaker?: TurnSpeaker, copy: ClipboardWriter = copyToClipboard): void {
