@@ -88,7 +88,7 @@ export default function cuePlatform(pi: ExtensionAPI): void {
   registerSessionMenus(pi, speech?.setting, speech?.voiceSetting)
   registerTurnSummary(pi, speech)
   registerTurnReader(pi, speech)
-  registerTrailReader(pi)
+  registerTrailReader(pi, speech)
   registerIdeaCommand(pi)
   registerReviewRunCommand(pi)
   registerReviewMissCommand(pi)

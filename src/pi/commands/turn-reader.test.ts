@@ -3,7 +3,7 @@ import { setKittyProtocolActive } from "@earendil-works/pi-tui"
 import { type ExtensionAPI, type ExtensionContext, initTheme } from "@earendil-works/pi-coding-agent"
 import type { SpeakResult } from "../speech"
 import { COPY_KEY } from "../turn-reader/reader"
-import { openTurnReader, READER_SHORTCUT, READER_SPEAK_KEY, registerTurnReader } from "./turn-reader"
+import { nearestTurn, openTurnReader, READER_SHORTCUT, READER_SPEAK_KEY, registerTurnReader } from "./turn-reader"
 
 initTheme("dark", false)
 
@@ -683,5 +683,18 @@ describe("registerTurnReader", () => {
     expect(commands).toEqual(["cue:read"])
     expect(shortcuts).toEqual([READER_SHORTCUT])
     expect(READER_SHORTCUT).toBe("ctrl+u")
+  })
+})
+
+describe("nearestTurn", () => {
+  const all = [{ key: "a" }, { key: "b" }, { key: "c" }, { key: "d" }]
+  test("finds the turn, else the nearest earlier one, else the last", () => {
+    const turns = [{ key: "a" }, { key: "c" }]
+    expect(nearestTurn(turns, all, "c")).toBe(1)
+    expect(nearestTurn(turns, all, "b")).toBe(0)
+    expect(nearestTurn(turns, all, "d")).toBe(1)
+    expect(nearestTurn(turns, all, "zz")).toBe(1)
+    expect(nearestTurn(turns, all)).toBe(1)
+    expect(nearestTurn([{ key: "c" }], all, "a")).toBe(0)
   })
 })
