@@ -44,7 +44,17 @@ describe("TrailBrowser", () => {
     expect(seen).toEqual([["git status", "bash"]])
   })
 
-  test("does not highlight other tools' calls", () => {
+  test("highlights a custom tool's arguments as JSON", () => {
+    const seen: string[][] = []
+    const custom: TrailCall = { id: "3", name: "cue-log", args: { title: "x" }, isError: false, output: "" }
+    new TrailBrowser(theme, () => 20, position, [custom], 0, false, (code, lang) => {
+      seen.push([code, lang])
+      return [code]
+    }).render(80)
+    expect(seen).toEqual([[JSON.stringify({ title: "x" }, null, 2), "json"]])
+  })
+
+  test("does not highlight classic tools other than bash", () => {
     const seen: string[][] = []
     expect(render(1, seen).some((l) => l.includes("<error>missing</>"))).toBe(true)
     expect(seen).toEqual([])
