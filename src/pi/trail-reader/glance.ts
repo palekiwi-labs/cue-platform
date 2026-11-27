@@ -1,6 +1,6 @@
 import { truncateToWidth, visibleWidth } from "@earendil-works/pi-tui"
 import { faint, readerHeight } from "../turn-reader/reader"
-import { groupCounts, summary, toolGroup, type TrailCall } from "./calls"
+import { groupCounts, GROUP_COLORS, summary, toolColor, type TrailCall } from "./calls"
 import type { TrailPosition } from "./browser"
 
 const PAD_X = 2
@@ -10,14 +10,6 @@ const CHROME_Y = 4
 interface GlanceTheme {
   fg(color: any, text: string): string
   bold(text: string): string
-}
-
-const GROUP_COLORS: Record<string, string> = {
-  bash: "syntaxKeyword",
-  read: "syntaxFunction",
-  edit: "warning",
-  write: "syntaxString",
-  other: "syntaxType",
 }
 
 function plain(text: string): string {
@@ -119,7 +111,7 @@ export class TrailGlance {
 
   private callLine(call: TrailCall, at: number, inner: number, labelWidth: number): string {
     const t = this.theme
-    const label = t.fg(GROUP_COLORS[toolGroup(call)]!, call.name.padEnd(labelWidth))
+    const label = t.fg(toolColor(call), call.name.padEnd(labelWidth))
     const selected = at === this.selected
     const text = truncateToWidth(plain(summary(call)), Math.max(1, inner - labelWidth - 3), "…")
     const styled = call.isError ? t.fg("error", text) : call.output === undefined ? t.fg("dim", text) : text

@@ -31,7 +31,7 @@ function fakeCtx(branch: unknown[]) {
       }
     },
   }
-  const theme = { fg: (_c: unknown, s: string) => s, bold: (s: string) => s }
+  const theme = { fg: (_c: unknown, s: string) => s, bg: (_c: unknown, s: string) => s, bold: (s: string) => s }
   const kb = { matches: (data: string, id: string) => KEYS[id] === data }
   const ctx = {
     hasUI: true,
