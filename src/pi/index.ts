@@ -12,6 +12,7 @@ import { registerMemoryMonitor } from "./commands/memory-monitor"
 import { registerPrBrowser } from "./commands/prs"
 import { registerReviewRunCommand } from "./commands/review-run"
 import { registerViewsLauncher } from "./commands/views-launcher"
+import { registerTrailReader } from "./commands/trail-reader"
 import { registerSessionMenus } from "./commands/session-menus"
 import { registerMcpCastAdapter } from "./mcp"
 import { registerSessionNaming } from "./session-name"
@@ -62,6 +63,7 @@ export default function cuePlatform(pi: ExtensionAPI): void {
   registerMemoryMonitor(pi)
   registerPrBrowser(pi)
   registerViewsLauncher(pi)
+  registerTrailReader(pi)
   registerSessionMenus(pi)
   registerIdeaCommand(pi)
   registerReviewRunCommand(pi)
