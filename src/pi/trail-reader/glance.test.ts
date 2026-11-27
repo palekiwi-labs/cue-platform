@@ -8,8 +8,8 @@ describe("TrailGlance", () => {
     const lines = new TrailGlance(t, () => 30, [c("one"), c("two")], { index: 0, total: 1, latest: true }).render(60)
     const one = lines.find((l) => l.includes("one"))!
     const two = lines.find((l) => l.includes("two"))!
-    expect(one).toContain("\x1b[2m")
-    expect(two).not.toContain("\x1b[2m")
-    expect(two).toContain("› ")
+    expect(one).not.toContain("\x1b[2m")
+    expect(one).toContain("› ")
+    expect(two).toContain("\x1b[2m")
   })
 })

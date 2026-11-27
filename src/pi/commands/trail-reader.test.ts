@@ -112,11 +112,11 @@ describe("openTrail", () => {
     expect(events.slice(-2)).toEqual(["backdrop hidden", "done"])
   })
 
-  test("y copies the highlighted call, starting on the last call", async () => {
+  test("y copies the highlighted call, starting on the first call", async () => {
     const { ctx, keys, copied } = run(branch)
-    keys.push("y", "k", "y", "q")
+    keys.push("y", "j", "y", "q")
     await openTrail(ctx)
-    expect(copied).toEqual(["false", "git status"])
+    expect(copied).toEqual(["git status", "false"])
   })
 
   test("left goes to the earlier turn", async () => {
@@ -131,7 +131,7 @@ describe("openTrail", () => {
 
   test("enter opens the browser on the highlighted call and q returns to the trail", async () => {
     const { ctx, keys, frames } = run(branch)
-    keys.push("k", ENTER, "Y", "q", "q")
+    keys.push(ENTER, "Y", "q", "q")
     await openTrail(ctx)
     const browser = frames.find((f) => f[0]!.includes("trail browser"))!
     expect(has(browser, "clean")).toBe(true)

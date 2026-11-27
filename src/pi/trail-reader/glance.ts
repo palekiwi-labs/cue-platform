@@ -30,7 +30,7 @@ function plain(text: string): string {
  * tool name. Failed calls show in the error colour; there is no preview.
  */
 export class TrailGlance {
-  private selected: number
+  private selected = 0
   private offset = 0
   private flash = ""
 
@@ -39,14 +39,12 @@ export class TrailGlance {
     private rows: () => number,
     private calls: TrailCall[],
     private position: TrailPosition,
-  ) {
-    this.selected = Math.max(0, calls.length - 1)
-  }
+  ) {}
 
   showTurn(calls: TrailCall[], position: TrailPosition): void {
     this.calls = calls
     this.position = position
-    this.selected = Math.max(0, calls.length - 1)
+    this.selected = 0
     this.offset = 0
   }
 
