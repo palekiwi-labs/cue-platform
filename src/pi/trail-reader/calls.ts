@@ -102,6 +102,20 @@ export function toolGroup(call: TrailCall): string {
   return (CLASSIC_TOOLS as readonly string[]).includes(call.name) ? call.name : "other"
 }
 
+/** Theme colour of each tool group, shared by the trail views. */
+export const GROUP_COLORS: Record<string, string> = {
+  bash: "syntaxKeyword",
+  read: "syntaxFunction",
+  edit: "warning",
+  write: "syntaxString",
+  other: "syntaxType",
+}
+
+/** Theme colour of the call's tool group. */
+export function toolColor(call: TrailCall): string {
+  return GROUP_COLORS[toolGroup(call)]!
+}
+
 /** Number of calls per tool group, classic tools in a fixed order, then "other"; empty groups left out. */
 export function groupCounts(calls: readonly TrailCall[]): [string, number][] {
   return [...CLASSIC_TOOLS, "other"]

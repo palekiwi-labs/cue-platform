@@ -1,5 +1,6 @@
 import { truncateToWidth, visibleWidth, wrapTextWithAnsi } from "@earendil-works/pi-tui"
-import { commandText, summary, type TrailCall } from "./calls"
+import { highlightCode } from "@earendil-works/pi-coding-agent"
+import { commandText, groupCounts, GROUP_COLORS, summary, toolColor, type TrailCall } from "./calls"
 
 /** Share of the inner height the call list takes. */
 export const LIST_SHARE = 0.35
@@ -12,8 +13,12 @@ export const NEXT_TURN_KEY = "right"
 
 interface ReaderTheme {
   fg(color: any, text: string): string
+  bg(color: any, text: string): string
   bold(text: string): string
 }
+
+/** Highlights `code` in `lang`, one string per line. */
+export type Highlighter = (code: string, lang: string) => string[]
 
 /** Position of the displayed turn in the branch. */
 export interface TrailPosition {
@@ -35,7 +40,10 @@ function duration(ms: number | undefined): string {
   return ms < 1000 ? `${ms}ms` : `${(ms / 1000).toFixed(1)}s`
 }
 
-/** Full-screen view of the tool calls of one turn: a call list above the selected call's detail. */
+/**
+ * Full-screen view of the tool calls of one turn: a call list above the
+ * selected call's detail, laid out like the agent monitor.
+ */
 export class TrailBrowser {
   private calls: TrailCall[] = []
   private all: TrailCall[] = []
@@ -51,6 +59,7 @@ export class TrailBrowser {
     calls: TrailCall[],
     selected = 0,
     private errorsOnly = false,
+    private highlight: Highlighter = highlightCode,
   ) {
     this.setCalls(calls)
     const at = this.calls.indexOf(calls[selected]!)
@@ -113,9 +122,9 @@ export class TrailBrowser {
   invalidate(): void {}
 
   private heights(): { list: number; detail: number } {
-    const inner = Math.max(4, this.rows() - 3)
-    const list = Math.max(1, Math.floor(inner * LIST_SHARE))
-    return { list, detail: Math.max(1, inner - list) }
+    const body = Math.max(4, this.rows() - 4)
+    const list = Math.max(1, Math.floor(body * LIST_SHARE))
+    return { list, detail: Math.max(1, body - list - 1) }
   }
 
   private listLines(width: number, height: number): string[] {
@@ -125,72 +134,81 @@ export class TrailBrowser {
     }
     if (this.selected < this.listTop) this.listTop = this.selected
     if (this.selected >= this.listTop + height) this.listTop = this.selected - height + 1
-    const nameWidth = Math.min(20, Math.max(...this.calls.map((c) => c.name.length)))
+    const nameWidth = Math.min(20, Math.max(4, ...this.calls.map((c) => c.name.length)))
     return this.calls.slice(this.listTop, this.listTop + height).map((call, i) => {
-      const at = this.listTop + i
-      const mark = call.output === undefined ? "…" : call.isError ? "✗" : "✓"
-      const color = call.output === undefined ? "dim" : call.isError ? "error" : "success"
+      const selected = this.listTop + i === this.selected
       const name = truncateToWidth(call.name, nameWidth).padEnd(nameWidth)
       const time = duration(call.durationMs)
-      const prefix = `${at === this.selected ? "›" : " "} ${mark} ${name}  `
-      const room = Math.max(1, width - visibleWidth(prefix) - time.length - 1)
-      const text = truncateToWidth(plain(summary(call)), room)
-      const gap = " ".repeat(Math.max(1, width - visibleWidth(prefix) - visibleWidth(text) - time.length))
-      const line = `${at === this.selected ? "›" : " "} ${t.fg(color, mark)} ${t.bold(name)}  ${text}${gap}${t.fg("dim", time)}`
-      return at === this.selected ? t.fg("accent", line) : line
+      const room = Math.max(1, width - nameWidth - 3 - time.length - 1)
+      const text = truncateToWidth(plain(summary(call)), room, "…")
+      const gap = " ".repeat(Math.max(1, width - nameWidth - 3 - visibleWidth(text) - time.length))
+      const styled = call.isError ? t.fg("error", text) : call.output === undefined ? t.fg("dim", text) : text
+      const line = ` ${t.fg(toolColor(call), name)}  ${styled}${gap}${t.fg("dim", time)}`
+      return selected ? t.bg("selectedBg", t.bold(line)) : line
     })
+  }
+
+  private callLines(call: TrailCall): string[] {
+    const text = plain(commandText(call))
+    return call.name === "bash" ? this.highlight(text, "bash") : text.split("\n")
   }
 
   private detailLines(width: number): string[] {
     const call = this.current()
     if (!call) return []
     const t = this.theme
-    const wrap = (text: string) => plain(text).split("\n").flatMap((l) => (l === "" ? [""] : wrapTextWithAnsi(l, width)))
-    const status = call.output === undefined ? "running" : call.isError ? "error" : "ok"
+    const wrap = (lines: string[]) => lines.flatMap((l) => (l === "" ? [""] : wrapTextWithAnsi(l, width)))
+    const status = call.output === undefined
+      ? t.fg("dim", "running")
+      : call.isError ? t.fg("error", "failed") : t.fg("muted", "ok")
+    const time = call.durationMs !== undefined ? t.fg("dim", `  ${duration(call.durationMs)}`) : ""
     const lines = [
-      t.bold(`${call.name}  ${status}${call.durationMs !== undefined ? `  ${duration(call.durationMs)}` : ""}`),
+      `${t.bold(t.fg(toolColor(call), call.name))}  ${status}${time}`,
       "",
-      t.fg("dim", "call"),
-      ...wrap(commandText(call)),
+      t.fg("muted", "call"),
+      ...wrap(this.callLines(call)),
       "",
-      t.fg("dim", "output"),
+      t.fg("muted", "output"),
     ]
     if (call.output === undefined) lines.push(t.fg("dim", "(no result yet)"))
     else if (call.output.trim() === "") lines.push(t.fg("dim", "(empty)"))
-    else lines.push(...wrap(call.output.replace(/\n+$/, "")))
+    else {
+      const out = wrap(plain(call.output.replace(/\n+$/, "")).split("\n"))
+      lines.push(...(call.isError ? out.map((l) => t.fg("error", l)) : out))
+    }
     return lines
+  }
+
+  private statsLine(): string {
+    const t = this.theme
+    const failed = this.all.filter((c) => c.isError).length
+    const parts = groupCounts(this.all).map(([group, n]) => `${t.fg(GROUP_COLORS[group]!, group)} ${n}`)
+    const fail = failed > 0 ? `${t.fg("dim", " · ")}${t.fg("error", `failed ${failed}`)}` : ""
+    return parts.join(t.fg("dim", " · ")) + fail
   }
 
   render(width: number): string[] {
     const t = this.theme
-    const inner = Math.max(10, width - 4)
+    const height = Math.max(8, this.rows())
     const { list, detail } = this.heights()
-    const body = this.detailLines(inner)
+    const body = this.detailLines(width)
     this.detailTop = Math.min(this.detailTop, Math.max(0, body.length - detail))
     const shownDetail = body.slice(this.detailTop, this.detailTop + detail)
-    while (shownDetail.length < detail) shownDetail.push("")
-    const shownList = this.listLines(inner, list)
+    const shownList = this.listLines(width, list)
     while (shownList.length < list) shownList.push("")
 
     const p = this.position
     const turn = `${p.latest ? "latest turn" : "turn"} ${p.index + 1}/${p.total}`
-    const count = `${this.calls.length}${this.errorsOnly ? ` failed of ${this.all.length}` : ""} call${this.all.length === 1 ? "" : "s"}`
-    const more = body.length > detail ? ` · ${this.detailTop + 1}-${Math.min(body.length, this.detailTop + detail)}/${body.length}` : ""
-    const title = ` trail browser · ${turn} · ${count}${more} `
-    const keys = this.flash || "j/k call · J/K scroll · ←/→ turn · y copy call · Y copy output · e errors · q back"
-
-    const border = (s: string) => t.fg("border", s)
-    const row = (s: string) => border("│ ") + truncateToWidth(s, inner) + " ".repeat(Math.max(0, inner - visibleWidth(truncateToWidth(s, inner)))) + border(" │")
-    const rule = (label: string, left: string, right: string) => {
-      const text = truncateToWidth(label, inner)
-      return border(left + "─") + t.fg("accent", text) + border("─".repeat(Math.max(0, inner - visibleWidth(text))) + "─" + right)
-    }
-    return [
-      rule(title, "┌", "┐"),
-      ...shownList.map(row),
-      rule("", "├", "┤"),
-      ...shownDetail.map(row),
-      rule(` ${keys} `, "└", "┘"),
-    ]
+    const n = this.all.length
+    const count = `${this.errorsOnly ? `${this.calls.length} failed of ${n}` : n} call${n === 1 ? "" : "s"}`
+    const head = `${t.fg("accent", t.bold("trail browser"))}  ${t.bold(turn)}  ${t.fg("muted", count)}  ${this.statsLine()}`
+    const keys = ["j/k call", "J/K scroll", "←/→ turn", "y copy call", "Y copy output", `e ${this.errorsOnly ? "all" : "errors"}`, "q back"]
+    const more = body.length > detail ? `output ${this.detailTop + 1}-${Math.min(body.length, this.detailTop + detail)}/${body.length}` : ""
+    const rule = t.fg("border", "-".repeat(width))
+    const lines = [head, t.fg("dim", keys.join(" | ")), rule, ...shownList, rule, ...shownDetail]
+    while (lines.length < height - 1) lines.push("")
+    lines.length = height - 1
+    lines.push(this.flash ? t.fg("warning", this.flash) : t.fg("muted", more))
+    return lines.map((l) => truncateToWidth(l ?? "", width))
   }
 }
