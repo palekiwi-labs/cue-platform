@@ -1,6 +1,6 @@
 import { truncateToWidth, visibleWidth, wrapTextWithAnsi } from "@earendil-works/pi-tui"
 import { highlightCode } from "@earendil-works/pi-coding-agent"
-import { commandText, groupCounts, GROUP_COLORS, summary, toolColor, type TrailCall } from "./calls"
+import { commandText, groupCounts, GROUP_COLORS, summary, toolColor, toolGroup, type TrailCall } from "./calls"
 
 /** Share of the inner height the call list takes. */
 export const LIST_SHARE = 0.35
@@ -150,7 +150,9 @@ export class TrailBrowser {
 
   private callLines(call: TrailCall): string[] {
     const text = plain(commandText(call))
-    return call.name === "bash" ? this.highlight(text, "bash") : text.split("\n")
+    if (call.name === "bash") return this.highlight(text, "bash")
+    if (toolGroup(call) === "other" && text === JSON.stringify(call.args, null, 2)) return this.highlight(text, "json")
+    return text.split("\n")
   }
 
   private detailLines(width: number): string[] {
