@@ -1,5 +1,5 @@
 import { truncateToWidth, visibleWidth } from "@earendil-works/pi-tui"
-import { readerHeight } from "../turn-reader/reader"
+import { faint, readerHeight } from "../turn-reader/reader"
 import { groupCounts, summary, toolGroup, type TrailCall } from "./calls"
 import type { TrailPosition } from "./browser"
 
@@ -95,7 +95,8 @@ export class TrailGlance {
     const text = truncateToWidth(plain(summary(call)), Math.max(1, inner - labelWidth - 3), "…")
     const styled = call.isError ? t.fg("error", text) : call.output === undefined ? t.fg("dim", text) : text
     const gutter = selected ? t.fg("accent", "› ") : "  "
-    return `${gutter}${selected ? t.bold(label) : label} ${selected ? t.bold(styled) : styled}`
+    if (!selected) return faint(`${gutter}${label} ${styled}`)
+    return `${gutter}${t.bold(label)} ${t.bold(styled)}`
   }
 
   render(width: number): string[] {
