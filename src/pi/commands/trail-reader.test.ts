@@ -15,10 +15,21 @@ function fakeCtx(branch: unknown[]) {
   const keys: string[] = []
   const copied: string[] = []
   const frames: string[][] = []
+  const log: string[] = []
+  let overlays = 0
   const tui = {
     terminal: { rows: 30 },
     requestRender: () => events.push("render"),
-    showOverlay: () => ({ hide: () => events.push("backdrop hidden") }),
+    showOverlay: () => {
+      const n = ++overlays
+      log.push(`backdrop ${n} shown`)
+      return {
+        hide: () => {
+          events.push("backdrop hidden")
+          log.push(`backdrop ${n} hidden`)
+        },
+      }
+    },
   }
   const theme = { fg: (_c: unknown, s: string) => s, bold: (s: string) => s }
   const kb = { matches: (data: string, id: string) => KEYS[id] === data }
@@ -46,7 +57,7 @@ function fakeCtx(branch: unknown[]) {
     },
   } as unknown as ExtensionContext
   const copy = async (text: string) => void copied.push(text)
-  return { ctx, notes, events, keys, copied, frames, copy }
+  return { ctx, notes, events, keys, copied, frames, copy, log }
 }
 
 const branch = [
@@ -95,8 +106,8 @@ describe("openTrail", () => {
     await openTrail(ctx)
     const first = frames[0]!
     expect(first[0]).toContain("trail · turn 2/2 · 2 calls")
-    expect(has(first, "1 git · 1 shell · 1 failed")).toBe(true)
-    expect(has(first, "git status")).toBe(true)
+    expect(has(first, "bash 2 · failed 1")).toBe(true)
+    expect(has(first, "bash git status")).toBe(true)
     expect(has(first, "clean")).toBe(false)
     expect(events.slice(-2)).toEqual(["backdrop hidden", "done"])
   })
@@ -114,6 +125,7 @@ describe("openTrail", () => {
     await openTrail(ctx)
     expect(frames[1]![0]).toContain("turn 1/2")
     expect(has(frames[1]!, "read old.ts")).toBe(true)
+    expect(has(frames[1]!, "read 1")).toBe(true)
     expect(has(frames[2]!, "already at the first turn")).toBe(true)
   })
 
@@ -128,9 +140,27 @@ describe("openTrail", () => {
 
   test("tab opens the turn reader on the same turn", async () => {
     const withText = [...branch.slice(0, 2), { type: "message", message: { role: "assistant", content: [{ type: "text", text: "said one" }] } }, ...branch.slice(2)]
-    const { ctx, keys, frames } = run(withText)
+    const { ctx, keys, frames, log } = run(withText)
     keys.push(LEFT, TAB, "q")
     await openTrail(ctx)
     expect(has(frames.at(-1)!, "said one")).toBe(true)
+    expect(log.filter((e) => e.startsWith("backdrop"))).toEqual([
+      "backdrop 1 shown",
+      "backdrop 2 shown",
+      "backdrop 1 hidden",
+      "backdrop 2 hidden",
+    ])
+  })
+
+  test("the backdrop stays up while switching views", async () => {
+    const { ctx, keys, log } = run(branch)
+    keys.push(ENTER, "q", "q")
+    await openTrail(ctx)
+    expect(log.filter((e) => e.startsWith("backdrop"))).toEqual([
+      "backdrop 1 shown",
+      "backdrop 2 shown",
+      "backdrop 1 hidden",
+      "backdrop 2 hidden",
+    ])
   })
 })

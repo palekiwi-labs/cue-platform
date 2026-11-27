@@ -25,6 +25,7 @@ import {
   TurnReader,
 } from "../turn-reader/reader"
 import type { SpeakResult, Speech } from "../speech"
+import { dropBackdrop, releaseBackdrop, showBackdrop } from "../lib/backdrop"
 
 /** Open the turn reader on the latest turn. */
 export const READER_SHORTCUT = "ctrl+u"
@@ -138,6 +139,7 @@ export async function openTurnReader(
   const all = branchTurns(branch, live)
   const turns = all.filter((t) => t.texts.length > 0)
   if (turns.length === 0) {
+    dropBackdrop()
     ctx.ui.notify("No assistant text in the session yet", "info")
     return
   }
@@ -149,10 +151,7 @@ export async function openTurnReader(
   const comments = () => turnComments(shown().key)
   await ctx.ui.custom<void>(
     (tui, theme, kb, done) => {
-      const backdrop = tui.showOverlay(
-        { render: (width) => Array(tui.terminal.rows).fill(" ".repeat(width)), invalidate: () => {} },
-        { anchor: "top-left", width: "100%", maxHeight: "100%", nonCapturing: true },
-      )
+      const backdrop = showBackdrop(tui)
       const reader = new TurnReader(
         theme, getMarkdownTheme(), shown().texts, () => tui.terminal.rows, running, !!speaker, comments(),
         position(),
@@ -166,7 +165,7 @@ export async function openTurnReader(
       }
       const editorTheme = { borderColor: (s: string) => theme.fg("border", s), selectList: getSelectListTheme() }
       const close = () => {
-        backdrop.hide()
+        releaseBackdrop(backdrop, switchTo !== undefined)
         done()
       }
       return {

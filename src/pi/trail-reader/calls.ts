@@ -94,37 +94,19 @@ export function summary(call: TrailCall): string {
   return text.replace(/\s+/g, " ").trim()
 }
 
-const FILE_TOOLS = new Set(["read", "edit", "write"])
+/** Tools the trail counts on their own; every other tool counts as "other". */
+export const CLASSIC_TOOLS = ["bash", "read", "edit", "write"] as const
 
-function firstProgram(command: string): string {
-  for (const segment of command.split(/&&|\|\||;|\n/)) {
-    const words = segment.trim().split(/\s+/).filter((w) => !/^[A-Za-z_][A-Za-z0-9_]*=/.test(w))
-    const word = words[0]
-    if (!word || word === "cd" || word === "export") continue
-    return word.split("/").at(-1)!
-  }
-  return ""
+/** The call's tool when it is a classic tool, else "other". */
+export function toolGroup(call: TrailCall): string {
+  return (CLASSIC_TOOLS as readonly string[]).includes(call.name) ? call.name : "other"
 }
 
-/** Kind of action the call performed: git, cue, files, delegate, shell, else the tool name. */
-export function category(call: TrailCall): string {
-  if (call.name.startsWith("cue-") || call.name === "save-branch-diff") return "cue"
-  if (FILE_TOOLS.has(call.name)) return "files"
-  if (call.name.startsWith("delegate")) return "delegate"
-  if (call.name === "bash") {
-    const program = typeof call.args.command === "string" ? firstProgram(call.args.command) : ""
-    if (program === "git" || program === "gh") return "git"
-    if (program.startsWith("cue")) return "cue"
-    return "shell"
-  }
-  return call.name
-}
-
-/** Number of calls per category, most frequent first. */
-export function categoryCounts(calls: readonly TrailCall[]): [string, number][] {
-  const counts = new Map<string, number>()
-  for (const call of calls) counts.set(category(call), (counts.get(category(call)) ?? 0) + 1)
-  return [...counts].sort((a, b) => b[1] - a[1])
+/** Number of calls per tool group, classic tools in a fixed order, then "other"; empty groups left out. */
+export function groupCounts(calls: readonly TrailCall[]): [string, number][] {
+  return [...CLASSIC_TOOLS, "other"]
+    .map((g): [string, number] => [g, calls.filter((c) => toolGroup(c) === g).length])
+    .filter(([, n]) => n > 0)
 }
 
 function compactArgs(args: Record<string, unknown>): string {
