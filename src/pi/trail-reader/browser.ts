@@ -42,7 +42,6 @@ export class TrailBrowser {
   private selected = 0
   private listTop = 0
   private detailTop = 0
-  private errorsOnly = false
   private flash = ""
 
   constructor(
@@ -51,9 +50,16 @@ export class TrailBrowser {
     private position: TrailPosition,
     calls: TrailCall[],
     selected = 0,
+    private errorsOnly = false,
   ) {
     this.setCalls(calls)
-    this.move(selected)
+    const at = this.calls.indexOf(calls[selected]!)
+    if (at >= 0) this.move(at)
+  }
+
+  /** Whether only the failed calls are listed. */
+  errors(): boolean {
+    return this.errorsOnly
   }
 
   showTurn(calls: TrailCall[], position: TrailPosition): void {

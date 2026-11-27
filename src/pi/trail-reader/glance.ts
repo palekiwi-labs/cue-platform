@@ -33,23 +33,54 @@ export class TrailGlance {
   private selected = 0
   private offset = 0
   private flash = ""
+  private calls: TrailCall[] = []
+  private all: TrailCall[] = []
 
   constructor(
     private theme: GlanceTheme,
     private rows: () => number,
-    private calls: TrailCall[],
+    calls: TrailCall[],
     private position: TrailPosition,
-  ) {}
+    private errorsOnly = false,
+  ) {
+    this.setCalls(calls)
+  }
 
   showTurn(calls: TrailCall[], position: TrailPosition): void {
-    this.calls = calls
     this.position = position
+    this.setCalls(calls)
+  }
+
+  private setCalls(calls: TrailCall[]): void {
+    this.all = calls
+    this.calls = this.errorsOnly ? calls.filter((c) => c.isError) : calls
     this.selected = 0
     this.offset = 0
   }
 
+  /** Toggle showing only the failed calls, keeping the highlighted call when it stays listed. */
+  toggleErrors(): void {
+    const call = this.current()
+    this.errorsOnly = !this.errorsOnly
+    this.setCalls(this.all)
+    if (call) this.select(this.all.indexOf(call))
+  }
+
+  /** Whether only the failed calls are listed. */
+  errors(): boolean {
+    return this.errorsOnly
+  }
+
+  /** Highlight the call at `index` of the turn's calls, if it is listed. */
+  select(index: number): void {
+    const at = this.calls.indexOf(this.all[index]!)
+    if (at >= 0) this.selected = at
+  }
+
+  /** Index of the highlighted call among the turn's calls, or -1 when none is listed. */
   index(): number {
-    return this.selected
+    const call = this.current()
+    return call ? this.all.indexOf(call) : -1
   }
 
   current(): TrailCall | undefined {
@@ -80,8 +111,8 @@ export class TrailGlance {
 
   private statsLine(): string {
     const t = this.theme
-    const failed = this.calls.filter((c) => c.isError).length
-    const parts = groupCounts(this.calls).map(([group, n]) => `${t.fg(GROUP_COLORS[group]!, group)} ${n}`)
+    const failed = this.all.filter((c) => c.isError).length
+    const parts = groupCounts(this.all).map(([group, n]) => `${t.fg(GROUP_COLORS[group]!, group)} ${n}`)
     const fail = failed > 0 ? `${t.fg("dim", " · ")}${t.fg("error", `failed ${failed}`)}` : ""
     return parts.join(t.fg("dim", " · ")) + fail
   }
@@ -102,17 +133,20 @@ export class TrailGlance {
     const inner = Math.max(1, width - CHROME_X)
     const viewport = Math.max(1, readerHeight(this.rows()) - CHROME_Y)
     const labelWidth = Math.min(16, Math.max(4, ...this.calls.map((c) => c.name.length)))
-    const body = this.calls.map((c, i) => this.callLine(c, i, inner, labelWidth))
+    const body = this.calls.length > 0
+      ? this.calls.map((c, i) => this.callLine(c, i, inner, labelWidth))
+      : [t.fg("dim", "no failed calls in this turn")]
     if (this.selected < this.offset) this.offset = this.selected
     if (this.selected >= this.offset + viewport) this.offset = this.selected - viewport + 1
     const shown = body.slice(this.offset, this.offset + viewport)
 
     const p = this.position
     const turn = p.total < 2 ? (p.latest ? "latest turn" : "turn") : `${p.latest ? "latest turn" : "turn"} ${p.index + 1}/${p.total}`
-    const n = this.calls.length
-    const head = ` trail · ${turn} · ${n} call${n === 1 ? "" : "s"} `
+    const n = this.all.length
+    const count = this.errorsOnly ? `${this.calls.length} failed of ${n}` : `${n}`
+    const head = ` trail · ${turn} · ${count} call${n === 1 ? "" : "s"} `
     const scroll = body.length > viewport ? `${this.offset + 1}-${this.offset + shown.length}/${body.length} · ` : ""
-    const hints = `${scroll}←→ turn · ↑↓ call · y copy · enter browse · tab text · q close`
+    const hints = `${scroll}←→ turn · ↑↓ call · y copy · e errors · enter browse · tab text · q close`
     const foot = ` ${truncateToWidth(this.flash || hints, Math.max(1, width - 6), "…")} `
 
     const border = (s: string) => t.fg("borderMuted", s)

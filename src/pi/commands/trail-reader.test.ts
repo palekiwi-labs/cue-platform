@@ -119,6 +119,21 @@ describe("openTrail", () => {
     expect(copied).toEqual(["git status", "false"])
   })
 
+  test("e lists only the failed calls, and the browser and the way back keep the filter", async () => {
+    const { ctx, keys, frames, copied } = run(branch)
+    keys.push("e", "y", ENTER, "q", "e", "q")
+    await openTrail(ctx)
+    const filtered = frames[1]!
+    expect(filtered[0]).toContain("1 failed of 2 calls")
+    expect(has(filtered, "bash git status")).toBe(false)
+    expect(copied).toEqual(["false"])
+    expect(frames.find((f) => f[0]!.includes("trail browser"))![0]).toContain("1 failed of 2 calls")
+    const [back, toggled] = [frames.at(-3)!, frames.at(-2)!]
+    expect(back[0]).toContain("trail · turn 2/2 · 1 failed of 2 calls")
+    expect(toggled[0]).toContain("trail · turn 2/2 · 2 calls")
+    expect(has(toggled, "bash git status")).toBe(true)
+  })
+
   test("left goes to the earlier turn", async () => {
     const { ctx, keys, frames } = run(branch)
     keys.push(LEFT, LEFT, "q")
