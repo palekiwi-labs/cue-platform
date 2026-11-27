@@ -109,8 +109,8 @@ export async function openTurnReader(
   if (!ctx.hasUI) return
   const branch = ctx.sessionManager.getBranch() as Parameters<typeof branchTurns>[0]
   const turns = branchTurns(branch, live).filter((t) => t.texts.length > 0)
-  if (!turns.at(-1)?.latest) {
-    ctx.ui.notify("No assistant text in the latest turn yet", "info")
+  if (turns.length === 0) {
+    ctx.ui.notify("No assistant text in the session yet", "info")
     return
   }
   const running = !ctx.isIdle()

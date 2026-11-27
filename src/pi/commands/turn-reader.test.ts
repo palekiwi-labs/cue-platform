@@ -70,10 +70,10 @@ const turn = [
 ]
 
 describe("openTurnReader", () => {
-  test("notifies instead of opening when the turn has no assistant text", async () => {
+  test("notifies instead of opening when the session has no assistant text", async () => {
     const { ctx, notes, events } = fakeCtx([turn[0]])
     await openTurnReader(ctx)
-    expect(notes).toEqual(["No assistant text in the latest turn yet"])
+    expect(notes).toEqual(["No assistant text in the session yet"])
     expect(events).toEqual([])
   })
 
@@ -651,11 +651,13 @@ describe("turn navigation in the reader", () => {
     expect(hasLine(frames[0], "first one")).toBe(true)
   })
 
-  test("without text in the latest turn the reader does not open, even with earlier turns", async () => {
-    const { ctx, notes, events } = fakeCtx(branch().slice(0, 5))
+  test("without text in the latest turn the reader opens on the last turn with text", async () => {
+    const { ctx, notes, rendered } = fakeCtx(branch().slice(0, 5))
     await openTurnReader(ctx)
-    expect(notes).toEqual(["No assistant text in the latest turn yet"])
-    expect(events).toEqual([])
+    expect(notes).toEqual([])
+    expect(head(rendered())).toContain(" turn ")
+    expect(head(rendered())).not.toContain("latest turn")
+    expect(hasLine(rendered(), "first one")).toBe(true)
   })
 
   test("s on an earlier turn speaks it with focus off", async () => {

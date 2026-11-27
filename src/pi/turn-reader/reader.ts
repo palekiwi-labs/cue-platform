@@ -504,7 +504,8 @@ export class TurnReader implements Component {
 
   private turnLabel(): string {
     const p = this.position
-    if (!p || p.total < 2) return "latest turn"
+    if (!p) return "latest turn"
+    if (p.total < 2) return p.latest ? "latest turn" : "turn"
     return `${p.latest ? "latest turn" : "turn"} ${p.index + 1}/${p.total}`
   }
 
