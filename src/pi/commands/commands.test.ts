@@ -139,6 +139,7 @@ describe("command registration", () => {
       "cue:reload",
       "cue:sessions",
       "cue:summary",
+      "cue:trail",
       "cue:views",
       "label",
       "mcp-cast",
