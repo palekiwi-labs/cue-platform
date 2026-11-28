@@ -13,6 +13,7 @@ import { registerPrBrowser } from "./commands/prs"
 import { registerReviewMissCommand } from "./commands/review-miss"
 import { registerReviewRunCommand } from "./commands/review-run"
 import { registerViewsLauncher } from "./commands/views-launcher"
+import { registerTaskGlance } from "./commands/task-glance"
 import { registerTrailReader } from "./commands/trail-reader"
 import { registerSessionMenus } from "./commands/session-menus"
 import { registerTurnSummary } from "./commands/turn-summary"
@@ -89,6 +90,7 @@ export default function cuePlatform(pi: ExtensionAPI): void {
   registerTurnSummary(pi, speech)
   registerTurnReader(pi, speech)
   registerTrailReader(pi, speech)
+  registerTaskGlance(pi)
   registerIdeaCommand(pi)
   registerReviewRunCommand(pi)
   registerReviewMissCommand(pi)
