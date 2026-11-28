@@ -137,6 +137,7 @@ describe("command registration", () => {
       "cue:reload",
       "cue:sessions",
       "cue:summary",
+      "cue:tasks",
       "cue:trail",
       "cue:views",
       "label",
