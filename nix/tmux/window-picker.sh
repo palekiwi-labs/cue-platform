@@ -5,6 +5,7 @@
 # Reads window user options set by other parts of the platform:
 #   @pi_state, @pi_unseen, @pi_ctx   extensions/tmux-state.ts
 #   @pi_desc                         extensions/session-describe.ts
+#   @pi_task                         src/pi/lib/session-task.ts
 #   @pi_last                         extensions/tmux-state.ts
 #   @review_state, @review_context,
 #   @review_title, @review_run       cue-review (row-level only)
@@ -12,8 +13,8 @@
 #
 # Rows are coloured like the tabs, show context tokens coloured like the
 # pi footer, an age marker (time since the last completed turn) and the
-# session description. The preview pane repeats the row info plus the
-# last user prompt (@pi_prompt).
+# active task, else the session description. The preview pane repeats
+# the row info plus the last user prompt (@pi_prompt).
 
 # Preview: window description plus recent turns from the session file
 # (@pi_session, published by extensions/tmux-state.ts), one line per
@@ -73,7 +74,7 @@ fi
 # Rows: id, coloured label (hidden id field used for preview).
 rows() {
 tmux list-windows -F \
-  '#{window_id}	#{@pi_state}	#{@pi_unseen}	#{window_active}	#{@pi_ctx}	#W	#{@review_state}	#{@review_context}	#{@pi_desc}	#{@pi_last}' \
+  '#{window_id}	#{@pi_state}	#{@pi_unseen}	#{window_active}	#{@pi_ctx}	#W	#{@review_state}	#{@review_context}	#{@pi_desc}	#{@pi_last}	#{@pi_task}' \
   | awk -v now="$(date +%s)" -v other="$1" -F '\t' '(other != "") == ($2 == "") {
       c = "";
       if ($7 == "failed") c = "\033[31m";
@@ -83,8 +84,8 @@ tmux list-windows -F \
       else if ($2 == "working") c = "\033[33m";
       else if ($3 == "1") c = "\033[32m";
       mark = ($4 == "1") ? "*" : " ";
-      # Context tokens, formatted and coloured like the pi footer
-      # (cue thresholds: 80k caution, 100k soft, 140k hard).
+      # Context tokens, formatted like the pi footer and coloured by the
+      # saturation level pi computes from the session thresholds.
       pct = "";
       if ($5 != "") {
         n = $5 + 0;
@@ -93,14 +94,16 @@ tmux list-windows -F \
         else if (n < 1000000) t = sprintf("%dk", int(n / 1000 + 0.5));
         else t = sprintf("%.1fM", n / 1000000);
         pc = "\033[37m";
-        if (n >= 140000) pc = "\033[1;31m";
-        else if (n >= 100000) pc = "\033[31m";
-        else if (n >= 80000) pc = "\033[33m";
+        if ($12 == "critical") pc = "\033[1;31m";
+        else if ($12 == "exceeded_soft") pc = "\033[31m";
+        else if ($12 == "caution") pc = "\033[33m";
         pct = sprintf("  %s%s\033[0m", pc, t);
       }
       rv = ($8 != "") ? sprintf("  \033[2m%s\033[0m", $8) : "";
-      # Session description, dimmed right after the window name.
-      dv = ($9 != "") ? sprintf("  \033[2m%s\033[0m", $9) : "";
+      # Active task right after the window name, else the dimmed
+      # session description.
+      if ($11 != "") dv = sprintf("  \033[36m%s\033[0m", $11);
+      else dv = ($9 != "") ? sprintf("  \033[2m%s\033[0m", $9) : "";
       # Age since the last completed turn, dimmed.
       av = "";
       if ($10 != "") {
