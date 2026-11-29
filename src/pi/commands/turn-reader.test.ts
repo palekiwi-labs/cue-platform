@@ -160,7 +160,7 @@ describe("speaking from the reader", () => {
 
 
 describe("chunk focus in the reader", () => {
-  test("opens focused on the first chunk; the arrows step and wrap; f toggles focus", async () => {
+  test("opens focused on the first chunk; the arrows step and stop at the ends; f toggles focus", async () => {
     const chunked = [
       { type: "message", id: "focus", message: { role: "user", content: "q" } },
       { type: "message", message: { role: "assistant", content: [{ type: "text", text: "one\n\ntwo\n\nthree" }] } },
@@ -172,7 +172,7 @@ describe("chunk focus in the reader", () => {
     expect(head(rendered())).toBe("chunk 1/3")
     expect(rendered().filter((l) => l.includes("\x1b[2m"))).toHaveLength(2)
     expect(frames.slice(0, 7).map(head)).toEqual([
-      "chunk 2/3", "chunk 1/3", "chunk 3/3", "chunk 1/3", undefined, undefined, "chunk 1/3",
+      "chunk 2/3", "chunk 1/3", "chunk 1/3", "chunk 2/3", undefined, undefined, "chunk 1/3",
     ])
     expect(frames[0]!.filter((l) => l.includes("\x1b[2m"))).toHaveLength(2)
     expect(frames[5]!.some((l) => l.includes("\x1b[2m"))).toBe(false)
@@ -406,7 +406,7 @@ describe("comment navigation in the reader", () => {
 
   test("ctrl+arrows go to the comment editor while composing, not to navigation", async () => {
     const { ctx, keys, frames, events } = fakeCtx(navTurn())
-    keys.push(...setup, "j", "c", "\x1b[1;5A", "\x1b[1;5B", "z", "\r", "q")
+    keys.push(...setup, "g", "c", "\x1b[1;5A", "\x1b[1;5B", "z", "\r", "q")
     await openTurnReader(ctx)
     const saved = frames.at(-2)!
     expect(head(saved)).toBe("chunk 1/4")

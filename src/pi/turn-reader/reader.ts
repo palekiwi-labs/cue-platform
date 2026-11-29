@@ -84,6 +84,8 @@ export const DELETE_KEY = "d"
 export const REPLY_KEY = "enter"
 /** Reader key that copies the focused chunk's source to the clipboard. */
 export const COPY_KEY = "y"
+/** Reader key that scrolls the focused chunk to the top of the view. */
+export const TOP_KEY = "t"
 /** Reader key that focuses the previous commented chunk of the displayed messages. */
 export const PREV_COMMENT_KEY = "ctrl+up"
 /** Reader key that focuses the next commented chunk of the displayed messages. */
@@ -143,7 +145,7 @@ interface Body {
  * Markdown and separated by a rule. Shows the last message until toggled to
  * all messages. Grows with the content up to the rows `rows()` reports, then
  * scrolls. Opens in focus mode on the first chunk: the arrows step through
- * chunks (blank-line separated runs of source), wrapping at either end, and
+ * chunks (blank-line separated runs of source), stopping at either end, and
  * every chunk but the focused one is dimmed; ctrl+up and ctrl+down jump
  * between commented chunks. Each chunk
  * may carry one draft comment, shown under it and composed in an editor at
@@ -323,12 +325,23 @@ export class TurnReader implements Component {
     else this.scroll(direction)
   }
 
-  /** Focus the neighbouring chunk, wrapping past either end, and scroll it into view. */
+  /** Focus the neighbouring chunk and scroll it into view; flash at either end. */
   step(direction: 1 | -1): void {
     const n = this.cache?.chunks.length ?? 0
     if (n === 0) return
-    this.current = (this.current + direction + n) % n
+    const next = this.current + direction
+    if (next < 0) return this.showFlash("already at the first chunk")
+    if (next >= n) return this.showFlash("already at the last chunk")
+    this.current = next
     this.reveal()
+  }
+
+  /** Scroll the focused chunk's first line to the top of the view, in focus mode. */
+  chunkToTop(): void {
+    const chunk = this.focus ? this.cache?.chunks[this.current] : undefined
+    if (!chunk) return
+    this.offset = chunk.start
+    this.scroll(0)
   }
 
   /**
@@ -545,6 +558,7 @@ export class TurnReader implements Component {
           [this.focusedComment() ? `${DELETE_KEY} delete` : "", 9],
           [this.comments.size > 0 ? `${REPLY_KEY} reply` : "", 9],
           [chunk ? "↑↓ chunk" : scrolls ? "↑↓" : "", 5],
+          [chunk && scrolls ? `${TOP_KEY} top` : "", 1],
           [this.commentsInView() ? "ctrl+↑↓ comment" : "", 3],
           [scrolls ? "pgup pgdn g G" : "", 1],
           [this.focus || scrolls ? "esc" : "esc close", 6],

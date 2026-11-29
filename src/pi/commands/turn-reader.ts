@@ -22,6 +22,7 @@ import {
   PREV_TURN_KEY,
   readerWidth,
   REPLY_KEY,
+  TOP_KEY,
   TurnReader,
 } from "../turn-reader/reader"
 import type { SpeakResult, Speech } from "../speech"
@@ -165,6 +166,7 @@ export async function openTurnReader(
           else if (kb.matches(data, "tui.select.pageDown") || data === " ") reader.page(1)
           else if (matchesKey(data, "home") || data === "g") reader.top()
           else if (matchesKey(data, "end") || data === "G") reader.bottom()
+          else if (data === TOP_KEY) reader.chunkToTop()
           else if (data === MODE_KEY) reader.toggle()
           else if (data === FOCUS_KEY) reader.toggleFocus()
           else if (data === COPY_KEY) {
