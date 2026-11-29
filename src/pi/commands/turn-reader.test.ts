@@ -357,20 +357,17 @@ describe("chunk comments in the reader", () => {
   })
 })
 
-describe("comment navigation in the reader", () => {
+describe("heading and comment navigation in the reader", () => {
   afterEach(() => setKittyProtocolActive(false))
   let turns = 0
-  const navTurn = () => {
+  const navTurn = (text = "one\n\ntwo\n\nthree\n\nfour") => {
     const id = `nav-${++turns}`
     return [
       { type: "message", id, message: { role: "user", content: "q" } },
-      {
-        type: "message",
-        id: `${id}-a`,
-        message: { role: "assistant", content: [{ type: "text", text: "one\n\ntwo\n\nthree\n\nfour" }] },
-      },
+      { type: "message", id: `${id}-a`, message: { role: "assistant", content: [{ type: "text", text }] } },
     ]
   }
+  const headed = "# A\n\none\n\n## B\n\ntwo\n\n## C"
   const head = (f: string[] | undefined) => /chunk \d\/\d/.exec(f?.[0] ?? "")?.[0]
   const setup = ["j", "c", "x", "\r", "j", "j", "c", "y", "\r"]
 
@@ -382,18 +379,29 @@ describe("comment navigation in the reader", () => {
     ["kitty with caps lock", "\x1b[1;69A", "\x1b[1;69B", true],
   ]
   for (const [name, up, down, kitty] of encodings) {
-    test(`ctrl+up and ctrl+down as ${name} jump between commented chunks, wrapping`, async () => {
+    test(`ctrl+up and ctrl+down as ${name} jump between headings without wrapping`, async () => {
       setKittyProtocolActive(kitty)
-      const { ctx, keys, frames } = fakeCtx(navTurn())
-      keys.push(...setup, down, down, up, "q")
+      const { ctx, keys, frames } = fakeCtx(navTurn(headed))
+      keys.push(down, down, down, up, up, up, "q")
       await openTurnReader(ctx)
-      const jumps = frames.slice(setup.length, setup.length + 3)
-      expect(jumps.map(head)).toEqual(["chunk 2/4", "chunk 4/4", "chunk 2/4"])
-      expect(jumps[0]!.at(-1)).toContain(" comment 1/2 · wrapped ")
-      expect(jumps[1]!.at(-1)).toContain(" comment 2/2 ")
-      expect(jumps[2]!.at(-1)).toContain(" comment 1/2 ")
+      const jumps = frames.slice(0, 6)
+      expect(jumps.map(head)).toEqual(["chunk 3/5", "chunk 5/5", "chunk 5/5", "chunk 3/5", "chunk 1/5", "chunk 1/5"])
+      expect(jumps.map((f) => /heading \d\/\d|no \w+ heading/.exec(f.at(-1)!)?.[0])).toEqual([
+        "heading 2/3", "heading 3/3", "no next heading", "heading 2/3", "heading 1/3", "no previous heading",
+      ])
     })
   }
+
+  test("{ and } jump between commented chunks, wrapping", async () => {
+    const { ctx, keys, frames } = fakeCtx(navTurn())
+    keys.push(...setup, "}", "}", "{", "q")
+    await openTurnReader(ctx)
+    const jumps = frames.slice(setup.length, setup.length + 3)
+    expect(jumps.map(head)).toEqual(["chunk 2/4", "chunk 4/4", "chunk 2/4"])
+    expect(jumps[0]!.at(-1)).toContain(" comment 1/2 · wrapped ")
+    expect(jumps[1]!.at(-1)).toContain(" comment 2/2 ")
+    expect(jumps[2]!.at(-1)).toContain(" comment 1/2 ")
+  })
 
   test("plain and other modified arrows keep their meaning", async () => {
     const { ctx, keys, frames } = fakeCtx(navTurn())
@@ -401,22 +409,22 @@ describe("comment navigation in the reader", () => {
     await openTurnReader(ctx)
     const after = frames.slice(setup.length, setup.length + 5)
     expect(after.map(head)).toEqual(["chunk 3/4", "chunk 4/4", "chunk 4/4", "chunk 4/4", "chunk 4/4"])
-    expect(after.some((f) => /comment \d\/\d|no comments/.test(f.at(-1)!))).toBe(false)
+    expect(after.some((f) => /comment \d\/\d|no comments|heading/.test(f.at(-1)!))).toBe(false)
   })
 
-  test("ctrl+arrows go to the comment editor while composing, not to navigation", async () => {
-    const { ctx, keys, frames, events } = fakeCtx(navTurn())
-    keys.push(...setup, "g", "c", "\x1b[1;5A", "\x1b[1;5B", "z", "\r", "q")
+  test("ctrl+arrows and braces go to the comment editor while composing, not to navigation", async () => {
+    const { ctx, keys, frames, events } = fakeCtx(navTurn(headed))
+    keys.push("j", "c", "\x1b[1;5A", "\x1b[1;5B", "{", "}", "z", "\r", "q")
     await openTurnReader(ctx)
     const saved = frames.at(-2)!
-    expect(head(saved)).toBe("chunk 1/4")
-    expect(saved.some((l) => l.includes("┃ z"))).toBe(true)
+    expect(head(saved)).toBe("chunk 2/5")
+    expect(saved.some((l) => l.includes("┃ {}z"))).toBe(true)
     expect(events.filter((e) => e === "done")).toHaveLength(1)
   })
 
-  test("with no comments ctrl+down reports it and keeps the reader open", async () => {
+  test("with no comments } reports it and keeps the reader open", async () => {
     const { ctx, keys, frames, notes, events } = fakeCtx(navTurn())
-    keys.push("\x1b[1;5B", "j", "q")
+    keys.push("}", "j", "q")
     await openTurnReader(ctx)
     expect(head(frames[0])).toBe("chunk 1/4")
     expect(frames[0]!.at(-1)).toContain(" no comments (c comment) ")
@@ -425,12 +433,21 @@ describe("comment navigation in the reader", () => {
     expect(events.filter((e) => e === "done")).toHaveLength(1)
   })
 
-  test("with focus off ctrl+down turns focus on at a commented chunk", async () => {
+  test("with focus off } turns focus on at a commented chunk", async () => {
     const { ctx, keys, frames } = fakeCtx(navTurn())
-    keys.push(...setup, "f", "\x1b[1;5B", "q")
+    keys.push(...setup, "f", "}", "q")
     await openTurnReader(ctx)
     expect(head(frames[setup.length])).toBeUndefined()
     expect(head(frames[setup.length + 1])).toBe("chunk 2/4")
+  })
+
+  test("without headings ctrl+down reports it and keeps the reader open", async () => {
+    const { ctx, keys, frames, events } = fakeCtx(navTurn())
+    keys.push("\x1b[1;5B", "q")
+    await openTurnReader(ctx)
+    expect(head(frames[0])).toBe("chunk 1/4")
+    expect(frames[0]!.at(-1)).toContain(" no headings ")
+    expect(events.filter((e) => e === "done")).toHaveLength(1)
   })
 })
 

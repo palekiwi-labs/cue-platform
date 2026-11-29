@@ -141,6 +141,21 @@ describe("sourceChunks", () => {
     ])
   })
 
+  test("an ATX heading line starts a chunk and marks it as a heading", () => {
+    expect(sourceChunks("intro\n## One\nbody\n   # Two\n- item\n### Three")).toEqual([
+      { text: "intro", indent: 0 },
+      { text: "## One\nbody", indent: 0, heading: true },
+      { text: "   # Two", indent: 0, heading: true },
+      { text: "- item", indent: 0 },
+      { text: "### Three", indent: 0, heading: true },
+    ])
+  })
+
+  test("setext headings, fenced, indented, quoted and item lines are not headings", () => {
+    const source = "Title\n=====\n\n```md\n# fenced\n```\n\n    # code\n\n> # quoted\n\n- a\n\n  # in item\n\n#tag"
+    expect(sourceChunks(source).filter((c) => c.heading)).toEqual([])
+  })
+
   test("leaves indented chunks alone outside a list", () => {
     expect(sourceChunks("para\n\n    code")).toEqual([
       { text: "para", indent: 0 },

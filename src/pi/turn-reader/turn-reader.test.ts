@@ -214,13 +214,13 @@ describe("TurnReader chunk focus", () => {
     expect(reader.focused()).toBe(false)
     expect(off.some(isFaint)).toBe(false)
     expect(off[0]).not.toContain("chunk")
-    expect(off.at(-1)).toContain(`${FOCUS_KEY} focus · esc close`)
+    expect(off.at(-1)).toContain(`${FOCUS_KEY} focus · ctrl+↑↓ heading · esc close`)
     reader.toggleFocus()
     const lines = reader.render(60)
     expect(lines[0]).toContain("latest turn · 1 message · chunk 1/3")
     expect(focusedText(lines)).toEqual(["Title", "intro"])
     expect(body(lines).filter(isFaint).map(text)).toEqual(["second", "third"])
-    expect(reader.render(80).at(-1)).toContain(`${FOCUS_KEY} unfocus · ${COPY_KEY} copy · c comment · ↑↓ chunk · ${TOP_KEY} top · esc`)
+    expect(reader.render(80).at(-1)).toContain(`${FOCUS_KEY} unfocus · ${COPY_KEY} copy · c comment · ↑↓ chunk · ${TOP_KEY} top · ctrl+↑↓ heading · esc`)
     reader.toggleFocus()
     expect(reader.render(60).some(isFaint)).toBe(false)
   })
@@ -878,6 +878,88 @@ describe("TurnReader copy", () => {
   })
 })
 
+describe("TurnReader heading navigation", () => {
+  const SGR = /\x1b\[[0-9;]*m/g
+  const strip = (l: string) => l.replace(SGR, "")
+  const head = (lines: string[]) => /chunk \d+\/\d+/.exec(lines[0]!)?.[0]
+  const foot = (lines: string[]) => strip(lines.at(-1)!)
+  const first = (lines: string[]) => strip(lines[2]!).replace(/^│\s*|\s*│$/g, "")
+  const section = (title: string, n: number) =>
+    [`## ${title}`, ...Array.from({ length: n }, (_, i) => `${title} ${i + 1}`)].join("\n\n")
+  const doc = ["intro", section("A", 6), "```md\n# not a heading\n```", section("B", 6), section("C", 1)].join("\n\n")
+  const open = (messages: string[], rows = 16) => {
+    const reader = new TurnReader(plain, md, messages, () => rows)
+    reader.render(60)
+    return reader
+  }
+
+  test("steps through headings both ways, scrolling each to the top, without wrapping", () => {
+    const reader = open([doc])
+    const steps: [1 | -1, string, string, string][] = [
+      [1, "chunk 2/18", "A", "heading 1/3"],
+      [1, "chunk 10/18", "B", "heading 2/3"],
+      [1, "chunk 17/18", "C", "heading 3/3"],
+      [1, "chunk 17/18", "C", "no next heading"],
+      [-1, "chunk 10/18", "B", "heading 2/3"],
+      [-1, "chunk 2/18", "A", "heading 1/3"],
+      [-1, "chunk 2/18", "A", "no previous heading"],
+    ]
+    for (const [direction, chunk, title, flash] of steps) {
+      const moved = reader.jumpHeading(direction)
+      const lines = reader.render(60)
+      expect(moved).toBe(!flash.startsWith("no "))
+      expect(head(lines)).toBe(chunk)
+      expect(first(lines)).toContain(title)
+      expect(foot(lines)).toContain(` ${flash} `)
+    }
+  })
+
+  test("a heading in a fence is not a jump target", () => {
+    const reader = open([doc])
+    reader.jumpHeading(1)
+    reader.jumpHeading(1)
+    expect(first(reader.render(60))).not.toContain("not a heading")
+  })
+
+  test("the last heading near the end is still scrolled to the top", () => {
+    const reader = open([doc])
+    reader.bottom()
+    reader.jumpHeading(-1)
+    expect(first(reader.render(60))).toContain("C")
+  })
+
+  test("with focus off it turns focus on, counting the first chunk in view", () => {
+    const reader = open([doc])
+    reader.toggleFocus()
+    reader.jumpHeading(1)
+    expect(reader.focused()).toBe(true)
+    expect(head(reader.render(60))).toBe("chunk 2/18")
+  })
+
+  test("jumps across messages in the all-messages view", () => {
+    const reader = open(["# one\n\na", "b\n\n# two"], 40)
+    expect(reader.jumpHeading(1)).toBe(true)
+    expect(foot(reader.render(60))).toContain(" heading 1/1 ")
+    reader.toggle()
+    reader.render(60)
+    reader.jumpHeading(1)
+    expect(head(reader.render(60))).toBe("chunk 4/4")
+    reader.jumpHeading(-1)
+    const lines = reader.render(60)
+    expect(head(lines)).toBe("chunk 1/4")
+    expect(foot(lines)).toContain(" heading 1/2 ")
+  })
+
+  test("without headings reports so and hides the hint", () => {
+    const reader = open(["one\n\ntwo"], 40)
+    expect(foot(reader.render(86))).not.toContain("heading")
+    expect(reader.jumpHeading(1)).toBe(false)
+    expect(foot(reader.render(86))).toContain(" no headings ")
+    const headed = open(["# one\n\ntwo"], 40)
+    expect(foot(headed.render(120))).toContain("ctrl+↑↓ heading")
+  })
+})
+
 describe("TurnReader comment navigation", () => {
   const SGR = /\x1b\[[0-9;]*m/g
   const strip = (l: string) => l.replace(SGR, "")
@@ -1019,14 +1101,14 @@ describe("TurnReader comment navigation", () => {
 
   test("hints the comment keys when a commented chunk is in view and there is room", () => {
     const reader = open(["one\n\ntwo"], new TurnComments(), 40)
-    expect(foot(reader.render(86))).not.toContain("ctrl+↑↓")
+    expect(foot(reader.render(86))).not.toContain("{} comment")
     const hidden = open(["a", "one"], withComments(["0:0", "x"]), 40)
-    expect(foot(hidden.render(86))).not.toContain("ctrl+↑↓")
+    expect(foot(hidden.render(86))).not.toContain("{} comment")
     const shown = open(["one\n\ntwo"], withComments(["0:1", "x"]), 40)
-    expect(foot(shown.render(86))).toContain("↑↓ chunk · ctrl+↑↓ comment · esc")
-    expect(foot(shown.render(60))).not.toContain("ctrl+↑↓")
+    expect(foot(shown.render(86))).toContain("↑↓ chunk · {} comment · esc")
+    expect(foot(shown.render(60))).not.toContain("{} comment")
     shown.toggleFocus()
-    expect(foot(shown.render(86))).toContain("ctrl+↑↓ comment")
+    expect(foot(shown.render(86))).toContain("{} comment")
   })
 
   test("does nothing while composing", () => {
