@@ -53,6 +53,7 @@
           // {
             inherit station;
             cue-github = import ./nix/cue-github.nix { inherit pkgs; };
+            pi-nats-extension = import ./nix/pi-nats-extension.nix { inherit pkgs; };
             host = pkgs.symlinkJoin {
               name = "cue-platform-host";
               paths = builtins.attrValues host;
