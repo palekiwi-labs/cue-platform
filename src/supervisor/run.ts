@@ -30,6 +30,8 @@ export interface LaunchEnvironment {
 
 export interface BatchSummary {
   batchId: string;
+  label?: string;
+  job?: string;
   runs: { runId: string; runDir: string }[];
 }
 
@@ -79,8 +81,13 @@ export function launchBatch(
     ensureDir(join(runDir, "session"));
     writeJsonAtomic(join(runDir, "run.json"), record);
   }
+  const tags = {
+    ...(spec.label !== undefined ? { label: spec.label } : {}),
+    ...(spec.job !== undefined ? { job: spec.job } : {}),
+  };
   writeJsonAtomic(join(batchesDir(launchEnv.root), `${batchId}.json`), {
     batchId,
+    ...tags,
     ...request,
     runIds: records.map((record) => record.runId),
     acceptedAt: Date.now(),
@@ -97,6 +104,7 @@ export function launchBatch(
     const argv = systemdRunArgv({
       runId: record.runId,
       batchId,
+      ...tags,
       runDir,
       spec: { ...record.spec, cwd: record.worktree?.path ?? record.spec.cwd },
       resolved: record.resolved,
@@ -112,7 +120,7 @@ export function launchBatch(
     }
     return { runId: record.runId, runDir };
   });
-  return { batchId, runs };
+  return { batchId, ...tags, runs };
 }
 
 /** Polls until every run of the batch has a result.json. */

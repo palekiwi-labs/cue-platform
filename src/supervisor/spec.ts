@@ -17,6 +17,8 @@ export type Thinking = (typeof THINKING_LEVELS)[number];
 export const NAME_PATTERN = /^[A-Za-z0-9_-]{1,64}$/;
 
 export interface BatchSpec {
+  label?: string;
+  job?: string;
   runs: RunSpec[];
 }
 
@@ -69,10 +71,26 @@ function parseRun(value: unknown, path: string): RunSpec {
   };
 }
 
+function tag(value: unknown, path: string): string | undefined {
+  if (value === undefined) return undefined;
+  if (typeof value !== "string" || !/^[\x20-\x7e]{1,200}$/.test(value)) {
+    fail(path, "must be 1-200 printable ASCII characters");
+  }
+  return value;
+}
+
 /** Validates a whole batch spec; throws SpecError on the first problem. */
 export function parseBatchSpec(value: unknown): BatchSpec {
   if (typeof value !== "object" || value === null || Array.isArray(value)) fail("spec", "must be an object");
-  const runs = (value as Record<string, unknown>).runs;
+  const batch = value as Record<string, unknown>;
+  for (const key of Object.keys(batch)) if (!["label", "job", "runs"].includes(key)) fail("spec", `unknown field ${key}`);
+  const label = tag(batch.label, "spec.label");
+  const job = tag(batch.job, "spec.job");
+  const runs = batch.runs;
   if (!Array.isArray(runs) || runs.length === 0) fail("spec.runs", "must be a non-empty array");
-  return { runs: runs.map((run, index) => parseRun(run, `spec.runs[${index}]`)) };
+  return {
+    ...(label !== undefined ? { label } : {}),
+    ...(job !== undefined ? { job } : {}),
+    runs: runs.map((run, index) => parseRun(run, `spec.runs[${index}]`)),
+  };
 }

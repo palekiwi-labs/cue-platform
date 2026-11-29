@@ -93,6 +93,7 @@ describe("systemdRunArgv", () => {
     const setenv = argv.filter((arg) => arg.startsWith("--setenv="));
     expect(setenv).toEqual([
       "--setenv=PATH", "--setenv=GEMINI_API_KEY", "--setenv=CUE_CONTEXT=ctx", "--setenv=CUE_AGENT_NAME=explore",
+      "--setenv=CUE_BATCH_ID=b1",
     ]);
     expect(ENV_ALLOWLIST).not.toContain("PI_SESSION_ID");
   });
@@ -105,7 +106,7 @@ describe("systemdRunArgv", () => {
       finalizeCommand: ["/bin/finalize"], env: { CUE_AGENT_NAME: "caller" },
     });
     const setenv = args.filter((arg) => arg.startsWith("--setenv="));
-    expect(setenv).toEqual(["--setenv=CUE_CONTEXT=ctx", "--setenv=CUE_AGENT_NAME=builder"]);
+    expect(setenv).toEqual(["--setenv=CUE_CONTEXT=ctx", "--setenv=CUE_AGENT_NAME=builder", "--setenv=CUE_BATCH_ID=b"]);
   });
 
   test("forwards service NATS, certificate and tool credentials by name only", () => {
