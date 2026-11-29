@@ -3,7 +3,7 @@ import type { MarkdownTheme } from "@earendil-works/pi-tui"
 import { branchTurns, latestTurnTexts } from "./latest-turn"
 import { Editor, setKittyProtocolActive, visibleWidth } from "@earendil-works/pi-tui"
 import { TurnComments } from "./comments"
-import { COPY_KEY, faint, FOCUS_KEY, MODE_KEY, readerHeight, readerWidth, TEXT_WIDTH, TurnReader } from "./reader"
+import { COPY_KEY, faint, FOCUS_KEY, MODE_KEY, readerHeight, readerWidth, TEXT_WIDTH, TOP_KEY, TurnReader } from "./reader"
 
 const user = (text: string) => ({ type: "message", message: { role: "user", content: text } })
 const assistant = (timestamp: number, ...parts: { type: string; text?: string }[]) => ({
@@ -220,7 +220,7 @@ describe("TurnReader chunk focus", () => {
     expect(lines[0]).toContain("latest turn · 1 message · chunk 1/3")
     expect(focusedText(lines)).toEqual(["Title", "intro"])
     expect(body(lines).filter(isFaint).map(text)).toEqual(["second", "third"])
-    expect(lines.at(-1)).toContain(`${FOCUS_KEY} unfocus · ${COPY_KEY} copy · c comment · ↑↓ chunk · esc`)
+    expect(reader.render(80).at(-1)).toContain(`${FOCUS_KEY} unfocus · ${COPY_KEY} copy · c comment · ↑↓ chunk · ${TOP_KEY} top · esc`)
     reader.toggleFocus()
     expect(reader.render(60).some(isFaint)).toBe(false)
   })
@@ -283,15 +283,33 @@ describe("TurnReader chunk focus", () => {
     expect(view()[0]).toContain("chunk 7/30")
   })
 
-  test("t near the end scrolls only as far as the text allows", () => {
+  test("t near the end scrolls past the end, padding the view with blank rows", () => {
     const reader = new TurnReader(plain, md, [paragraphs(30)], () => 16)
     const view = () => reader.render(60)
     view()
     reader.bottom()
     reader.move(-1)
     reader.chunkToTop()
+    expect(text(body(view())[0]!)).toBe("line 29")
+    expect(view()).toHaveLength(12)
+    expect(view().at(-1)).toContain("57-59/59")
+    reader.scroll(-1)
+    expect(view().at(-1)).toContain("56-59/59")
+    reader.bottom()
     expect(view().at(-1)).toContain("52-59/59")
-    expect(view()[0]).toContain("chunk 29/30")
+    expect(view()).toHaveLength(12)
+  })
+
+  test("t works when the whole turn fits and shows its hint", () => {
+    const reader = new TurnReader(plain, md, ["one\n\ntwo\n\nthree"], () => 40)
+    reader.render(80)
+    expect(reader.render(80).at(-1)).toContain("t top")
+    reader.move(1)
+    reader.chunkToTop()
+    const lines = reader.render(80)
+    expect(text(body(lines)[0]!)).toBe("two")
+    reader.top()
+    expect(text(body(reader.render(80))[0]!)).toBe("one")
   })
 
   test("t does nothing with focus off", () => {

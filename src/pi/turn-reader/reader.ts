@@ -154,6 +154,7 @@ interface Body {
  */
 export class TurnReader implements Component {
   private offset = 0
+  private pin = 0
   private all = false
   private focus = true
   private current = 0
@@ -185,6 +186,7 @@ export class TurnReader implements Component {
     this.comments = comments
     this.position = position
     this.running = running
+    this.pin = 0
     this.offset = 0
     this.current = 0
     this.flash = ""
@@ -210,6 +212,7 @@ export class TurnReader implements Component {
   toggle(): void {
     if (this.messages.length < 2) return
     this.all = !this.all
+    this.pin = 0
     this.offset = 0
     this.current = 0
   }
@@ -311,12 +314,17 @@ export class TurnReader implements Component {
     return Math.max(1, readerHeight(this.rows()) - BORDER_Y - 2 * this.padY() - this.composeRows)
   }
 
-  private maxOffset(): number {
+  private endOffset(): number {
     return Math.max(0, (this.cache?.lines.length ?? 0) - this.viewport())
+  }
+
+  private maxOffset(): number {
+    return Math.max(this.endOffset(), this.pin)
   }
 
   scroll(delta: number): void {
     this.offset = Math.min(this.maxOffset(), Math.max(0, this.offset + delta))
+    if (this.offset <= this.endOffset()) this.pin = 0
   }
 
   /** Step one chunk in focus mode when there are chunks, otherwise scroll one line. */
@@ -340,8 +348,8 @@ export class TurnReader implements Component {
   chunkToTop(): void {
     const chunk = this.focus ? this.cache?.chunks[this.current] : undefined
     if (!chunk) return
+    this.pin = chunk.start
     this.offset = chunk.start
-    this.scroll(0)
   }
 
   /**
@@ -480,12 +488,14 @@ export class TurnReader implements Component {
 
   /** Scroll to the top, focusing the first chunk in focus mode. */
   top(): void {
+    this.pin = 0
     this.offset = 0
     if (this.focus) this.current = 0
   }
 
   /** Scroll to the bottom, focusing the last chunk in focus mode. */
   bottom(): void {
+    this.pin = 0
     this.offset = this.maxOffset()
     if (this.focus) this.current = Math.max(0, (this.cache?.chunks.length ?? 0) - 1)
   }
@@ -498,9 +508,10 @@ export class TurnReader implements Component {
     this.composeRows = editor.length
     if (this.composer || this.revealNext) this.reveal()
     this.revealNext = false
-    const height = Math.min(body.length, this.viewport())
+    const height = this.pin > 0 ? this.viewport() : Math.min(body.length, this.viewport())
     this.offset = Math.min(this.offset, this.maxOffset())
     const shown = body.slice(this.offset, this.offset + height)
+    while (shown.length < height) shown.push("")
 
     const n = this.messages.length
     const mode = n === 1 ? "1 message" : this.all ? `all ${n} messages` : `last of ${n} messages`
@@ -508,8 +519,8 @@ export class TurnReader implements Component {
     const count = this.comments.size
     const notes = count > 0 ? ` · ${count} comment${count === 1 ? "" : "s"}` : ""
     const head = ` ${this.turnLabel()} · ${mode}${chunk}${notes}${this.running ? " · snapshot" : ""} `
-    const scrolls = body.length > height
-    const foot = this.footer(width, scrolls ? `${this.offset + 1}-${this.offset + height}/${body.length}` : "")
+    const scrolls = body.length > height || this.offset > 0
+    const foot = this.footer(width, scrolls ? `${this.offset + 1}-${Math.min(body.length, this.offset + height)}/${body.length}` : "")
 
     const border = (s: string) => t.fg("borderMuted", s)
     const top = border("╭─") + t.fg("accent", t.bold(head)) +
@@ -525,7 +536,7 @@ export class TurnReader implements Component {
       return border("│") + pad + text + fill + pad + border("│")
     }
     const dimmed = (i: number) =>
-      this.focus && owner[i] !== this.current && body[i]!.trim() !== "" && body[i] !== lead[i]
+      this.focus && i < body.length && owner[i] !== this.current && body[i]!.trim() !== "" && body[i] !== lead[i]
     const rows = shown.map((line, i) => row(line, dimmed(this.offset + i), lead[this.offset + i]))
     const composed = editor.map((line) => border("│") + pad + line + pad + border("│"))
     const blank = Array(this.padY()).fill(row(""))
@@ -558,7 +569,7 @@ export class TurnReader implements Component {
           [this.focusedComment() ? `${DELETE_KEY} delete` : "", 9],
           [this.comments.size > 0 ? `${REPLY_KEY} reply` : "", 9],
           [chunk ? "↑↓ chunk" : scrolls ? "↑↓" : "", 5],
-          [chunk && scrolls ? `${TOP_KEY} top` : "", 1],
+          [chunk ? `${TOP_KEY} top` : "", 1],
           [this.commentsInView() ? "ctrl+↑↓ comment" : "", 3],
           [scrolls ? "pgup pgdn g G" : "", 1],
           [this.focus || scrolls ? "esc" : "esc close", 6],
