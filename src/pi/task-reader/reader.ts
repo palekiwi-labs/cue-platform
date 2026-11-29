@@ -20,6 +20,7 @@ const CHROME_Y = 2
 const KIND_WIDTH = 8
 const TYPE_WIDTH = 7
 const ACTIVE_MARK = "◆"
+const CURRENT_MARK = "✓"
 
 interface ReaderTheme {
   fg(color: any, text: string): string
@@ -223,7 +224,7 @@ export class TaskReader {
     const lines = [this.taskLine(task, this.selected, inner, true), "", `  ${t.fg("muted", "set status")}`]
     STATUSES.forEach((status, at) => {
       const label = t.fg(STATUS_COLORS[status] ?? "muted", status)
-      const mark = status === task.status ? t.fg("dim", "  current") : ""
+      const mark = status === task.status ? t.fg("dim", ` ${CURRENT_MARK}`) : ""
       const line = `    ${label}${mark}`
       lines.push(at === this.picking ? t.bg("selectedBg", line + " ".repeat(Math.max(0, inner - visibleWidth(line)))) : line)
     })
