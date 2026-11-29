@@ -3,7 +3,7 @@ import { setKittyProtocolActive } from "@earendil-works/pi-tui"
 import { type ExtensionAPI, type ExtensionContext, initTheme } from "@earendil-works/pi-coding-agent"
 import type { SpeakResult } from "../speech"
 import { COPY_KEY } from "../turn-reader/reader"
-import { nearestTurn, openTurnReader, READER_SHORTCUT, READER_SPEAK_KEY, registerTurnReader } from "./turn-reader"
+import { nearestTurn, openTurnReader, READER_SHORTCUT, setTurnEditor, type TurnEditor, READER_SPEAK_KEY, registerTurnReader } from "./turn-reader"
 
 initTheme("dark", false)
 
@@ -468,6 +468,14 @@ describe("heading and comment navigation in the reader", () => {
 })
 
 describe("editing the turn in the external editor", () => {
+  const withEditor = async (ctx: ExtensionContext, edit: TurnEditor) => {
+    const previous = setTurnEditor(edit)
+    try {
+      await openTurnReader(ctx)
+    } finally {
+      setTurnEditor(previous)
+    }
+  }
   const CTRL_E = "\x05"
   const twoMessages = (text = "first") => [
     { type: "message", id: `e-${text}`, message: { role: "user", content: "q" } },
@@ -483,7 +491,7 @@ describe("editing the turn in the external editor", () => {
     const { ctx, keys, events } = fakeCtx(twoMessages())
     const { seen, edit } = editor(() => ({ status: "unchanged" }))
     keys.push(CTRL_E, "a", CTRL_E, "q")
-    await openTurnReader(ctx, undefined, undefined, undefined, edit)
+    await withEditor(ctx, edit)
     expect(seen).toEqual(["second\n\nmore", "first\n\n---\n\nsecond\n\nmore"])
     expect(events.filter((e) => e === "stop" || e === "start")).toEqual(["stop", "start", "stop", "start"])
   })
@@ -492,14 +500,14 @@ describe("editing the turn in the external editor", () => {
     const { ctx, keys } = fakeCtx([...twoMessages("old"), ...twoMessages("new")])
     const { seen, edit } = editor(() => ({ status: "unchanged" }))
     keys.push("\x1b[D", "a", CTRL_E, "q")
-    await openTurnReader(ctx, undefined, undefined, undefined, edit)
+    await withEditor(ctx, edit)
     expect(seen).toEqual(["old\n\n---\n\nsecond\n\nmore"])
   })
 
   test("saving appends the text to the input draft and closes the reader", async () => {
     const { ctx, keys, events, editor: input, notes } = fakeCtx(twoMessages(), true, "draft")
     keys.push(CTRL_E, "j")
-    await openTurnReader(ctx, undefined, undefined, undefined, editor(() => ({ status: "saved", text: "edited" })).edit)
+    await withEditor(ctx, editor(() => ({ status: "saved", text: "edited" })).edit)
     expect(input.text).toBe("draft\n\nedited")
     expect(events.filter((e) => e === "done")).toHaveLength(1)
     expect(events.slice(events.indexOf("done"))).toEqual(["done", "full render"])
@@ -509,7 +517,7 @@ describe("editing the turn in the external editor", () => {
   test("no changes or a failed edit keep the reader open where it was", async () => {
     const unchanged = fakeCtx(twoMessages(), true, "draft")
     unchanged.keys.push("j", CTRL_E, "q")
-    await openTurnReader(unchanged.ctx, undefined, undefined, undefined, editor(() => ({ status: "unchanged" })).edit)
+    await withEditor(unchanged.ctx, editor(() => ({ status: "unchanged" })).edit)
     expect(unchanged.frames[1]![0]).toContain("chunk 2/2")
     expect(unchanged.frames[1]!.at(-1)).toContain(" no changes ")
     expect(unchanged.editor.text).toBe("draft")
@@ -517,7 +525,7 @@ describe("editing the turn in the external editor", () => {
 
     const failed = fakeCtx(twoMessages())
     failed.keys.push(CTRL_E, "q")
-    await openTurnReader(failed.ctx, undefined, undefined, undefined, async () => {
+    await withEditor(failed.ctx, async () => {
       throw new Error("no tty")
     })
     expect(failed.frames[0]!.at(-1)).toContain(" edit failed ")

@@ -137,14 +137,20 @@ export async function copyChunk(ctx: ExtensionContext, text: string, copy: Clipb
 /** Edits Markdown in the external editor while the TUI is suspended. */
 export type TurnEditor = (content: string) => Promise<EditOutcome>
 
-const editWithEnvironment: TurnEditor = (content) => editExternally(editorCommand(undefined), content)
+let edit: TurnEditor = (content) => editExternally(editorCommand(undefined), content)
+
+/** Replace how the reader edits a turn externally; returns the previous editor. */
+export function setTurnEditor(next: TurnEditor): TurnEditor {
+  const previous = edit
+  edit = next
+  return previous
+}
 
 export async function openTurnReader(
   ctx: ExtensionContext,
   speaker?: TurnSpeaker,
   copy: ClipboardWriter = copyToClipboard,
   turnKey?: string,
-  edit: TurnEditor = editWithEnvironment,
 ): Promise<void> {
   if (!ctx.hasUI) return
   const branch = ctx.sessionManager.getBranch() as Parameters<typeof branchTurns>[0]
@@ -274,8 +280,9 @@ export async function openTurnReader(
 }
 
 export function registerTurnReader(pi: ExtensionAPI, speaker?: TurnSpeaker): void {
-  const edit: TurnEditor = (content) =>
-    editExternally(editorCommand((pi.getSettings() as { externalEditor?: unknown }).externalEditor), content)
+  setTurnEditor((content) =>
+    editExternally(editorCommand((pi.getSettings() as { externalEditor?: unknown }).externalEditor), content),
+  )
   pi.on("message_start", (event) => {
     live = event.message.role === "assistant" ? (event.message as ReaderMessage) : undefined
   })
@@ -287,10 +294,10 @@ export function registerTurnReader(pi: ExtensionAPI, speaker?: TurnSpeaker): voi
   })
   pi.registerCommand("cue:read", {
     description: "Read the assistant text of the latest turn",
-    handler: async (_args, ctx) => openTurnReader(ctx, speaker, copyToClipboard, undefined, edit),
+    handler: async (_args, ctx) => openTurnReader(ctx, speaker),
   })
   pi.registerShortcut(READER_SHORTCUT, {
     description: "Read the latest turn",
-    handler: async (ctx) => openTurnReader(ctx, speaker, copyToClipboard, undefined, edit),
+    handler: async (ctx) => openTurnReader(ctx, speaker),
   })
 }
