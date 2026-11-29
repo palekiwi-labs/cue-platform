@@ -90,6 +90,8 @@ export const TOP_KEY = "t"
 export const PREV_COMMENT_KEY = "{"
 /** Reader key that focuses the next commented chunk of the displayed messages. */
 export const NEXT_COMMENT_KEY = "}"
+/** Reader key that opens the displayed messages in the external editor. */
+export const EDITOR_KEY = "ctrl+e"
 /** Reader key that toggles the questions view of the last message. */
 export const QUESTIONS_KEY = "n"
 /** Reader key that focuses the previous heading of the displayed messages. */
@@ -675,10 +677,11 @@ export class TurnReader implements Component {
           [this.headingsInView() ? "ctrl+↑↓ heading" : "", 3],
           [this.commentsInView() ? `${PREV_COMMENT_KEY}${NEXT_COMMENT_KEY} comment` : "", 3],
           [scrolls ? "pgup pgdn g G" : "", 1],
+          [`${EDITOR_KEY} editor`, 0.5],
           [this.focus || scrolls ? "esc" : "esc close", 6],
         ]
     let foot = ""
-    for (let drop = 0; drop < 9; drop++) {
+    for (const drop of [0, 0.5, 1, 2, 3, 4, 5, 6, 7, 8]) {
       foot = ` ${hints.filter(([h, keep]) => h !== "" && keep > drop).map(([h]) => h).join(" · ")} `
       if (visibleWidth(foot) <= width - 4) break
     }

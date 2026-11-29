@@ -24,6 +24,8 @@ function fakeCtx(branch: unknown[], idle = true, editorText = "", failSet = fals
   const tui = {
     terminal: { rows: 30 },
     requestRender: () => events.push("render"),
+    stop: () => events.push("stop"),
+    start: () => events.push("start"),
     showOverlay: () => ({ hide: () => events.push("backdrop hidden") }),
   }
   const theme = { fg: (c: unknown, s: string) => (tagColors ? `<${c}>${s}` : s), bold: (s: string) => s }
@@ -462,6 +464,65 @@ describe("heading and comment navigation in the reader", () => {
     expect(head(frames[0])).toBe("chunk 1/4")
     expect(frames[0]!.at(-1)).toContain(" no headings ")
     expect(events.filter((e) => e === "done")).toHaveLength(1)
+  })
+})
+
+describe("editing the turn in the external editor", () => {
+  const CTRL_E = "\x05"
+  const twoMessages = (text = "first") => [
+    { type: "message", id: `e-${text}`, message: { role: "user", content: "q" } },
+    { type: "message", message: { role: "assistant", content: [{ type: "text", text }] } },
+    { type: "message", message: { role: "assistant", content: [{ type: "text", text: "second\n\nmore" }] } },
+  ]
+  const editor = (result: (content: string) => import("../turn-reader/external-editor").EditOutcome) => {
+    const seen: string[] = []
+    return { seen, edit: async (content: string) => (seen.push(content), result(content)) }
+  }
+
+  test("ctrl+e opens the last message, then all messages, with the TUI suspended", async () => {
+    const { ctx, keys, events } = fakeCtx(twoMessages())
+    const { seen, edit } = editor(() => ({ status: "unchanged" }))
+    keys.push(CTRL_E, "a", CTRL_E, "q")
+    await openTurnReader(ctx, undefined, undefined, edit)
+    expect(seen).toEqual(["second\n\nmore", "first\n\n---\n\nsecond\n\nmore"])
+    expect(events.filter((e) => e === "stop" || e === "start")).toEqual(["stop", "start", "stop", "start"])
+  })
+
+  test("ctrl+e opens a navigated turn", async () => {
+    const { ctx, keys } = fakeCtx([...twoMessages("old"), ...twoMessages("new")])
+    const { seen, edit } = editor(() => ({ status: "unchanged" }))
+    keys.push("\x1b[D", "a", CTRL_E, "q")
+    await openTurnReader(ctx, undefined, undefined, edit)
+    expect(seen).toEqual(["old\n\n---\n\nsecond\n\nmore"])
+  })
+
+  test("saving appends the text to the input draft and closes the reader", async () => {
+    const { ctx, keys, events, editor: input, notes } = fakeCtx(twoMessages(), true, "draft")
+    keys.push(CTRL_E, "j")
+    await openTurnReader(ctx, undefined, undefined, editor(() => ({ status: "saved", text: "edited" })).edit)
+    expect(input.text).toBe("draft\n\nedited")
+    expect(events.filter((e) => e === "done")).toHaveLength(1)
+    expect(notes).toEqual(["Inserted the edited turn into the editor"])
+  })
+
+  test("no changes or a failed edit keep the reader open where it was", async () => {
+    const unchanged = fakeCtx(twoMessages(), true, "draft")
+    unchanged.keys.push("j", CTRL_E, "q")
+    await openTurnReader(unchanged.ctx, undefined, undefined, editor(() => ({ status: "unchanged" })).edit)
+    expect(unchanged.frames[1]![0]).toContain("chunk 2/2")
+    expect(unchanged.frames[1]!.at(-1)).toContain(" no changes ")
+    expect(unchanged.editor.text).toBe("draft")
+    expect(unchanged.events.filter((e) => e === "done")).toHaveLength(1)
+
+    const failed = fakeCtx(twoMessages())
+    failed.keys.push(CTRL_E, "q")
+    await openTurnReader(failed.ctx, undefined, undefined, async () => {
+      throw new Error("no tty")
+    })
+    expect(failed.frames[0]!.at(-1)).toContain(" edit failed ")
+    expect(failed.notes).toEqual(["Could not edit the turn: no tty"])
+    expect(failed.levels).toEqual(["error"])
+    expect(failed.events.filter((e) => e === "stop" || e === "start")).toEqual(["stop", "start"])
   })
 })
 
