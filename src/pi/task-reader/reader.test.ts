@@ -75,6 +75,28 @@ describe("TaskReader", () => {
     expect(g.currentLink()?.type).toBe("context")
   })
 
+  test("status picker starts on the current status and returns the choice", () => {
+    const g = reader()
+    g.openPicker()
+    expect(g.isPicking()).toBe(true)
+    const lines = g.render(60).map(plain)
+    expect(lines.some((l) => /in-progress\s+current/.test(l))).toBe(true)
+    g.movePicker(1)
+    expect(g.closePicker(true)).toBe("complete")
+    expect(g.isPicking()).toBe(false)
+    g.openPicker()
+    expect(g.closePicker(false)).toBeUndefined()
+  })
+
+  test("reload keeps the highlighted task after it re-sorts", () => {
+    const g = reader()
+    expect(g.current()?.name).toBe("high")
+    const changed = artifacts.map((a) => (a.name === "high" ? { ...a, frontmatter: { ...a.frontmatter, status: "complete" } } : a))
+    g.reload(contextTasks(changed, C), changed)
+    expect(g.current()?.name).toBe("high")
+    expect(g.current()?.status).toBe("complete")
+  })
+
   test("switching task in details resets the cursor and keeps the view", () => {
     const g = reader()
     g.toggleView()
