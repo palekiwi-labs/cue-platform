@@ -9,12 +9,22 @@ import type { StoreArtifact } from "../task-graph/graph"
 import { loadArtifacts } from "../task-graph/load"
 import { applySessionTask } from "../tools/cue-session-task"
 import { MARGIN_Y, readerWidth } from "../turn-reader/reader"
-import { storeRoot } from "./cue-browser"
+import { join } from "node:path"
+import { editInTerminal, storeRoot } from "./cue-browser"
 
 /** Reader key that switches between the task list and the task details. */
 export const VIEW_KEY = "tab"
 /** Reader key that sets the highlighted task as the session's active task. */
 export const LINK_KEY = "l"
+/** Reader key that opens the highlighted task or linked artifact in $EDITOR. */
+export const EDIT_KEY = "e"
+/** Open the task reader. */
+export const TASKS_SHORTCUT = "alt+t"
+
+/** Store-relative path of a link target: a context opens its context.md. */
+export function linkPath(address: string, type: string): string {
+  return type === "context" ? `${address}/context.md` : address
+}
 
 /** Loads the artifacts the reader builds task graphs from. */
 export type ArtifactLoader = (cwd: string, context: string) => Promise<StoreArtifact[]>
@@ -51,13 +61,26 @@ export async function openTaskReader(ctx: ExtensionContext): Promise<void> {
         handleInput(data: string) {
           reader.clearFlash()
           const task = reader.current()
-          if (kb.matches(data, "tui.select.up") || data === "k") reader.move(-1)
-          else if (kb.matches(data, "tui.select.down") || data === "j") reader.move(1)
-          else if (matchesKey(data, "home") || data === "g") reader.top()
-          else if (matchesKey(data, "end") || data === "G") reader.bottom()
-          else if (data === "K") reader.scrollDetails(-5)
-          else if (data === "J") reader.scrollDetails(5)
+          const details = reader.view() === "details"
+          const step = details ? (d: number) => reader.moveLink(d) : (d: number) => reader.move(d)
+          if (kb.matches(data, "tui.select.up") || data === "k") step(-1)
+          else if (kb.matches(data, "tui.select.down") || data === "j") step(1)
+          else if (details && matchesKey(data, "left")) reader.move(-1)
+          else if (details && matchesKey(data, "right")) reader.move(1)
+          else if (matchesKey(data, "home") || data === "g") details ? reader.moveLink(-Infinity) : reader.top()
+          else if (matchesKey(data, "end") || data === "G") details ? reader.moveLink(Infinity) : reader.bottom()
           else if (matchesKey(data, VIEW_KEY)) reader.toggleView()
+          else if (data === EDIT_KEY) {
+            const link = details ? reader.currentLink() : undefined
+            if (details && link && !link.known) reader.showFlash(`not found: ${link.name}`)
+            else {
+              const rel = link ? linkPath(link.address, link.type) : task?.address
+              if (rel) {
+                void editInTerminal(tui, join(storeRoot(ctx.cwd), rel))
+                return
+              }
+            }
+          }
           else if (data === LINK_KEY && task) {
             if (task.address === active()) reader.showFlash("already the active task")
             else {
@@ -103,5 +126,9 @@ export function registerTaskReader(
   pi.registerCommand("cue:tasks", {
     description: "Read the tasks of the linked context",
     handler: async (_args, ctx) => openTaskReader(ctx),
+  })
+  pi.registerShortcut(TASKS_SHORTCUT, {
+    description: "Read the tasks of the linked context",
+    handler: (ctx) => openTaskReader(ctx),
   })
 }
