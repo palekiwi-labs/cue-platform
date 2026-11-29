@@ -1,7 +1,6 @@
 import { join } from "node:path";
-import type { AgentSpec, RunSpec } from "./spec";
-
-export const DEFAULT_MODEL = "google/gemini-3.8-flash";
+import type { Resolution, ResolvedAgent } from "./roster";
+import type { RunSpec } from "./spec";
 
 export const ENV_ALLOWLIST = [
   "PATH",
@@ -42,6 +41,7 @@ export interface UnitParams {
   batchId: string;
   runDir: string;
   spec: RunSpec;
+  resolved: Resolution;
   sessionId: string;
   piPath: string;
   shPath: string;
@@ -66,8 +66,7 @@ export const PI_ISOLATION_FLAGS = [
   "--no-approve",
 ];
 
-function agentArgs(agent: AgentSpec | undefined): string[] {
-  if (agent === undefined) return [];
+function agentArgs(agent: ResolvedAgent): string[] {
   const args: string[] = [];
   if (agent.isolated) args.push(...PI_ISOLATION_FLAGS);
   for (const extension of agent.extensions ?? []) args.push("-e", extension);
@@ -76,23 +75,23 @@ function agentArgs(agent: AgentSpec | undefined): string[] {
     if (agent.tools.length === 0) args.push("--no-tools");
     else args.push("--tools", agent.tools.join(","));
   }
-  if (agent.systemPrompt !== undefined) args.push("--append-system-prompt", agent.systemPrompt);
+  if (agent.systemPromptFile !== undefined) args.push("--append-system-prompt", agent.systemPromptFile);
   return args;
 }
 
-export function piArgv(params: Pick<UnitParams, "piPath" | "runDir" | "sessionId" | "spec">): string[] {
+export function piArgv(params: Pick<UnitParams, "piPath" | "runDir" | "sessionId" | "spec" | "resolved">): string[] {
   return [
     params.piPath,
     "-p",
     "--mode",
     "json",
     "--model",
-    params.spec.model ?? DEFAULT_MODEL,
+    params.resolved.model.id,
     "--session-dir",
     join(params.runDir, "session"),
     "--session-id",
     params.sessionId,
-    ...agentArgs(params.spec.agent),
+    ...agentArgs(params.resolved.agent),
     params.spec.prompt,
   ];
 }
@@ -113,10 +112,10 @@ export function systemdRunArgv(params: UnitParams): string[] {
     `--working-directory=${params.runDir}`,
     ...forwarded,
     `--setenv=CUE_CONTEXT=${params.spec.context}`,
-    ...(params.spec.agent !== undefined ? [`--setenv=CUE_AGENT_NAME=${params.spec.agent.name}`] : []),
+    `--setenv=CUE_AGENT_NAME=${params.resolved.agent.name}`,
     "--property=KillMode=control-group",
     "--property=TimeoutStopSec=10",
-    ...(params.spec.timeoutSec !== undefined ? [`--property=RuntimeMaxSec=${params.spec.timeoutSec}`] : []),
+    `--property=RuntimeMaxSec=${params.resolved.timeoutSec}`,
     `--property=StandardOutput=file:${join(params.runDir, "events.jsonl")}`,
     `--property=StandardError=file:${join(params.runDir, "diagnostics.log")}`,
     `--property=ExecStopPost=${params.finalizeCommand.join(" ")}`,

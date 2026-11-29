@@ -24,7 +24,10 @@
       cast,
       ...
     }:
-    flake-utils.lib.eachDefaultSystem (
+    {
+      homeModules.cue-supervisor = ./nix/home-manager.nix;
+    }
+    // flake-utils.lib.eachDefaultSystem (
       system:
       let
         pkgs = nixpkgs.legacyPackages.${system};

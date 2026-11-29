@@ -1,19 +1,23 @@
 import { afterEach, expect, test, spyOn } from "bun:test";
-import { mkdtempSync, readdirSync, rmSync } from "node:fs";
+import { mkdtempSync, readdirSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { apiReply, handleRequest } from "./api";
 import type { LaunchEnvironment } from "./run";
 import { readJsonIfExists, writeJsonAtomic } from "./store";
+import { writeRoster } from "./test-roster";
 
 const roots: string[] = [];
 afterEach(() => { for (const root of roots.splice(0)) rmSync(root, { recursive: true, force: true }); });
 function environment(): LaunchEnvironment {
   const root = mkdtempSync(join(tmpdir(), "sup-api-"));
   roots.push(root);
-  return { root, piPath: "/bin/true", shPath: "/bin/sh", finalizeCommand: () => ["/bin/true"], env: {} };
+  return {
+    root, piPath: "/bin/true", shPath: "/bin/sh", finalizeCommand: () => ["/bin/true"],
+    env: { CUE_SUPERVISOR_ROSTER: writeRoster() },
+  };
 }
-const request = { requestId: "test-1", spec: { runs: [{ cwd: "/tmp", context: "supervisor-design", prompt: "test" }] } };
+const request = { requestId: "test-1", spec: { runs: [{ cwd: "/tmp", context: "supervisor-design", prompt: "test", agent: "test" }] } };
 
 test("acceptance and dedup persist before launch, including restart and conflict", () => {
   const env = environment();
@@ -47,10 +51,45 @@ test("acceptance and dedup persist before launch, including restart and conflict
 test("invalid requests and traversal are rejected without acceptance", () => {
   const env = environment();
   for (const input of [null, [], {}, { ...request, requestId: "../bad" },
-    { ...request, spec: { runs: [{ cwd: "relative", context: "x", prompt: "x" }] } }]) {
+    { ...request, spec: { runs: [{ cwd: "relative", context: "x", prompt: "x", agent: "test" }] } }]) {
     expect(apiReply("submit", input, env)).toMatchObject({ ok: false });
+  }
+  const run = request.spec.runs[0];
+  for (const bad of [{ ...run, agent: "nope" }, { ...run, model: "other" }, { cwd: "/tmp", context: "x", prompt: "x" }]) {
+    expect(apiReply("submit", { ...request, spec: { runs: [bad] } }, env))
+      .toMatchObject({ ok: false, error: { code: "invalid_request" } });
   }
   expect(apiReply("result", { kind: "run", runId: "../bad" }, env)).toMatchObject({ ok: false });
   expect(apiReply("status", { kind: "batch", batchId: "missing" }, env)).toMatchObject({ ok: false, error: { code: "not_found" } });
   expect(readdirSync(env.root)).toEqual([]);
+});
+
+test("submit records the resolution read from the roster at that submit", () => {
+  const env = environment();
+  const prompt = join(env.root, "prompt.md");
+  writeFileSync(prompt, "You explore.");
+  const roster = (agents: object) => writeJsonAtomic(env.env.CUE_SUPERVISOR_ROSTER!, {
+    timeoutSec: 900, models: { flash: { id: "google/flash", thinking: "low" } }, agents,
+  });
+  roster({ test: { description: "t", models: ["flash"], systemPromptFile: prompt, tools: ["read"], timeoutSec: 60 } });
+  const argvs: string[][] = [];
+  const spawn = spyOn(Bun, "spawnSync").mockImplementation(((argv: string[]) => {
+    argvs.push(argv);
+    return { exitCode: 0, stdout: Buffer.alloc(0), stderr: Buffer.alloc(0) };
+  }) as any);
+  try {
+    const { runIds } = handleRequest("submit", request, env) as { runIds: string[] };
+    expect(readJsonIfExists<any>(join(env.root, "runs", runIds[0]!, "run.json")).resolved).toEqual({
+      agent: {
+        name: "test", systemPromptFile: prompt, tools: ["read"], thinking: "low",
+        systemPromptSha256: new Bun.CryptoHasher("sha256").update("You explore.").digest("hex"),
+      },
+      model: { alias: "flash", id: "google/flash" },
+      timeoutSec: 60,
+    });
+    expect(argvs[0]).toContain("--property=RuntimeMaxSec=60");
+    roster({});
+    expect(apiReply("submit", { ...request, requestId: "test-2" }, env))
+      .toMatchObject({ ok: false, error: { code: "invalid_request", message: expect.stringContaining("unknown agent test") } });
+  } finally { spawn.mockRestore(); }
 });

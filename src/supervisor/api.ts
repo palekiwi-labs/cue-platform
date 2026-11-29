@@ -2,8 +2,9 @@ import { existsSync, readdirSync } from "node:fs";
 import { join } from "node:path";
 import { cancel, type CancelTarget } from "./cancel";
 import { reconcile } from "./reconcile";
+import { ResolveError } from "./roster";
 import { launchBatch, type LaunchEnvironment } from "./run";
-import { parseBatchSpec } from "./spec";
+import { parseBatchSpec, SpecError } from "./spec";
 import { batchesDir, readJsonIfExists, runsDir } from "./store";
 
 export const API_PREFIX = "agent.supervisor.v1";
@@ -42,11 +43,22 @@ function target(value: Record<string, unknown>): CancelTarget {
   throw new ApiError("invalid_request", "kind must be run or batch");
 }
 
+function invalidOnSpecError<T>(action: () => T): T {
+  try {
+    return action();
+  } catch (error) {
+    if (error instanceof SpecError || error instanceof ResolveError) {
+      throw new ApiError("invalid_request", error.message);
+    }
+    throw error;
+  }
+}
+
 export function handleRequest(operation: string, input: unknown, env: LaunchEnvironment): unknown {
   const value = object(input);
   if (operation === "submit") {
     const requestId = id(value.requestId);
-    const spec = parseBatchSpec(value.spec);
+    const spec = invalidOnSpecError(() => parseBatchSpec(value.spec));
     const payload = JSON.stringify(spec);
     const dir = batchesDir(env.root);
     if (existsSync(dir)) {
@@ -57,7 +69,7 @@ export function handleRequest(operation: string, input: unknown, env: LaunchEnvi
         return { batchId: batch.batchId, runIds: batch.runIds };
       }
     }
-    const batch = launchBatch(spec, env, { requestId, payload });
+    const batch = invalidOnSpecError(() => launchBatch(spec, env, { requestId, payload }));
     return { batchId: batch.batchId, runIds: batch.runs.map((run) => run.runId) };
   }
   if (!["cancel", "status", "result"].includes(operation)) {

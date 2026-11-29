@@ -6,9 +6,15 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { deriveRunDir, finalize, terminationFromEnv } from "./finalize";
 import { ENV_ALLOWLIST, PI_ISOLATION_FLAGS, piArgv, systemdRunArgv } from "./launch";
+import type { Resolution } from "./roster";
 import { parseBatchSpec, SpecError } from "./spec";
 
-const run = { cwd: "/tmp", context: "ctx", prompt: "hi" };
+const run = { cwd: "/tmp", context: "ctx", prompt: "hi", agent: "explore" };
+const resolved: Resolution = {
+  agent: { name: "explore" },
+  model: { alias: "flash", id: "google/gemini-3.8-flash" },
+  timeoutSec: 900,
+};
 
 describe("parseBatchSpec", () => {
   test("accepts a minimal run and keeps optional fields", () => {
@@ -24,42 +30,37 @@ describe("parseBatchSpec", () => {
     expect(() => parseBatchSpec({ runs: [] })).toThrow(SpecError);
   });
 
-  test("accepts a resolved agent block in a fixed key order", () => {
-    const agent = { isolated: true, tools: ["read"], name: "reviewer", thinking: "high", systemPrompt: "Be terse." };
-    const spec = parseBatchSpec({ runs: [{ ...run, agent }] });
-    expect(JSON.stringify(spec.runs[0].agent)).toBe(
-      '{"name":"reviewer","systemPrompt":"Be terse.","tools":["read"],"thinking":"high","isolated":true}',
-    );
-  });
-
-  test("rejects malformed agent blocks", () => {
-    expect(() => parseBatchSpec({ runs: [{ ...run, agent: {} }] })).toThrow("agent.name");
-    expect(() => parseBatchSpec({ runs: [{ ...run, agent: { name: "a b" } }] })).toThrow("agent.name");
-    expect(() => parseBatchSpec({ runs: [{ ...run, agent: { name: "a", thinking: "huge" } }] })).toThrow("thinking");
-    expect(() => parseBatchSpec({ runs: [{ ...run, agent: { name: "a", tools: [""] } }] })).toThrow("tools");
-    expect(() => parseBatchSpec({ runs: [{ ...run, agent: { name: "a", harness: "x" } }] })).toThrow("unknown field harness");
+  test("requires an agent name and accepts only a model alias", () => {
+    const { agent: _, ...anonymous } = run;
+    expect(() => parseBatchSpec({ runs: [anonymous] })).toThrow("agent");
+    expect(() => parseBatchSpec({ runs: [{ ...run, agent: "a b" }] })).toThrow("agent");
+    expect(() => parseBatchSpec({ runs: [{ ...run, agent: { name: "explore" } }] })).toThrow("agent");
+    expect(() => parseBatchSpec({ runs: [{ ...run, model: "google/flash" }] })).toThrow("model");
   });
 });
 
-describe("piArgv agent block", () => {
-  const base = { piPath: "/bin/pi", runDir: "/r", sessionId: "sid" };
+describe("piArgv agent", () => {
+  const base = { piPath: "/bin/pi", runDir: "/r", sessionId: "sid", spec: run };
 
-  test("maps agent fields onto pi flags before the prompt", () => {
+  test("maps the resolved agent onto pi flags before the prompt", () => {
     const argv = piArgv({
       ...base,
-      spec: {
-        ...run,
-        agent: { name: "c", isolated: true, extensions: ["/ext.ts"], thinking: "off", tools: ["read", "bash"], systemPrompt: "SP" },
+      resolved: {
+        ...resolved,
+        agent: {
+          name: "c", isolated: true, extensions: ["/ext.ts"], thinking: "off", tools: ["read", "bash"],
+          systemPromptFile: "/nix/store/x-prompt.md", systemPromptSha256: "abc",
+        },
       },
     });
     expect(argv.slice(argv.indexOf("sid") + 1)).toEqual([
       ...PI_ISOLATION_FLAGS, "-e", "/ext.ts", "--thinking", "off", "--tools", "read,bash",
-      "--append-system-prompt", "SP", "hi",
+      "--append-system-prompt", "/nix/store/x-prompt.md", "hi",
     ]);
   });
 
   test("an empty tool list disables every tool", () => {
-    const argv = piArgv({ ...base, spec: { ...run, agent: { name: "s", tools: [] } } });
+    const argv = piArgv({ ...base, resolved: { ...resolved, agent: { name: "s", tools: [] } } });
     expect(argv).toContain("--no-tools");
     expect(argv).not.toContain("--tools");
   });
@@ -70,7 +71,8 @@ describe("systemdRunArgv", () => {
     runId: "r1",
     batchId: "b1",
     runDir: "/state/runs/r1",
-    spec: { ...run, timeoutSec: 30 },
+    spec: run,
+    resolved: { ...resolved, timeoutSec: 30 },
     sessionId: "sid",
     piPath: "/bin/pi",
     shPath: "/bin/sh",
@@ -87,15 +89,18 @@ describe("systemdRunArgv", () => {
     expect(argv).toContain("--property=ExecStopPost=/bin/bun /src/cli.ts finalize /state/runs/r1");
   });
 
-  test("forwards only allowlisted variables plus the run context", () => {
+  test("forwards only allowlisted variables plus the run context and agent", () => {
     const setenv = argv.filter((arg) => arg.startsWith("--setenv="));
-    expect(setenv).toEqual(["--setenv=PATH", "--setenv=GEMINI_API_KEY", "--setenv=CUE_CONTEXT=ctx"]);
+    expect(setenv).toEqual([
+      "--setenv=PATH", "--setenv=GEMINI_API_KEY", "--setenv=CUE_CONTEXT=ctx", "--setenv=CUE_AGENT_NAME=explore",
+    ]);
     expect(ENV_ALLOWLIST).not.toContain("PI_SESSION_ID");
   });
 
   test("names the agent of a run for its pi telemetry", () => {
     const args = systemdRunArgv({
-      runId: "r", batchId: "b", runDir: "/state/r", spec: { ...run, agent: { name: "builder" } },
+      runId: "r", batchId: "b", runDir: "/state/r", spec: run,
+      resolved: { ...resolved, agent: { name: "builder" } },
       sessionId: "sid", piPath: "/bin/pi", shPath: "/bin/sh",
       finalizeCommand: ["/bin/finalize"], env: { CUE_AGENT_NAME: "caller" },
     });
@@ -107,7 +112,7 @@ describe("systemdRunArgv", () => {
     const names = ["CUE_NATS_URL", "CUE_NATS_JS_DOMAIN", "SSL_CERT_FILE", "NIX_SSL_CERT_FILE", "TYPESAFE_API_KEY"];
     const env = Object.fromEntries(names.map((name) => [name, "service-value"]));
     const args = systemdRunArgv({
-      runId: "r", batchId: "b", runDir: "/state/r", spec: run,
+      runId: "r", batchId: "b", runDir: "/state/r", spec: run, resolved,
       sessionId: "sid", piPath: "/bin/pi", shPath: "/bin/sh",
       finalizeCommand: ["/bin/finalize"], env,
     });
@@ -115,7 +120,7 @@ describe("systemdRunArgv", () => {
     expect(args.join(" ")).not.toContain("service-value");
   });
 
-  test("execs pi in json mode with a per-run session after the caller cwd", () => {
+  test("execs pi in json mode with the resolved model and a per-run session", () => {
     const tail = argv.slice(argv.indexOf("/bin/sh"));
     expect(tail[3]).toBe("/tmp");
     expect(tail.slice(4)).toEqual([
