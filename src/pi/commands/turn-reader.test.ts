@@ -23,7 +23,7 @@ function fakeCtx(branch: unknown[], idle = true, editorText = "", failSet = fals
   const frames: string[][] = []
   const tui = {
     terminal: { rows: 30 },
-    requestRender: () => events.push("render"),
+    requestRender: (force?: boolean) => events.push(force ? "full render" : "render"),
     stop: () => events.push("stop"),
     start: () => events.push("start"),
     showOverlay: () => ({ hide: () => events.push("backdrop hidden") }),
@@ -502,6 +502,7 @@ describe("editing the turn in the external editor", () => {
     await openTurnReader(ctx, undefined, undefined, undefined, editor(() => ({ status: "saved", text: "edited" })).edit)
     expect(input.text).toBe("draft\n\nedited")
     expect(events.filter((e) => e === "done")).toHaveLength(1)
+    expect(events.slice(events.indexOf("done"))).toEqual(["done", "full render"])
     expect(notes).toEqual(["Inserted the edited turn into the editor"])
   })
 
