@@ -214,7 +214,7 @@ describe("TurnReader chunk focus", () => {
     expect(reader.focused()).toBe(false)
     expect(off.some(isFaint)).toBe(false)
     expect(off[0]).not.toContain("chunk")
-    expect(off.at(-1)).toContain(`${FOCUS_KEY} focus · ctrl+↑↓ heading · esc close`)
+    expect(off.at(-1)).toContain(`${FOCUS_KEY} focus · ctrl+↑↓ heading · ctrl+e editor · esc close`)
     reader.toggleFocus()
     const lines = reader.render(60)
     expect(lines[0]).toContain("latest turn · 1 message · chunk 1/3")

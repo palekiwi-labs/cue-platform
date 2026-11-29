@@ -8,11 +8,13 @@ import {
 import { Editor, matchesKey } from "@earendil-works/pi-tui"
 import { copyText } from "../turn-reader/chunks"
 import { appendReply, replyText, TurnComments } from "../turn-reader/comments"
+import { editExternally, editorCommand, type EditOutcome, turnMarkdown } from "../turn-reader/external-editor"
 import { branchTurns, type ReaderMessage } from "../turn-reader/latest-turn"
 import {
   COMMENT_KEY,
   COPY_KEY,
   DELETE_KEY,
+  EDITOR_KEY,
   FOCUS_KEY,
   MARGIN_Y,
   MODE_KEY,
@@ -132,11 +134,17 @@ export async function copyChunk(ctx: ExtensionContext, text: string, copy: Clipb
   return "copied"
 }
 
+/** Edits Markdown in the external editor while the TUI is suspended. */
+export type TurnEditor = (content: string) => Promise<EditOutcome>
+
+const editWithEnvironment: TurnEditor = (content) => editExternally(editorCommand(undefined), content)
+
 export async function openTurnReader(
   ctx: ExtensionContext,
   speaker?: TurnSpeaker,
   copy: ClipboardWriter = copyToClipboard,
   turnKey?: string,
+  edit: TurnEditor = editWithEnvironment,
 ): Promise<void> {
   if (!ctx.hasUI) return
   const branch = ctx.sessionManager.getBranch() as Parameters<typeof branchTurns>[0]
@@ -172,11 +180,34 @@ export async function openTurnReader(
         releaseBackdrop(backdrop, switchTo !== undefined)
         done()
       }
+      let editing = false
+      const openInEditor = async () => {
+        editing = true
+        tui.stop()
+        let outcome: EditOutcome
+        try {
+          outcome = await edit(turnMarkdown(reader.shown()))
+        } catch (error) {
+          outcome = { status: "failed", reason: error instanceof Error ? error.message : String(error) }
+        } finally {
+          tui.start()
+          editing = false
+        }
+        if (outcome.status === "saved") {
+          ctx.ui.setEditorText(appendReply(ctx.ui.getEditorText(), outcome.text))
+          ctx.ui.notify("Inserted the edited turn into the editor", "info")
+          return close()
+        }
+        if (outcome.status === "failed") ctx.ui.notify(`Could not edit the turn: ${outcome.reason}`, "error")
+        reader.showFlash(outcome.status === "unchanged" ? "no changes" : "edit failed")
+        tui.requestRender(true)
+      }
       return {
         render: (width) => reader.render(width),
         invalidate: () => reader.invalidate(),
         dispose: () => reader.cancelComment(),
         handleInput(data: string) {
+          if (editing) return
           reader.clearFlash()
           if (reader.composing()) {
             if (kb.matches(data, "tui.select.cancel")) reader.cancelComment()
@@ -186,6 +217,7 @@ export async function openTurnReader(
             switchTo = shown().key
             return close()
           }
+          else if (matchesKey(data, EDITOR_KEY)) return void openInEditor()
           else if (data === COMMENT_KEY) reader.comment(new Editor(tui, editorTheme))
           else if (data === DELETE_KEY) reader.deleteComment()
           else if (matchesKey(data, REPLY_KEY)) {
@@ -241,6 +273,8 @@ export async function openTurnReader(
 }
 
 export function registerTurnReader(pi: ExtensionAPI, speaker?: TurnSpeaker): void {
+  const edit: TurnEditor = (content) =>
+    editExternally(editorCommand((pi.getSettings() as { externalEditor?: unknown }).externalEditor), content)
   pi.on("message_start", (event) => {
     live = event.message.role === "assistant" ? (event.message as ReaderMessage) : undefined
   })
@@ -252,10 +286,10 @@ export function registerTurnReader(pi: ExtensionAPI, speaker?: TurnSpeaker): voi
   })
   pi.registerCommand("cue:read", {
     description: "Read the assistant text of the latest turn",
-    handler: async (_args, ctx) => openTurnReader(ctx, speaker),
+    handler: async (_args, ctx) => openTurnReader(ctx, speaker, copyToClipboard, undefined, edit),
   })
   pi.registerShortcut(READER_SHORTCUT, {
     description: "Read the latest turn",
-    handler: async (ctx) => openTurnReader(ctx, speaker),
+    handler: async (ctx) => openTurnReader(ctx, speaker, copyToClipboard, undefined, edit),
   })
 }
