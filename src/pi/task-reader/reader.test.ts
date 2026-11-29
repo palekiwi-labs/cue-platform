@@ -80,7 +80,7 @@ describe("TaskReader", () => {
     g.openPicker()
     expect(g.isPicking()).toBe(true)
     const lines = g.render(60).map(plain)
-    expect(lines.some((l) => /in-progress\s+current/.test(l))).toBe(true)
+    expect(lines.some((l) => /in-progress ✓/.test(l))).toBe(true)
     g.movePicker(1)
     expect(g.closePicker(true)).toBe("complete")
     expect(g.isPicking()).toBe(false)
