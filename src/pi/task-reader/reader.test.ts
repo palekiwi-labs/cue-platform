@@ -1,67 +1,61 @@
 import { describe, expect, test } from "bun:test"
-import { TaskGlance } from "./glance"
-import { sortTasks, splitRef, statusCounts, type GlanceTask } from "./tasks"
+import type { StoreArtifact } from "../task-graph/graph"
+import { TaskReader } from "./reader"
+import { contextTasks, sortTasks, whereFrom } from "./tasks"
 
-const CTX = "o/r/ctx"
-const t = { fg: (_: unknown, s: string) => s, bold: (s: string) => s }
-const task = (name: string, status: string, priority = "normal", refs: string[] = []): GlanceTask => ({
-  name,
-  title: `${name} title`,
-  status,
-  priority,
-  kind: "build",
-  refs,
-})
+const C = "o/r/ctx"
+const t = { fg: (_: unknown, s: string) => s, bg: (_: unknown, s: string) => s, bold: (s: string) => s }
 const plain = (l: string) => l.replace(/\x1b\[[0-9;]*m/g, "")
+const task = (name: string, status: string, priority: string, extra: Record<string, unknown> = {}): StoreArtifact => ({
+  address: `${C}/task/${name}.md`,
+  type: "task",
+  name,
+  frontmatter: { status, priority, kind: "build", ...extra },
+})
+const artifacts: StoreArtifact[] = [
+  task("done-high", "complete", "high"),
+  task("low", "open", "low"),
+  task("high", "in-progress", "high", { refs: [`${C}/note/n.md`, "o/r/other/task/x.md"] }),
+  { address: `${C}/note/n.md`, type: "note", name: "n", frontmatter: {} },
+  { address: `${C}/plan/p.md`, type: "plan", name: "p", frontmatter: { parent: `${C}/task/high.md`, status: "open" } },
+  task("other-ctx", "open", "high"),
+].map((a) => (a.name === "other-ctx" ? { ...a, address: "o/r/other/task/other-ctx.md" } : a))
 
-describe("splitRef", () => {
-  test("same context drops the location", () => {
-    expect(splitRef("o/r/ctx/note/survey.md", CTX)).toEqual({ type: "note", name: "survey", elsewhere: undefined })
+const reader = (active?: string) => new TaskReader(t, () => 40, C, contextTasks(artifacts, C), artifacts, active)
+
+describe("tasks", () => {
+  test("unfinished first by priority, finished last", () => {
+    expect(sortTasks(contextTasks(artifacts, C)).map((x) => x.name)).toEqual(["high", "low", "done-high"])
   })
-  test("other context in the scope names the context", () => {
-    expect(splitRef("o/r/other/task/a.md", CTX)).toEqual({ type: "task", name: "a", elsewhere: "other" })
-  })
-  test("other scope names scope and context", () => {
-    expect(splitRef("x/y/other/plan/p.md", CTX)).toEqual({ type: "plan", name: "p", elsewhere: "x/y/other" })
-  })
-  test("whole context", () => {
-    expect(splitRef("o/r/other", CTX)).toEqual({ type: "context", name: "other", elsewhere: undefined })
-    expect(splitRef("x/y/other", CTX)).toEqual({ type: "context", name: "other", elsewhere: "x/y" })
+  test("whereFrom names the context only when it differs", () => {
+    expect(whereFrom(C, C)).toBeUndefined()
+    expect(whereFrom("o/r/other", C)).toBe("other")
+    expect(whereFrom("x/y/other", C)).toBe("x/y/other")
   })
 })
 
-describe("sortTasks", () => {
-  test("in progress first, then open by priority, done last", () => {
-    const tasks = [task("a", "complete"), task("b", "open", "low"), task("c", "open", "high"), task("d", "in-progress")]
-    expect(sortTasks(tasks).map((x) => x.name)).toEqual(["d", "c", "b", "a"])
-    expect(statusCounts(tasks)).toEqual([["in-progress", 1], ["open", 2], ["complete", 1]])
-  })
-})
-
-describe("TaskGlance", () => {
-  const tasks = [task("one", "open", "high", ["o/r/ctx/note/n1.md"]), task("two", "open", "low", ["o/r/x/task/t.md"]), task("done", "complete")]
-
-  test("shows refs under the selected task only by default", () => {
-    const lines = new TaskGlance(t, () => 40, CTX, tasks).render(100).map(plain)
-    expect(lines.some((l) => l.includes("└ note    n1"))).toBe(true)
-    expect(lines.some((l) => l.includes("task    t"))).toBe(false)
+describe("TaskReader", () => {
+  test("list rows: icon, kind, slug and status right-aligned", () => {
+    const lines = reader().render(60).map(plain)
+    const row = lines.find((l) => l.includes(" low"))!
+    expect(row).toMatch(/│\s+build\s+low\s+open\s+│$/)
+    expect(lines.find((l) => l.includes(" high"))).toMatch(/│\s+› build\s+high/)
+    expect(lines.some((l) => l.includes("n.md") || l.includes("note"))).toBe(false)
   })
 
-  test("cycling refs shows them under all tasks, then none", () => {
-    const g = new TaskGlance(t, () => 40, CTX, tasks)
-    expect(g.cycleRefs()).toBe("all")
-    let lines = g.render(100).map(plain)
-    expect(lines.some((l) => l.includes("task    t  x"))).toBe(true)
-    expect(g.cycleRefs()).toBe("none")
-    lines = g.render(100).map(plain)
-    expect(lines.some((l) => l.includes("n1"))).toBe(false)
+  test("marks and starts on the active task", () => {
+    const g = reader(`${C}/task/low.md`)
+    expect(g.current()?.name).toBe("low")
+    expect(g.render(60).map(plain).find((l) => l.includes(" low"))).toContain("◆")
   })
 
-  test("hiding done tasks keeps the selection", () => {
-    const g = new TaskGlance(t, () => 40, CTX, tasks)
-    g.move(1)
-    g.toggleDone()
-    expect(g.current()?.name).toBe("two")
-    expect(g.render(100).some((l) => l.includes("done title"))).toBe(false)
+  test("details list parent, plans and refs of the highlighted task", () => {
+    const g = reader()
+    g.toggleView()
+    const lines = g.render(70).map(plain)
+    expect(lines.some((l) => l.includes("parent (context, none declared)"))).toBe(true)
+    expect(lines.some((l) => /plan\s+p\s+open/.test(l))).toBe(true)
+    expect(lines.some((l) => /task\s+x \(missing\)\s+other/.test(l))).toBe(true)
+    expect(lines.some((l) => /note\s+n/.test(l))).toBe(true)
   })
 })
