@@ -87,9 +87,13 @@ export const COPY_KEY = "y"
 /** Reader key that scrolls the focused chunk to the top of the view. */
 export const TOP_KEY = "t"
 /** Reader key that focuses the previous commented chunk of the displayed messages. */
-export const PREV_COMMENT_KEY = "ctrl+up"
+export const PREV_COMMENT_KEY = "{"
 /** Reader key that focuses the next commented chunk of the displayed messages. */
-export const NEXT_COMMENT_KEY = "ctrl+down"
+export const NEXT_COMMENT_KEY = "}"
+/** Reader key that focuses the previous heading of the displayed messages. */
+export const PREV_HEADING_KEY = "ctrl+up"
+/** Reader key that focuses the next heading of the displayed messages. */
+export const NEXT_HEADING_KEY = "ctrl+down"
 /** Reader key that shows the previous turn of the session branch. */
 export const PREV_TURN_KEY = "left"
 /** Reader key that shows the next turn of the session branch. */
@@ -122,6 +126,7 @@ interface Chunk {
   quote: string
   text: string
   note: number
+  heading: boolean
 }
 
 interface Composer {
@@ -147,7 +152,7 @@ interface Body {
  * scrolls. Opens in focus mode on the first chunk: the arrows step through
  * chunks (blank-line separated runs of source), stopping at either end, and
  * every chunk but the focused one is dimmed; ctrl+up and ctrl+down jump
- * between commented chunks. Each chunk
+ * between headings, { and } between commented chunks. Each chunk
  * may carry one draft comment, shown under it and composed in an editor at
  * the bottom of the reader. `showTurn` swaps in another turn with its own
  * comments; the header shows the turn's position when one is given.
@@ -297,7 +302,7 @@ export class TurnReader implements Component {
             }
           }
         }
-        body.chunks.push({ start, end: body.lines.length - 1, key, quote: chunk.text, text: chunk.text, note })
+        body.chunks.push({ start, end: body.lines.length - 1, key, quote: chunk.text, text: chunk.text, note, heading: chunk.heading === true })
       }
     })
     this.current = Math.min(this.current, Math.max(0, body.chunks.length - 1))
@@ -387,6 +392,36 @@ export class TurnReader implements Component {
     return true
   }
 
+  /**
+   * Focus the previous or next ATX heading chunk of the displayed messages and
+   * scroll it to the top of the view, without wrapping. Turning focus on
+   * first if needed, the chunk it lands on counts when it is a heading.
+   * Reports the outcome in the footer; returns whether a chunk was focused.
+   */
+  jumpHeading(direction: 1 | -1): boolean {
+    if (!this.cache || this.composer) return false
+    const { chunks } = this.body(this.cache.width)
+    const marked = chunks.flatMap((c, i) => (c.heading ? [i] : []))
+    if (marked.length === 0) {
+      this.showFlash("no headings")
+      return false
+    }
+    let from = this.current
+    if (!this.focus) {
+      this.toggleFocus()
+      from = this.current - direction
+    }
+    const target = direction > 0 ? marked.find((i) => i > from) : marked.findLast((i) => i < from)
+    if (target === undefined) {
+      this.showFlash(direction > 0 ? "no next heading" : "no previous heading")
+      return false
+    }
+    this.current = target
+    this.chunkToTop()
+    this.showFlash(`heading ${marked.indexOf(target) + 1}/${marked.length}`)
+    return true
+  }
+
   private revealComment(): void {
     const chunk = this.cache?.chunks[this.current]
     if (!chunk) return
@@ -398,6 +433,10 @@ export class TurnReader implements Component {
 
   private commentsInView(): boolean {
     return this.cache?.chunks.some((c) => c.note >= 0) ?? false
+  }
+
+  private headingsInView(): boolean {
+    return this.cache?.chunks.some((c) => c.heading) ?? false
   }
 
   private reveal(): void {
@@ -570,7 +609,8 @@ export class TurnReader implements Component {
           [this.comments.size > 0 ? `${REPLY_KEY} reply` : "", 9],
           [chunk ? "↑↓ chunk" : scrolls ? "↑↓" : "", 5],
           [chunk ? `${TOP_KEY} top` : "", 1],
-          [this.commentsInView() ? "ctrl+↑↓ comment" : "", 3],
+          [this.headingsInView() ? "ctrl+↑↓ heading" : "", 3],
+          [this.commentsInView() ? `${PREV_COMMENT_KEY}${NEXT_COMMENT_KEY} comment` : "", 3],
           [scrolls ? "pgup pgdn g G" : "", 1],
           [this.focus || scrolls ? "esc" : "esc close", 6],
         ]

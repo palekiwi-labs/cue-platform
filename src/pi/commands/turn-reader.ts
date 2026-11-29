@@ -17,8 +17,10 @@ import {
   MARGIN_Y,
   MODE_KEY,
   NEXT_COMMENT_KEY,
+  NEXT_HEADING_KEY,
   NEXT_TURN_KEY,
   PREV_COMMENT_KEY,
+  PREV_HEADING_KEY,
   PREV_TURN_KEY,
   readerWidth,
   REPLY_KEY,
@@ -156,8 +158,10 @@ export async function openTurnReader(
           else if (matchesKey(data, REPLY_KEY)) {
             if (insertReply(ctx, comments())) return close()
           }
-          else if (matchesKey(data, PREV_COMMENT_KEY)) reader.jumpComment(-1)
-          else if (matchesKey(data, NEXT_COMMENT_KEY)) reader.jumpComment(1)
+          else if (data === PREV_COMMENT_KEY) reader.jumpComment(-1)
+          else if (data === NEXT_COMMENT_KEY) reader.jumpComment(1)
+          else if (matchesKey(data, PREV_HEADING_KEY)) reader.jumpHeading(-1)
+          else if (matchesKey(data, NEXT_HEADING_KEY)) reader.jumpHeading(1)
           else if (matchesKey(data, PREV_TURN_KEY)) go(-1)
           else if (matchesKey(data, NEXT_TURN_KEY)) go(1)
           else if (kb.matches(data, "tui.select.up") || data === "k") reader.move(-1)

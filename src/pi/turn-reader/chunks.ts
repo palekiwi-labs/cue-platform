@@ -2,11 +2,16 @@ const LIST_ITEM = /^( {0,3})([-*+]|(\d{1,9})[.)])( *)(.*)$/
 const THEMATIC_BREAK = /^ {0,3}([-*_])( *\1){2,} *$/
 const INTERRUPTS_LAZY = /^ {0,3}(>|#{1,6}(\s|$))/
 const FENCE_LINE = /^( {0,3})(`{3,}|~{3,})(.*)$/
+const ATX_HEADING = /^ {0,3}#{1,6}(\s|$)/
 
-/** A run of source lines rendered as one unit, dedented by `indent` columns. */
+/**
+ * A run of source lines rendered as one unit, dedented by `indent` columns.
+ * `heading` is set on a chunk that starts with a top-level ATX heading.
+ */
 export interface SourceChunk {
   text: string
   indent: number
+  heading?: boolean
 }
 
 interface ListMarker {
@@ -100,7 +105,8 @@ export function copyText(source: string): string {
  * Split Markdown source into chunks. Blank lines separate chunks, except
  * inside a fenced code block. A fenced block is always one chunk of its own,
  * and an unclosed fence runs to the end, or to the end of the list item it
- * is in. A line opening a top-level list item
+ * is in. A top-level ATX heading line starts a chunk. A line opening a
+ * top-level list item
  * starts a chunk that keeps its indented and lazy continuation lines and its
  * nested lists. Chunks that continue a list item, including fences inside
  * it, are dedented to the item's content column so they render as list
@@ -113,12 +119,15 @@ export function sourceChunks(source: string): SourceChunk[] {
   let item: ListMarker | undefined
   let lazy = false
   let fence: OpenFence | undefined
+  let heading = false
   const flush = () => {
     if (run.length > 0) {
-      chunks.push({ text: run.map((l) => l.slice(Math.min(indent, indentOf(l)))).join("\n"), indent })
+      const text = run.map((l) => l.slice(Math.min(indent, indentOf(l)))).join("\n")
+      chunks.push(heading ? { text, indent, heading } : { text, indent })
     }
     run = []
     indent = 0
+    heading = false
   }
   const start = (line: string, at: number) => {
     flush()
@@ -174,6 +183,11 @@ export function sourceChunks(source: string): SourceChunk[] {
       }
       item = undefined
       flush()
+    }
+    if (ATX_HEADING.test(line)) {
+      start(line, 0)
+      heading = true
+      continue
     }
     run.push(line)
   }
