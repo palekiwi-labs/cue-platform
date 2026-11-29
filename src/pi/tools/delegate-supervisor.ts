@@ -85,7 +85,7 @@ export async function executeSupervisorDelegate(
         await client.request("cancel", { kind: "batch", batchId }).catch(() => undefined)
         throw new Error(`delegate aborted; cancellation requested for batch ${batchId}`)
       }
-      const states = await fetchRuns(client, "result", batchId, runIds)
+      const states = await fetchRuns(client, batchId, runIds)
       if (states.every(isTerminal)) {
         const batch = toBatchReceipt(batchId, agents, states, Date.now() - started)
         return { content: [{ type: "text" as const, text: formatReceipt(batch, roster) }], details: batch }
@@ -129,8 +129,8 @@ export function delegateStatusTool(roster: Roster) {
         }
         const runs =
           target.kind === "batch"
-            ? await fetchRuns(client, args.action, target.batchId, [])
-            : (await client.request<{ runs: SupervisorRunState[] }>(args.action, target)).runs
+            ? await fetchRuns(client, target.batchId, [])
+            : (await client.request<{ runs: SupervisorRunState[] }>("status", target)).runs
         if (args.action === "status") {
           const text = runs.map((r) => `- ${r.runId}: ${r.state}${r.result ? ` (${r.result.outcome})` : ""}`).join("\n")
           return { content: [{ type: "text", text }], details: { runs } }

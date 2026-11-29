@@ -59,7 +59,7 @@ export async function submitCommand(specPath: string, requestId: string = random
   try {
     const { batchId, runIds } = await submitWithRetry(client, `submit-${requestId}`, { runs: batch.runs });
     console.error(`batch ${batchId}: ${runIds.join(" ")}`);
-    let states = await fetchRuns(client, "result", batchId, runIds);
+    let states = await fetchRuns(client, batchId, runIds);
     while (!states.every(isTerminal)) {
       if (interrupted.signal.aborted) {
         await client.request("cancel", { kind: "batch", batchId }).catch(() => undefined);
@@ -67,7 +67,7 @@ export async function submitCommand(specPath: string, requestId: string = random
         return 130;
       }
       await new Promise((resolve) => setTimeout(resolve, POLL_MS));
-      states = await fetchRuns(client, "result", batchId, runIds);
+      states = await fetchRuns(client, batchId, runIds);
     }
     const root = runsDir(stateRoot());
     const runs = states.map((state, i) => {

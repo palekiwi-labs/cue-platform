@@ -97,12 +97,11 @@ function localRun(runId: string): SupervisorRunState {
 /** Fetch run states, reading run files locally when a reply is too large. */
 export async function fetchRuns(
   client: SupervisorClient,
-  operation: "status" | "result",
   batchId: string,
   runIds: string[],
 ): Promise<SupervisorRunState[]> {
   try {
-    const data = await client.request<{ runs: SupervisorRunState[] }>(operation, { kind: "batch", batchId })
+    const data = await client.request<{ runs: SupervisorRunState[] }>("status", { kind: "batch", batchId })
     return data.runs
   } catch (error) {
     if (!(error instanceof SupervisorError) || error.code !== "response_too_large") throw error
@@ -113,7 +112,7 @@ export async function fetchRuns(
   const runs: SupervisorRunState[] = []
   for (const runId of ids) {
     try {
-      const data = await client.request<{ runs: SupervisorRunState[] }>(operation, { kind: "run", runId })
+      const data = await client.request<{ runs: SupervisorRunState[] }>("status", { kind: "run", runId })
       runs.push(data.runs[0])
     } catch (error) {
       if (!(error instanceof SupervisorError) || error.code !== "response_too_large") throw error

@@ -48,7 +48,7 @@ async function ready() {
 }
 async function result(runId: string, outcome: string) {
   for (let attempt = 0; attempt < 60; attempt++) {
-    const reply = request("result", { kind: "run", runId });
+    const reply = request("status", { kind: "run", runId });
     if (reply.data?.runs[0]?.result?.outcome === outcome) return;
     await Bun.sleep(100);
   }
