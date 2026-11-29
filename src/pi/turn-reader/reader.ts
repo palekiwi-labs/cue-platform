@@ -448,16 +448,33 @@ export class TurnReader implements Component {
     return chunk !== undefined && this.comments.get(chunk.key) !== undefined
   }
 
+  /**
+   * Scroll a page; in focus mode, a focused chunk scrolled out of view hands
+   * focus to the first chunk in view (paging down) or the last (paging up).
+   */
   page(direction: 1 | -1): void {
     this.scroll(direction * Math.max(1, this.viewport() - 1))
+    const chunks = this.cache?.chunks ?? []
+    if (!this.focus || chunks.length === 0) return
+    const first = this.offset
+    const last = this.offset + this.viewport() - 1
+    const inView = (c: { start: number; end: number }) => c.end >= first && c.start <= last
+    const focused = chunks[this.current]
+    if (focused && inView(focused)) return
+    const index = direction > 0 ? chunks.findIndex(inView) : chunks.findLastIndex(inView)
+    if (index >= 0) this.current = index
   }
 
+  /** Scroll to the top, focusing the first chunk in focus mode. */
   top(): void {
     this.offset = 0
+    if (this.focus) this.current = 0
   }
 
+  /** Scroll to the bottom, focusing the last chunk in focus mode. */
   bottom(): void {
     this.offset = this.maxOffset()
+    if (this.focus) this.current = Math.max(0, (this.cache?.chunks.length ?? 0) - 1)
   }
 
   render(width: number): string[] {
