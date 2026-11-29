@@ -2,17 +2,12 @@ import type {
   ExtensionAPI,
   ExtensionContext,
 } from "@earendil-works/pi-coding-agent"
-import { join } from "node:path"
 import { parseArtifacts, isFinished } from "../browser/model"
 import { currentContext } from "../lib/current-context"
 import { fuzzySelect, type PickItem } from "../lib/fuzzy-select"
-import { currentTask, syncSessionState } from "../lib/session-task"
+import { syncSessionState } from "../lib/session-task"
 import { applySessionTask } from "../tools/cue-session-task"
 import { cueBestEffort } from "./common"
-import { editInTerminal, storeRoot } from "./cue-browser"
-
-/** Open the active task in $EDITOR. */
-export const TASK_SHORTCUT = "alt+t"
 
 const CLEAR = "\0clear"
 
@@ -66,32 +61,14 @@ async function handler(pi: ExtensionAPI, args: string, ctx: ExtensionContext) {
   }
 }
 
-async function openActiveTask(ctx: ExtensionContext): Promise<void> {
-  const task = currentTask(ctx.sessionManager.getBranch())
-  if (!task) {
-    ctx.ui.notify("cue: no active task; set one with /session-task", "warning")
-    return
-  }
-  const path = join(storeRoot(ctx.cwd), task)
-  await ctx.ui.custom<void>((tui, _theme, _kb, done) => {
-    void editInTerminal(tui, path).then(() => done())
-    return { render: () => [], invalidate: () => {} }
-  })
-}
-
 /**
- * Register `/session-task [<address>|clear]`, the open-task shortcut,
- * and the resync of CUE_TASK and the footer whenever the branch may
+ * Register `/session-task [<address>|clear]` and the resync of CUE_TASK and the footer whenever the branch may
  * have changed (start, resume, fork, tree navigation).
  */
 export function registerSessionTask(pi: ExtensionAPI): void {
   pi.registerCommand("session-task", {
     description: "Set the session's active task (no argument: pick; 'clear': clear it)",
     handler: (args, ctx) => handler(pi, args, ctx),
-  })
-  pi.registerShortcut(TASK_SHORTCUT, {
-    description: "Open the session's active task in $EDITOR",
-    handler: (ctx) => openActiveTask(ctx),
   })
   pi.on("session_start", async (_e, ctx) => syncSessionState(ctx))
   pi.on("session_tree", async (_e, ctx) => syncSessionState(ctx))

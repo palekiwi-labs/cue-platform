@@ -15,6 +15,7 @@ import {
   openBrowser,
 } from "./cue-browser"
 import { openPrBrowser } from "./prs"
+import { openTaskReader } from "./task-reader"
 
 /** Open the views launcher. */
 export const VIEWS_SHORTCUT = "f1"
@@ -32,6 +33,7 @@ export const VIEWS: readonly LauncherView[] = [
     open: (pi, ctx) => openBrowser(pi, ctx, { view: "contexts" }),
   },
   { label: "artifacts", open: openArtifacts },
+  { label: "tasks", open: (_pi, ctx) => openTaskReader(ctx) },
   {
     label: "sessions",
     open: (pi, ctx) => openBrowser(pi, ctx, { view: "sessions" }),
