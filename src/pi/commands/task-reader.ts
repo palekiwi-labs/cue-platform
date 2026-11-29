@@ -8,6 +8,7 @@ import { contextTasks } from "../task-reader/tasks"
 import type { StoreArtifact } from "../task-graph/graph"
 import { loadArtifacts } from "../task-graph/load"
 import { applySessionTask } from "../tools/cue-session-task"
+import { describeResult, type MutationResult, updateStatus } from "../lib/mutations"
 import { MARGIN_Y, readerWidth } from "../turn-reader/reader"
 import { join } from "node:path"
 import { editInTerminal, storeRoot } from "./cue-browser"
@@ -18,6 +19,8 @@ export const VIEW_KEY = "tab"
 export const LINK_KEY = "l"
 /** Reader key that opens the highlighted task or linked artifact in $EDITOR. */
 export const EDIT_KEY = "e"
+/** Reader key that opens the status picker for the highlighted task. */
+export const STATUS_KEY = "s"
 /** Open the task reader. */
 export const TASKS_SHORTCUT = "alt+t"
 
@@ -32,9 +35,13 @@ export type ArtifactLoader = (cwd: string, context: string) => Promise<StoreArti
 /** Sets the session's active task; resolves to the message to flash. */
 export type TaskLinker = (ctx: ExtensionContext, address: string) => Promise<string>
 
+/** Sets a task's status; resolves to what cue applied or its error. */
+export type StatusSetter = (cwd: string, address: string, status: string) => Promise<MutationResult>
+
 interface ReaderDeps {
   load: ArtifactLoader
   link: TaskLinker
+  setStatus: StatusSetter
 }
 
 let deps: ReaderDeps | undefined
@@ -42,7 +49,7 @@ let deps: ReaderDeps | undefined
 /** Open the task reader on the session's linked context. */
 export async function openTaskReader(ctx: ExtensionContext): Promise<void> {
   if (!ctx.hasUI || !deps) return
-  const { load, link } = deps
+  const { load, link, setStatus } = deps
   const context = currentContext(ctx.sessionManager.getBranch())
   if (!context) {
     ctx.ui.notify("cue: link a context first", "warning")
@@ -61,6 +68,27 @@ export async function openTaskReader(ctx: ExtensionContext): Promise<void> {
         handleInput(data: string) {
           reader.clearFlash()
           const task = reader.current()
+          if (reader.isPicking()) {
+            if (kb.matches(data, "tui.select.up") || data === "k") reader.movePicker(-1)
+            else if (kb.matches(data, "tui.select.down") || data === "j") reader.movePicker(1)
+            else if (kb.matches(data, "tui.select.cancel") || data === "q") reader.closePicker(false)
+            else if (kb.matches(data, "tui.select.confirm") && task) {
+              const status = reader.closePicker(true)!
+              if (status === task.status) reader.showFlash("unchanged")
+              else {
+                void setStatus(ctx.cwd, task.address, status).then(async (r) => {
+                  if (!("error" in r)) {
+                    const fresh = await load(ctx.cwd, context)
+                    reader.reload(contextTasks(fresh, context), fresh)
+                  }
+                  reader.showFlash(describeResult(r))
+                  tui.requestRender()
+                })
+              }
+            }
+            tui.requestRender()
+            return
+          }
           const details = reader.view() === "details"
           const step = details ? (d: number) => reader.moveLink(d) : (d: number) => reader.move(d)
           if (kb.matches(data, "tui.select.up") || data === "k") step(-1)
@@ -70,6 +98,7 @@ export async function openTaskReader(ctx: ExtensionContext): Promise<void> {
           else if (matchesKey(data, "home") || data === "g") details ? reader.moveLink(-Infinity) : reader.top()
           else if (matchesKey(data, "end") || data === "G") details ? reader.moveLink(Infinity) : reader.bottom()
           else if (matchesKey(data, VIEW_KEY)) reader.toggleView()
+          else if (data === STATUS_KEY) reader.openPicker()
           else if (data === EDIT_KEY) {
             const link = details ? reader.currentLink() : undefined
             if (details && link && !link.known) reader.showFlash(`not found: ${link.name}`)
@@ -121,8 +150,9 @@ export function registerTaskReader(
       return `could not set the task: ${e instanceof Error ? e.message : String(e)}`
     }
   },
+  setStatus: StatusSetter = (cwd, address, status) => updateStatus(cwd, address, status),
 ): void {
-  deps = { load, link }
+  deps = { load, link, setStatus }
   pi.registerCommand("cue:tasks", {
     description: "Read the tasks of the linked context",
     handler: async (_args, ctx) => openTaskReader(ctx),

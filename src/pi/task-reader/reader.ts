@@ -1,5 +1,6 @@
 import { truncateToWidth, visibleWidth } from "@earendil-works/pi-tui"
 import { type Link, type StoreArtifact, taskGraph } from "../task-graph/graph"
+import { STATUSES } from "../lib/mutations"
 import { faint, readerHeight } from "../turn-reader/reader"
 import {
   finished,
@@ -40,6 +41,7 @@ export class TaskReader {
   private offset = 0
   private detailOffset = 0
   private linkAt = 0
+  private picking: number | undefined
   private flash = ""
   private tasks: TaskRow[]
   private mode: TaskReaderView = "list"
@@ -55,6 +57,40 @@ export class TaskReader {
     this.tasks = sortTasks(tasks)
     const at = this.tasks.findIndex((t) => t.address === active)
     if (at >= 0) this.selected = at
+  }
+
+  /** Replace the data after a store change, keeping the highlighted task. */
+  reload(tasks: TaskRow[], artifacts: readonly StoreArtifact[]): void {
+    const keep = this.current()?.address
+    this.tasks = sortTasks(tasks)
+    this.artifacts = artifacts
+    const at = this.tasks.findIndex((t) => t.address === keep)
+    this.selected = at >= 0 ? at : Math.min(this.selected, Math.max(0, this.tasks.length - 1))
+    this.linkAt = Math.min(this.linkAt, Math.max(0, this.links().length - 1))
+  }
+
+  /** Whether the status picker is open. */
+  isPicking(): boolean {
+    return this.picking !== undefined
+  }
+
+  /** Open the status picker on the highlighted task's current status. */
+  openPicker(): void {
+    const task = this.current()
+    if (!task) return
+    this.picking = Math.max(0, STATUSES.indexOf(task.status as (typeof STATUSES)[number]))
+  }
+
+  movePicker(delta: number): void {
+    if (this.picking === undefined) return
+    this.picking = Math.max(0, Math.min(STATUSES.length - 1, this.picking + delta))
+  }
+
+  /** Close the picker; returns the chosen status when `accept`. */
+  closePicker(accept: boolean): string | undefined {
+    const at = this.picking
+    this.picking = undefined
+    return accept && at !== undefined ? STATUSES[at] : undefined
   }
 
   current(): TaskRow | undefined {
@@ -181,6 +217,19 @@ export class TaskReader {
     return { lines: out, cursor }
   }
 
+  private pickerBody(inner: number): { lines: string[]; total: number; from: number } {
+    const t = this.theme
+    const task = this.current()!
+    const lines = [this.taskLine(task, this.selected, inner, true), "", `  ${t.fg("muted", "set status")}`]
+    STATUSES.forEach((status, at) => {
+      const label = t.fg(STATUS_COLORS[status] ?? "muted", status)
+      const mark = status === task.status ? t.fg("dim", "  current") : ""
+      const line = `    ${label}${mark}`
+      lines.push(at === this.picking ? t.bg("selectedBg", line + " ".repeat(Math.max(0, inner - visibleWidth(line)))) : line)
+    })
+    return { lines, total: lines.length, from: 0 }
+  }
+
   private listBody(inner: number, viewport: number): { lines: string[]; total: number; from: number } {
     const lines = this.tasks.map((task, at) => this.taskLine(task, at, inner))
     if (this.selected < this.offset) this.offset = this.selected
@@ -205,14 +254,20 @@ export class TaskReader {
     const empty = this.tasks.length === 0
     const body = empty
       ? { lines: [t.fg("dim", "no tasks in this context")], total: 1, from: 0 }
-      : this.mode === "list"
+      : this.picking !== undefined
+        ? this.pickerBody(inner)
+        : this.mode === "list"
         ? this.listBody(inner, viewport)
         : this.detailBody(inner, viewport)
 
     const slug = this.context.split("/")[2] ?? this.context
     const head = this.mode === "list" ? ` tasks · ${slug} ` : ` task · ${slug} · ${this.selected + 1}/${this.tasks.length} `
     const scroll = body.total > viewport ? `${body.from + 1}-${body.from + body.lines.length}/${body.total} · ` : ""
-    const keys = this.mode === "list" ? "↑↓ task · e edit · l link · tab details · q close" : "↑↓ item · ←→ task · e edit · l link · tab list · q close"
+    const keys = this.picking !== undefined
+      ? "↑↓ status · enter set · esc cancel"
+      : this.mode === "list"
+        ? "↑↓ task · e edit · s status · l link · tab details · q close"
+        : "↑↓ item · ←→ task · e edit · s status · l link · tab list · q close"
     const foot = ` ${truncateToWidth(this.flash || scroll + keys, Math.max(1, width - 6), "…")} `
 
     const border = (s: string) => t.fg("borderMuted", s)
