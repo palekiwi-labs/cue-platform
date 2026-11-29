@@ -1,0 +1,196 @@
+import { truncateToWidth, visibleWidth } from "@earendil-works/pi-tui"
+import { type Link, type StoreArtifact, taskGraph } from "../task-graph/graph"
+import { faint, readerHeight } from "../turn-reader/reader"
+import {
+  finished,
+  type TaskRow,
+  KIND_COLORS,
+  PRIORITY_COLORS,
+  PRIORITY_ICONS,
+  sortTasks,
+  STATUS_COLORS,
+  TYPE_COLORS,
+  whereFrom,
+} from "./tasks"
+
+const PAD_X = 2
+const CHROME_X = 2 + 2 * PAD_X
+const CHROME_Y = 2
+const KIND_WIDTH = 8
+const TYPE_WIDTH = 7
+const ACTIVE_MARK = "◆"
+
+interface ReaderTheme {
+  fg(color: any, text: string): string
+  bg(color: any, text: string): string
+  bold(text: string): string
+}
+
+/** The two views of the reader: the task list, and the associations of the highlighted task. */
+export type TaskReaderView = "list" | "details"
+
+/**
+ * Boxed task list of one context at the turn reader's width, one line per
+ * task: priority icon, kind, slug and a right-aligned status, the
+ * session's active task marked. The details view lists the highlighted
+ * task's parent, children, plans, hand-offs, refs and referrers.
+ */
+export class TaskReader {
+  private selected = 0
+  private offset = 0
+  private detailOffset = 0
+  private flash = ""
+  private tasks: TaskRow[]
+  private mode: TaskReaderView = "list"
+
+  constructor(
+    private theme: ReaderTheme,
+    private rows: () => number,
+    private context: string,
+    tasks: TaskRow[],
+    private artifacts: readonly StoreArtifact[],
+    private active: string | undefined,
+  ) {
+    this.tasks = sortTasks(tasks)
+    const at = this.tasks.findIndex((t) => t.address === active)
+    if (at >= 0) this.selected = at
+  }
+
+  current(): TaskRow | undefined {
+    return this.tasks[this.selected]
+  }
+
+  view(): TaskReaderView {
+    return this.mode
+  }
+
+  /** Switch between the task list and the highlighted task's details. */
+  toggleView(): void {
+    this.mode = this.mode === "list" ? "details" : "list"
+    this.detailOffset = 0
+  }
+
+  setActive(address: string | undefined): void {
+    this.active = address
+  }
+
+  move(delta: number): void {
+    this.selected = Math.max(0, Math.min(this.tasks.length - 1, this.selected + delta))
+    this.detailOffset = 0
+  }
+
+  top(): void {
+    this.move(-this.tasks.length)
+  }
+
+  bottom(): void {
+    this.move(this.tasks.length)
+  }
+
+  scrollDetails(delta: number): void {
+    this.detailOffset = Math.max(0, this.detailOffset + delta)
+  }
+
+  showFlash(text: string): void {
+    this.flash = text
+  }
+
+  clearFlash(): void {
+    this.flash = ""
+  }
+
+  invalidate(): void {}
+
+  private taskLine(task: TaskRow, at: number, inner: number): string {
+    const t = this.theme
+    const selected = at === this.selected
+    const isActive = task.address === this.active
+    const caret = PRIORITY_ICONS[task.priority]
+    const icon = caret ? t.fg(PRIORITY_COLORS[task.priority]!, caret) : " "
+    const kind = task.kind ? t.fg(KIND_COLORS[task.kind] ?? "muted", task.kind.padEnd(KIND_WIDTH)) : t.fg("dim", "-".padEnd(KIND_WIDTH))
+    const mark = isActive ? ` ${t.fg("accent", ACTIVE_MARK)}` : ""
+    const status = t.fg(STATUS_COLORS[task.status] ?? "muted", task.status)
+    const left = `${icon} ${kind} `
+    const room = Math.max(1, inner - visibleWidth(left) - visibleWidth(mark) - task.status.length - 1)
+    const slug = truncateToWidth(task.name, room, "…")
+    const name = selected || isActive ? t.bold(slug) : slug
+    const gap = " ".repeat(Math.max(1, inner - visibleWidth(left) - visibleWidth(slug) - visibleWidth(mark) - task.status.length))
+    const line = `${left}${name}${mark}${gap}${status}`
+    if (selected) return t.bg("selectedBg", line)
+    return isActive && !finished(task) ? line : faint(line)
+  }
+
+  private linkLine(l: Link, inner: number): string {
+    const t = this.theme
+    const type = t.fg(TYPE_COLORS[l.type] ?? "muted", l.type.padEnd(TYPE_WIDTH))
+    const where = whereFrom(l.context, this.context)
+    const place = where && l.type !== "context" ? t.fg("dim", `  ${where}`) : ""
+    const status = l.status ? t.fg(STATUS_COLORS[l.status] ?? "muted", l.status) : ""
+    const name = l.known ? l.name : t.fg("error", `${l.name} (missing)`)
+    const left = `    ${type} ${name}${place}`
+    const cut = truncateToWidth(left, Math.max(1, inner - visibleWidth(status) - 1), "…")
+    return cut + " ".repeat(Math.max(1, inner - visibleWidth(cut) - visibleWidth(status))) + status
+  }
+
+  private detailLines(task: TaskRow, inner: number): string[] {
+    const t = this.theme
+    const g = taskGraph(this.artifacts.find((a) => a.address === task.address)!, this.artifacts)
+    const out = [this.taskLine(task, this.selected, inner), ""]
+    const section = (label: string, links: Link[], note?: string) => {
+      const head = `  ${t.fg("muted", label)} ${t.fg("dim", note ?? String(links.length))}`
+      out.push(head)
+      for (const l of links) out.push(this.linkLine(l, inner))
+    }
+    section("parent", [g.parent], g.implicitParent ? "(context, none declared)" : "")
+    if (g.children.length > 0) section("children", g.children)
+    if (g.plans.length > 0) section("plans", g.plans)
+    if (g.handoffs.length > 0) section("hand-offs", g.handoffs)
+    section("refs", g.refs)
+    section("referenced by", g.referencedBy)
+    return out
+  }
+
+  private listBody(inner: number, viewport: number): { lines: string[]; total: number; from: number } {
+    const lines = this.tasks.map((task, at) => this.taskLine(task, at, inner))
+    if (this.selected < this.offset) this.offset = this.selected
+    if (this.selected >= this.offset + viewport) this.offset = this.selected - viewport + 1
+    return { lines: lines.slice(this.offset, this.offset + viewport), total: lines.length, from: this.offset }
+  }
+
+  private detailBody(inner: number, viewport: number): { lines: string[]; total: number; from: number } {
+    const task = this.current()
+    if (!task) return { lines: [], total: 0, from: 0 }
+    const lines = this.detailLines(task, inner)
+    this.detailOffset = Math.min(this.detailOffset, Math.max(0, lines.length - viewport))
+    return { lines: lines.slice(this.detailOffset, this.detailOffset + viewport), total: lines.length, from: this.detailOffset }
+  }
+
+  render(width: number): string[] {
+    const t = this.theme
+    const inner = Math.max(1, width - CHROME_X)
+    const viewport = Math.max(1, readerHeight(this.rows()) - CHROME_Y)
+    const empty = this.tasks.length === 0
+    const body = empty
+      ? { lines: [t.fg("dim", "no tasks in this context")], total: 1, from: 0 }
+      : this.mode === "list"
+        ? this.listBody(inner, viewport)
+        : this.detailBody(inner, viewport)
+
+    const slug = this.context.split("/")[2] ?? this.context
+    const open = this.tasks.filter((x) => !finished(x)).length
+    const head = this.mode === "list" ? ` tasks · ${slug} · ${open} open of ${this.tasks.length} ` : ` task · ${slug} · ${this.selected + 1}/${this.tasks.length} `
+    const scroll = body.total > viewport ? `${body.from + 1}-${body.from + body.lines.length}/${body.total} · ` : ""
+    const keys = this.mode === "list" ? "↑↓ task · l link · tab details · q close" : "↑↓ task · J/K scroll · l link · tab list · q close"
+    const foot = ` ${truncateToWidth(this.flash || scroll + keys, Math.max(1, width - 6), "…")} `
+
+    const border = (s: string) => t.fg("borderMuted", s)
+    const pad = " ".repeat(PAD_X)
+    const row = (s: string) => {
+      const cut = truncateToWidth(s, inner, "…")
+      return border("│") + pad + cut + " ".repeat(Math.max(0, inner - visibleWidth(cut))) + pad + border("│")
+    }
+    const top = border("╭─") + t.fg("accent", t.bold(head)) + border("─".repeat(Math.max(0, width - 3 - visibleWidth(head))) + "╮")
+    const bottom = border("╰" + "─".repeat(Math.max(0, width - 3 - visibleWidth(foot)))) + t.fg("dim", foot) + border("─╯")
+    return [top, ...body.lines.map(row), bottom]
+  }
+}
