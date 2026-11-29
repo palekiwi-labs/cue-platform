@@ -4,8 +4,10 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { launchBatch } from "./run";
 import { systemctlIsLive } from "./reconcile";
+import { writeRoster } from "./test-roster";
 
 const CLI = join(import.meta.dir, "cli.ts");
+const ROSTER = writeRoster();
 
 const FAKE_PI = `#!/bin/sh
 for last; do :; done
@@ -29,7 +31,7 @@ function runCli(runs: unknown[], extraEnv: Record<string, string> = {}): CliRun 
   const specPath = join(root, "spec.json");
   writeFileSync(specPath, JSON.stringify({ runs }));
   const proc = Bun.spawnSync([process.execPath, CLI, "run", specPath], {
-    env: { ...process.env, CUE_SUPERVISOR_STATE: root, ...extraEnv },
+    env: { ...process.env, CUE_SUPERVISOR_STATE: root, CUE_SUPERVISOR_ROSTER: ROSTER, ...extraEnv },
     stdout: "pipe",
     stderr: "pipe",
   });
@@ -43,7 +45,7 @@ describe.skipIf(!process.env.SUP_SYSTEMD)("systemd runs with a fake pi", () => {
     const fakePi = join(dir, "pi");
     writeFileSync(fakePi, FAKE_PI);
     chmodSync(fakePi, 0o755);
-    const base = { cwd: dir, context: "test-ctx" };
+    const base = { cwd: dir, context: "test-ctx", agent: "test" };
     const { exitCode, output, root } = runCli(
       [
         { ...base, prompt: "ok" },
@@ -59,7 +61,7 @@ describe.skipIf(!process.env.SUP_SYSTEMD)("systemd runs with a fake pi", () => {
     for (const entry of output.runs) {
       const record = JSON.parse(readFileSync(join(root, "runs", entry.runId, "run.json"), "utf8"));
       expect(record.sessionId).toBe(entry.runId);
-      expect(entry.runId).toMatch(/^\d{8}-\d{6}-[0-9a-f]{6}-supervisor-\d+$/);
+      expect(entry.runId).toMatch(/^\d{8}-\d{6}-[0-9a-f]{6}-test-\d+$/);
     }
     const outcomes = output.runs.map((run) => run.result.outcome);
     expect(outcomes).toEqual(["succeeded", "failed", "timed_out", "failed", "launch_failed", "failed"]);
@@ -76,10 +78,10 @@ describe.skipIf(!process.env.SUP_SYSTEMD)("systemd runs with a fake pi", () => {
 
 describe.skipIf(!process.env.SUP_PI)("systemd runs with real pi", () => {
   test("a real prompt succeeds and a bad model fails, sessions kept per run", () => {
-    const base = { cwd: tmpdir(), context: "supervisor-design" };
+    const base = { cwd: tmpdir(), context: "supervisor-design", agent: "test" };
     const { output, root } = runCli([
       { ...base, prompt: "Reply with exactly the word PONG and nothing else.", timeoutSec: 120 },
-      { ...base, prompt: "Reply PONG.", model: "google/no-such-model", timeoutSec: 120 },
+      { ...base, prompt: "Reply PONG.", model: "bogus", timeoutSec: 120 },
     ]);
     const [ok, bad] = output.runs;
     expect(ok.result.outcome).toBe("succeeded");
@@ -107,7 +109,7 @@ esac
 
 function cli(root: string, args: string[], extraEnv: Record<string, string> = {}): any {
   const proc = Bun.spawnSync([process.execPath, CLI, ...args], {
-    env: { ...process.env, CUE_SUPERVISOR_STATE: root, ...extraEnv },
+    env: { ...process.env, CUE_SUPERVISOR_STATE: root, CUE_SUPERVISOR_ROSTER: ROSTER, ...extraEnv },
     stdout: "pipe",
     stderr: "pipe",
   });
@@ -138,7 +140,7 @@ describe.skipIf(!process.env.SUP_SYSTEMD)("systemd cancellation", () => {
     const fakePi = join(dir, "pi");
     writeFileSync(fakePi, FAKE_PI_CANCEL);
     chmodSync(fakePi, 0o755);
-    const runs = prompts.map((prompt) => ({ cwd: dir, context: "test-ctx", prompt }));
+    const runs = prompts.map((prompt) => ({ cwd: dir, context: "test-ctx", agent: "test", prompt }));
     const specPath = join(dir, "spec.json");
     writeFileSync(specPath, JSON.stringify({ runs }));
     const launched = cli(root, ["run", "--detach", specPath], { CUE_SUPERVISOR_PI: fakePi });
@@ -192,7 +194,7 @@ describe.skipIf(!process.env.SUP_PI)("cancelling a real pi run", () => {
     const root = join(dir, "state");
     const specPath = join(dir, "spec.json");
     const prompt = "Use the bash tool to run: sleep 120. Then reply DONE.";
-    writeFileSync(specPath, JSON.stringify({ runs: [{ cwd: dir, context: "supervisor-design", prompt }] }));
+    writeFileSync(specPath, JSON.stringify({ runs: [{ cwd: dir, context: "supervisor-design", agent: "test", prompt }] }));
     const launched = cli(root, ["run", "--detach", specPath]);
     const runDir = join(root, "runs", launched.runIds[0]);
     const deadline = Date.now() + 60_000;
@@ -234,7 +236,7 @@ describe.skipIf(!process.env.SUP_SYSTEMD)("systemd worktree lifecycle", () => {
 
   test("foreground completion and launch failure clean owned checkouts", () => {
     const { repo, fakePi, root, spec, runDir, record, cleanup } = setup();
-    writeFileSync(spec, JSON.stringify({ runs: [{ cwd: repo, context: "c", prompt: "ok", worktree: true }] }));
+    writeFileSync(spec, JSON.stringify({ runs: [{ cwd: repo, context: "c", agent: "test", prompt: "ok", worktree: true }] }));
     const output = cli(root, ["run", spec], { CUE_SUPERVISOR_PI: fakePi });
     const id = output.runs[0].runId;
     expect(output.runs[0].result.outcome).toBe("succeeded");
@@ -243,7 +245,7 @@ describe.skipIf(!process.env.SUP_SYSTEMD)("systemd worktree lifecycle", () => {
     expect(existsSync(join(runDir(id), "session"))).toBe(true);
 
     const failed = Bun.spawnSync([process.execPath, CLI, "run", spec], {
-      env: { ...process.env, CUE_SUPERVISOR_STATE: root, CUE_SUPERVISOR_PI: join(repo, "absent") },
+      env: { ...process.env, CUE_SUPERVISOR_STATE: root, CUE_SUPERVISOR_ROSTER: ROSTER, CUE_SUPERVISOR_PI: join(repo, "absent") },
       stdout: "pipe", stderr: "pipe",
     });
     expect(failed.exitCode).toBe(1);
@@ -256,7 +258,7 @@ describe.skipIf(!process.env.SUP_SYSTEMD)("systemd worktree lifecycle", () => {
   test("detached completion waits for recovery; cancellation cleans siblings separately", async () => {
     const { repo, fakePi, root, spec, runDir, record, cleanup } = setup();
     writeFileSync(spec, JSON.stringify({ runs: ["ok", "hang", "hang"].map((prompt) => ({
-      cwd: repo, context: "c", prompt, worktree: { base: "HEAD" },
+      cwd: repo, context: "c", agent: "test", prompt, worktree: { base: "HEAD" },
     })) }));
     const batch = cli(root, ["run", "--detach", spec], { CUE_SUPERVISOR_PI: fakePi });
     const [done, first, second] = batch.runIds;
@@ -283,10 +285,10 @@ describe.skipIf(!process.env.SUP_SYSTEMD)("systemd worktree lifecycle", () => {
   test("an invalid worktree revision prevents the whole batch launching", () => {
     const { repo, fakePi, root, spec } = setup();
     writeFileSync(spec, JSON.stringify({ runs: ["HEAD", "missing-revision"].map((base) => ({
-      cwd: repo, context: "c", prompt: "ok", worktree: { base },
+      cwd: repo, context: "c", agent: "test", prompt: "ok", worktree: { base },
     })) }));
     const proc = Bun.spawnSync([process.execPath, CLI, "run", spec], {
-      env: { ...process.env, CUE_SUPERVISOR_STATE: root, CUE_SUPERVISOR_PI: fakePi },
+      env: { ...process.env, CUE_SUPERVISOR_STATE: root, CUE_SUPERVISOR_ROSTER: ROSTER, CUE_SUPERVISOR_PI: fakePi },
       stdout: "pipe", stderr: "pipe",
     });
     expect(proc.exitCode).not.toBe(0);
@@ -305,12 +307,12 @@ describe.skipIf(!process.env.SUP_SYSTEMD)("systemd reconciliation", () => {
     chmodSync(fakePi, 0o755);
     const specPath = join(dir, "spec.json");
     writeFileSync(specPath, JSON.stringify({ runs: [
-      { cwd: dir, context: "c", prompt: "slow" },
-      { cwd: dir, context: "c", prompt: "hang" },
+      { cwd: dir, context: "c", agent: "test", prompt: "slow" },
+      { cwd: dir, context: "c", agent: "test", prompt: "hang" },
     ] }));
 
     const launcher = Bun.spawn([process.execPath, CLI, "run", specPath], {
-      env: { ...process.env, CUE_SUPERVISOR_STATE: root, CUE_SUPERVISOR_PI: fakePi },
+      env: { ...process.env, CUE_SUPERVISOR_STATE: root, CUE_SUPERVISOR_ROSTER: ROSTER, CUE_SUPERVISOR_PI: fakePi },
       stdout: "pipe",
       stderr: "pipe",
     });
@@ -342,12 +344,12 @@ describe.skipIf(!process.env.SUP_SYSTEMD)("systemd reconciliation", () => {
     const root = mkdtempSync(join(tmpdir(), "sup-lost-"));
     const script = join(root, "finalizer");
     writeFileSync(script, 'touch "$1/finalizing"; exec sleep 300\n');
-    const batch = launchBatch({ runs: [{ cwd: root, context: "c", prompt: "hang" }] }, {
+    const batch = launchBatch({ runs: [{ cwd: root, context: "c", agent: "test", prompt: "hang" }] }, {
       root,
       piPath: Bun.which("false")!,
       shPath: Bun.which("sh")!,
       finalizeCommand: (dir) => [Bun.which("sh")!, script, dir],
-      env: process.env,
+      env: { ...process.env, CUE_SUPERVISOR_ROSTER: ROSTER },
     });
     const { runDir, runId } = batch.runs[0];
     const unit = `cue-run-${runId}.service`;

@@ -33,7 +33,8 @@ function setup() {
   mkdirSync(join(runDir, "session"));
   const record: RunRecord = {
     runId: "r1", batchId: "b1", unit: "u-r1", slice: "s-b1", sessionId: "sid", acceptedAt: 0,
-    spec: { cwd: repo, context: "ctx", prompt: "hi", worktree: { base: "HEAD" } },
+    spec: { cwd: repo, context: "ctx", prompt: "hi", agent: "test", worktree: { base: "HEAD" } },
+    resolved: { agent: { name: "test" }, model: { alias: "flash", id: "google/flash" }, timeoutSec: 60 },
     worktree: planWorktree(repo, "HEAD", "r1"),
   };
   writeJsonAtomic(join(runDir, "run.json"), record);
@@ -44,7 +45,7 @@ function setup() {
 
 describe("owned supervisor worktrees", () => {
   test("normalizes the caller worktree request and rejects malformed requests", () => {
-    const run = { cwd: "/tmp", context: "ctx", prompt: "hi" };
+    const run = { cwd: "/tmp", context: "ctx", prompt: "hi", agent: "test" };
     expect(parseBatchSpec({ runs: [{ ...run, worktree: true }] }).runs[0].worktree).toEqual({ base: "HEAD" });
     expect(parseBatchSpec({ runs: [{ ...run, worktree: false }] }).runs[0].worktree).toBeUndefined();
     expect(parseBatchSpec({ runs: [{ ...run, worktree: { base: "abc" } }] }).runs[0].worktree).toEqual({ base: "abc" });

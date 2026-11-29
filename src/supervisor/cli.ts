@@ -4,6 +4,7 @@ import { reconcileLoop } from "./daemon";
 import { finalize } from "./finalize";
 import { reconcile } from "./reconcile";
 import { serveNats } from "./nats";
+import { ResolveError, RosterError } from "./roster";
 import { launchBatch, waitForResults } from "./run";
 import { parseBatchSpec, SpecError } from "./spec";
 import { stateRoot } from "./store";
@@ -29,13 +30,22 @@ async function run(specPath: string, detach: boolean): Promise<number> {
     }
     throw error;
   }
-  const batch = launchBatch(spec, {
-    root: stateRoot(),
-    piPath: process.env.CUE_SUPERVISOR_PI ?? which("pi"),
-    shPath: which("sh"),
-    finalizeCommand: (runDir) => [process.execPath, import.meta.path, "finalize", runDir],
-    env: process.env,
-  });
+  let batch;
+  try {
+    batch = launchBatch(spec, {
+      root: stateRoot(),
+      piPath: process.env.CUE_SUPERVISOR_PI ?? which("pi"),
+      shPath: which("sh"),
+      finalizeCommand: (runDir) => [process.execPath, import.meta.path, "finalize", runDir],
+      env: process.env,
+    });
+  } catch (error) {
+    if (error instanceof ResolveError || error instanceof RosterError) {
+      console.error(`invalid spec: ${error.message}`);
+      return 2;
+    }
+    throw error;
+  }
   console.error(`batch ${batch.batchId}: ${batch.runs.map((r) => r.runId).join(" ")}`);
   if (detach) {
     console.log(JSON.stringify({ batchId: batch.batchId, runIds: batch.runs.map((r) => r.runId) }));

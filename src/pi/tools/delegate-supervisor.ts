@@ -87,7 +87,7 @@ export async function executeSupervisorDelegate(
       }
       const states = await fetchRuns(client, "result", batchId, runIds)
       if (states.every(isTerminal)) {
-        const batch = toBatchReceipt(batchId, agents, states, Date.now() - started, runs.flatMap((run) => (run.model ? [run.model] : [])))
+        const batch = toBatchReceipt(batchId, agents, states, Date.now() - started)
         return { content: [{ type: "text" as const, text: formatReceipt(batch, roster) }], details: batch }
       }
       await sleep(POLL_MS, signal)

@@ -1,6 +1,7 @@
 import { strict as assert } from "node:assert";
 import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
+import { writeRoster } from "../src/supervisor/test-roster";
 
 const [unitDir, telemetryPlatform] = process.argv.slice(2);
 assert(unitDir && telemetryPlatform, "usage: bun tests/supervisor-service.ts <unit-dir> <telemetry-platform>");
@@ -59,12 +60,12 @@ try {
   const { openMonitorSource } = await import(join(telemetryPlatform, "src/nats/monitor-source.ts"));
   const { runViews } = await import(join(telemetryPlatform, "src/nats/monitor-model.ts"));
   monitor = await openMonitorSource({ url: "nats://127.0.0.1:4222", domain: "pale" });
-  const isolated = unit + `\n[Service]\nEnvironment=CUE_SUPERVISOR_STATE=${root}\nEnvironment=CUE_SUPERVISOR_RECONCILE_MS=100\n`;
+  const isolated = unit + `\n[Service]\nEnvironment=CUE_SUPERVISOR_STATE=${root}\nEnvironment=CUE_SUPERVISOR_RECONCILE_MS=100\nEnvironment=CUE_SUPERVISOR_ROSTER=${writeRoster()}\n`;
   writeFileSync(files[0], isolated);
   writeFileSync(specPath, JSON.stringify({ runs: [{
     cwd: root,
     context: "supervisor-design",
-    model: "google/gemini-3.8-flash",
+    agent: "test",
     timeoutSec: 120,
     prompt: "Use the bash tool to run exactly: sleep 10. Then reply with exactly PONG. Do not edit any files.",
   }] }));

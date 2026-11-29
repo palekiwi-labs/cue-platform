@@ -4,6 +4,7 @@ import { cleanupWorktree, createWorktree, planWorktree, type WorktreeRecord } fr
 import { join } from "node:path";
 import { deriveResult, type RunResult } from "./result";
 import { systemdRunArgv, sliceName, unitName } from "./launch";
+import { loadRoster, resolveBatch, rosterPath, type Resolution } from "./roster";
 import type { BatchSpec, RunSpec } from "./spec";
 import { batchesDir, ensureDir, newId, readJsonIfExists, runsDir, writeJsonAtomic } from "./store";
 
@@ -14,6 +15,7 @@ export interface RunRecord {
   slice: string;
   sessionId: string;
   spec: RunSpec;
+  resolved: Resolution;
   acceptedAt: number;
   worktree?: WorktreeRecord;
 }
@@ -40,16 +42,21 @@ function recordLaunchFailure(runDir: string, message: string): void {
   writeJsonAtomic(join(runDir, "result.json"), result);
 }
 
-/** Accepts a validated batch, persists its records and launches every run. */
+/**
+ * Resolves a validated batch against the roster, persists its records and
+ * launches every run. Throws ResolveError or RosterError before anything is
+ * persisted.
+ */
 export function launchBatch(
   spec: BatchSpec,
   launchEnv: LaunchEnvironment,
   request?: { requestId: string; payload: string },
 ): BatchSummary {
+  const resolutions = resolveBatch(spec, loadRoster(rosterPath(launchEnv.env)));
   const batchId = newId();
   ensureDir(batchesDir(launchEnv.root));
   const records: RunRecord[] = spec.runs.map((runSpec, index) => {
-    const runId = `${batchId}-${runSpec.agent?.name ?? "supervisor"}-${index + 1}`;
+    const runId = `${batchId}-${runSpec.agent}-${index + 1}`;
     return {
       runId,
       batchId,
@@ -57,6 +64,7 @@ export function launchBatch(
       slice: sliceName(batchId),
       sessionId: runId,
       spec: runSpec,
+      resolved: resolutions[index]!,
       acceptedAt: Date.now(),
     };
   });
@@ -91,6 +99,7 @@ export function launchBatch(
       batchId,
       runDir,
       spec: { ...record.spec, cwd: record.worktree?.path ?? record.spec.cwd },
+      resolved: record.resolved,
       sessionId: record.sessionId,
       piPath: launchEnv.piPath,
       shPath: launchEnv.shPath,
