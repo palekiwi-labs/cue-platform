@@ -168,7 +168,8 @@ export async function openTurnReader(
         if (outcome.status === "saved") {
           ctx.ui.setEditorText(appendReply(ctx.ui.getEditorText(), outcome.text))
           ctx.ui.notify("Inserted the edited turn into the editor", "info")
-          return close()
+          close()
+          return tui.requestRender(true)
         }
         if (outcome.status === "failed") ctx.ui.notify(`Could not edit the turn: ${outcome.reason}`, "error")
         reader.showFlash(outcome.status === "unchanged" ? "no changes" : "edit failed")
