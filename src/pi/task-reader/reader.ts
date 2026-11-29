@@ -210,8 +210,7 @@ export class TaskReader {
         : this.detailBody(inner, viewport)
 
     const slug = this.context.split("/")[2] ?? this.context
-    const open = this.tasks.filter((x) => !finished(x)).length
-    const head = this.mode === "list" ? ` tasks · ${slug} · ${open} open of ${this.tasks.length} ` : ` task · ${slug} · ${this.selected + 1}/${this.tasks.length} `
+    const head = this.mode === "list" ? ` tasks · ${slug} ` : ` task · ${slug} · ${this.selected + 1}/${this.tasks.length} `
     const scroll = body.total > viewport ? `${body.from + 1}-${body.from + body.lines.length}/${body.total} · ` : ""
     const keys = this.mode === "list" ? "↑↓ task · e edit · l link · tab details · q close" : "↑↓ item · ←→ task · e edit · l link · tab list · q close"
     const foot = ` ${truncateToWidth(this.flash || scroll + keys, Math.max(1, width - 6), "…")} `
