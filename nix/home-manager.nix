@@ -140,6 +140,137 @@ let
       }) a.extensions
     ) cfg.agents
   );
+
+  natsExtension = "${import ./pi-nats-extension.nix { inherit pkgs; }}/index.js";
+
+  readOnlyTools = [
+    "read"
+    "grep"
+    "find"
+    "ls"
+    "bash"
+  ];
+
+  defaultModels = {
+    opus = {
+      id = "9r/cc/claude-opus-5-5";
+      thinking = "medium";
+    };
+    haiku.id = "9r/cc/claude-haiku-5-5";
+    neon = {
+      id = "google/gemini-4-neon";
+      thinking = "medium";
+    };
+    glm = {
+      id = "9ro/glm";
+      thinking = "medium";
+    };
+    flash-lite = {
+      id = "google/gemini-3.5-flash-lite";
+      thinking = "medium";
+    };
+    hydrogen = {
+      id = "google/gemini-4-hydrogen";
+      thinking = "medium";
+    };
+  };
+
+  defaultAgents = {
+    explore = {
+      description = "Fast read-only codebase exploration: find files, search code, answer questions about how things work. Say how thorough to be (quick, medium, very thorough).";
+      models = [
+        "haiku"
+        "flash-lite"
+        "hydrogen"
+      ];
+      systemPromptFile = ./agents/explore.md;
+      tools = readOnlyTools;
+    };
+    consultant = {
+      description = "Senior second opinion on plans, designs, and hard bugs. Read-only; challenges assumptions and recommends.";
+      models = [
+        "opus"
+        "neon"
+        "glm"
+        "hydrogen"
+      ];
+      systemPromptFile = ./agents/consultant.md;
+      tools = readOnlyTools ++ [ "delegate" ];
+    };
+    reviewer = {
+      description = "Code diff reviewer without edits. Reviews a saved branch diff with adversarial, diff-anchored analysis; saves findings JSON via cue-review.";
+      models = [
+        "opus"
+        "neon"
+        "hydrogen"
+        "glm"
+      ];
+      systemPromptFile = ./agents/reviewer.md;
+      tools = readOnlyTools ++ [
+        "cue-review"
+        "delegate"
+      ];
+    };
+    merger = {
+      description = "Merges findings from several code diff reviewers into one deduplicated candidate list for verification; saves JSON via cue-review. Does not verify. Read-only.";
+      models = [
+        "opus"
+        "glm"
+        "hydrogen"
+      ];
+      systemPromptFile = ./agents/merger.md;
+      tools = readOnlyTools ++ [ "cue-review" ];
+    };
+    verifier = {
+      description = "Consolidates reviewer findings across models and verifies each against source (verified/refuted/unconfirmable); saves one findings JSON via cue-review. Read-only.";
+      models = [
+        "opus"
+        "neon"
+        "glm"
+      ];
+      systemPromptFile = ./agents/verifier.md;
+      tools = readOnlyTools ++ [ "cue-review" ];
+    };
+    unslop = {
+      description = "Lightweight AI-slop reviewer: loads the unslop skill, checks added lines against the slop registry, saves findings JSON via cue-review. Read-only.";
+      models = [
+        "flash-lite"
+        "hydrogen"
+        "glm"
+      ];
+      systemPromptFile = ./agents/unslop.md;
+      tools = readOnlyTools ++ [ "cue-review" ];
+    };
+    readability = {
+      description = "Readability and maintainability reviewer and comment sentinel: flags misleading names, dead code, obscure structure, wrong comments, and recommends targeted comments where highly advised. Saves findings JSON via cue-review. Read-only.";
+      models = [ "haiku" ];
+      systemPromptFile = ./agents/readability.md;
+      tools = readOnlyTools ++ [ "cue-review" ];
+    };
+    builder = {
+      description = "General-purpose build agent: writes code and scripts, runs commands and tests, calls APIs, saves cue artifacts. Use for implementation work the read-only agents cannot do.";
+      models = [
+        "opus"
+        "glm"
+        "hydrogen"
+      ];
+      systemPromptFile = ./agents/builder.md;
+      tools = readOnlyTools ++ [
+        "edit"
+        "write"
+        "cue-add"
+        "cue-log"
+      ];
+    };
+    compactor = {
+      description = "Distills the older part of a cue context log into summary entries; replies with a compaction proposal JSON. Read-only.";
+      models = [ "opus" ];
+      systemPromptFile = ./agents/compactor.md;
+      tools = [ "read" ];
+      isolated = true;
+      extensions = [ natsExtension ];
+    };
+  };
 in
 {
   options.programs.cue-supervisor = {
@@ -169,33 +300,8 @@ in
   config = lib.mkIf cfg.enable {
     programs.cue-supervisor = {
       rosterFile = pkgs.writeText "cue-platform-agents.json" (builtins.toJSON roster);
-      models = {
-        haiku.id = mkDefault "9r/cc/claude-haiku-5-5";
-        flash-lite = {
-          id = mkDefault "google/gemini-3.5-flash-lite";
-          thinking = mkDefault "medium";
-        };
-        hydrogen = {
-          id = mkDefault "google/gemini-4-hydrogen";
-          thinking = mkDefault "medium";
-        };
-      };
-      agents.explore = {
-        description = mkDefault "Fast read-only codebase exploration: find files, search code, answer questions about how things work. Say how thorough to be (quick, medium, very thorough).";
-        models = mkDefault [
-          "haiku"
-          "flash-lite"
-          "hydrogen"
-        ];
-        systemPromptFile = mkDefault ./agents/explore.md;
-        tools = mkDefault [
-          "read"
-          "grep"
-          "find"
-          "ls"
-          "bash"
-        ];
-      };
+      models = lib.mapAttrs (_: lib.mapAttrs (_: mkDefault)) defaultModels;
+      agents = lib.mapAttrs (_: lib.mapAttrs (_: mkDefault)) defaultAgents;
     };
     assertions = agentAssertions;
     xdg.configFile."cue-platform/agents.json".source = cfg.rosterFile;
