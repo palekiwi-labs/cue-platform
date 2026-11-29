@@ -162,13 +162,13 @@ in
     rosterFile = mkOption {
       type = types.path;
       readOnly = true;
-      description = "The generated roster, linked to ~/.config/cue/agents.json.";
+      description = "The generated roster, linked to ~/.config/cue-platform/agents.json.";
     };
   };
 
   config = lib.mkIf cfg.enable {
     programs.cue-supervisor = {
-      rosterFile = pkgs.writeText "cue-agents.json" (builtins.toJSON roster);
+      rosterFile = pkgs.writeText "cue-platform-agents.json" (builtins.toJSON roster);
       models = {
         haiku.id = mkDefault "9r/cc/claude-haiku-5-5";
         flash-lite = {
@@ -198,6 +198,6 @@ in
       };
     };
     assertions = agentAssertions;
-    xdg.configFile."cue/agents.json".source = cfg.rosterFile;
+    xdg.configFile."cue-platform/agents.json".source = cfg.rosterFile;
   };
 }

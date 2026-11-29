@@ -147,10 +147,10 @@ export function parseRoster(value: unknown): Roster {
   return { timeoutSec, models, agents };
 }
 
-/** `$CUE_SUPERVISOR_ROSTER`, else `cue/agents.json` under the XDG config home. */
+/** `$CUE_SUPERVISOR_ROSTER`, else `cue-platform/agents.json` under the XDG config home. */
 export function rosterPath(env: NodeJS.ProcessEnv = process.env): string {
   if (env.CUE_SUPERVISOR_ROSTER) return env.CUE_SUPERVISOR_ROSTER;
-  return join(env.XDG_CONFIG_HOME || join(homedir(), ".config"), "cue", "agents.json");
+  return join(env.XDG_CONFIG_HOME || join(homedir(), ".config"), "cue-platform", "agents.json");
 }
 
 /** Reads and validates the roster file; never cached. */

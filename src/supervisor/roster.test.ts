@@ -113,7 +113,7 @@ describe("resolveRun", () => {
 describe("loadRoster", () => {
   test("reads the file named by the environment, else the XDG default", () => {
     expect(rosterPath({ CUE_SUPERVISOR_ROSTER: "/r.json", XDG_CONFIG_HOME: "/x" })).toBe("/r.json");
-    expect(rosterPath({ XDG_CONFIG_HOME: "/x" })).toBe("/x/cue/agents.json");
+    expect(rosterPath({ XDG_CONFIG_HOME: "/x" })).toBe("/x/cue-platform/agents.json");
     const path = join(dir, "agents.json");
     writeFileSync(path, JSON.stringify(document));
     expect(loadRoster(path)).toEqual(roster);
