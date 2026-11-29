@@ -22,6 +22,7 @@ import {
   PREV_COMMENT_KEY,
   PREV_HEADING_KEY,
   PREV_TURN_KEY,
+  QUESTIONS_KEY,
   readerWidth,
   REPLY_KEY,
   TOP_KEY,
@@ -172,6 +173,7 @@ export async function openTurnReader(
           else if (matchesKey(data, "end") || data === "G") reader.bottom()
           else if (data === TOP_KEY) reader.chunkToTop()
           else if (data === MODE_KEY) reader.toggle()
+          else if (data === QUESTIONS_KEY) reader.toggleQuestions()
           else if (data === FOCUS_KEY) reader.toggleFocus()
           else if (data === COPY_KEY) {
             const text = reader.focusedSource()

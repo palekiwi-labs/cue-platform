@@ -441,6 +441,20 @@ describe("heading and comment navigation in the reader", () => {
     expect(head(frames[setup.length + 1])).toBe("chunk 2/4")
   })
 
+  test("n toggles the questions view and flashes without a questions section", async () => {
+    const { ctx, keys, frames } = fakeCtx(navTurn("plan\n\n## Questions\n\n1. a?\n2. b?"))
+    keys.push("n", "n", "q")
+    await openTurnReader(ctx)
+    expect(frames[0]![0]).toContain("chunk 1/3")
+    expect(frames[0]!.some((l) => l.includes("plan"))).toBe(false)
+    expect(frames[1]![0]).toContain("chunk 1/4")
+    expect(frames[1]!.some((l) => l.includes("plan"))).toBe(true)
+    const none = fakeCtx(navTurn())
+    none.keys.push("n", "q")
+    await openTurnReader(none.ctx)
+    expect(none.frames[0]!.at(-1)).toContain(" no questions ")
+  })
+
   test("without headings ctrl+down reports it and keeps the reader open", async () => {
     const { ctx, keys, frames, events } = fakeCtx(navTurn())
     keys.push("\x1b[1;5B", "q")

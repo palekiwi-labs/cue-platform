@@ -1,5 +1,5 @@
 import { describe, expect, test } from "bun:test"
-import { copyText, sourceChunks } from "./chunks"
+import { copyText, questionsSection, sourceChunks } from "./chunks"
 
 const texts = (source: string) => sourceChunks(source).map((c) => c.text)
 
@@ -166,6 +166,28 @@ describe("sourceChunks", () => {
       { text: "para", indent: 0 },
       { text: "  indented", indent: 0 },
     ])
+  })
+})
+
+describe("questionsSection", () => {
+  const section = (source: string) => questionsSection(sourceChunks(source))
+
+  test("starts at the last Questions heading of any level or case and counts its list items", () => {
+    const source = "# Questions\n\nold\n\nplan\n\n### questions ###\n\n1. one?\n   more\n2. two?\n   - sub\n3. three?"
+    expect(section(source)).toEqual({ start: 3, count: 3 })
+  })
+
+  test("without list items counts the chunks after the heading", () => {
+    expect(section("x\n\n## Questions\n\nFirst?\n\nSecond?")).toEqual({ start: 1, count: 2 })
+    expect(section("x\n\n## Questions\nOnly this?")).toEqual({ start: 1, count: 1 })
+  })
+
+  test("ignores bold lines, other titles, fenced and quoted headings, and an empty section", () => {
+    expect(section("**Questions**\n\n1. a?")).toBeUndefined()
+    expect(section("## Open questions\n\n1. a?")).toBeUndefined()
+    expect(section("```md\n## Questions\n\n1. a?\n```")).toBeUndefined()
+    expect(section("> ## Questions\n>\n> 1. a?")).toBeUndefined()
+    expect(section("text\n\n## Questions")).toBeUndefined()
   })
 })
 

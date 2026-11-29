@@ -3,6 +3,7 @@ const THEMATIC_BREAK = /^ {0,3}([-*_])( *\1){2,} *$/
 const INTERRUPTS_LAZY = /^ {0,3}(>|#{1,6}(\s|$))/
 const FENCE_LINE = /^( {0,3})(`{3,}|~{3,})(.*)$/
 const ATX_HEADING = /^ {0,3}#{1,6}(\s|$)/
+const QUESTIONS_HEADING = /^ {0,3}#{1,6}\s+questions\s*(#+\s*)?$/i
 
 /**
  * A run of source lines rendered as one unit, dedented by `indent` columns.
@@ -88,6 +89,28 @@ function listItemCode(source: string): string | undefined {
   if (source.includes("\n")) return undefined
   const item = listMarker(source)
   return item && inlineContent(item.rest.trim())
+}
+
+/** Where a message's questions section starts among its chunks, and how many questions it holds. */
+export interface QuestionsSection {
+  start: number
+  count: number
+}
+
+/**
+ * The questions section of a message's chunks: from its last top-level ATX
+ * heading titled Questions (any level, any case) to the end. The count is
+ * the number of top-level list items after the heading, else the number of
+ * chunks after it, else one when the heading chunk holds text of its own.
+ * Undefined when there is no such heading or nothing follows it.
+ */
+export function questionsSection(chunks: readonly SourceChunk[]): QuestionsSection | undefined {
+  const start = chunks.findLastIndex((c) => c.heading && QUESTIONS_HEADING.test(c.text.split("\n")[0]!))
+  if (start < 0) return undefined
+  const rest = chunks.slice(start + 1)
+  const items = rest.filter((c) => c.indent === 0 && listMarker(c.text.split("\n")[0]!) !== undefined).length
+  const count = items || rest.length || (chunks[start]!.text.includes("\n") ? 1 : 0)
+  return count > 0 ? { start, count } : undefined
 }
 
 /**

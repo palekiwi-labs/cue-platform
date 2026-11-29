@@ -7,7 +7,7 @@ import {
   visibleWidth,
   wrapTextWithAnsi,
 } from "@earendil-works/pi-tui"
-import { type SourceChunk, sourceChunks } from "./chunks"
+import { questionsSection, type SourceChunk, sourceChunks } from "./chunks"
 import { chunkKey, TurnComments } from "./comments"
 
 /** Prose width the reader formats Markdown to, matching the editor's textwidth. */
@@ -90,6 +90,8 @@ export const TOP_KEY = "t"
 export const PREV_COMMENT_KEY = "{"
 /** Reader key that focuses the next commented chunk of the displayed messages. */
 export const NEXT_COMMENT_KEY = "}"
+/** Reader key that toggles the questions view of the last message. */
+export const QUESTIONS_KEY = "n"
 /** Reader key that focuses the previous heading of the displayed messages. */
 export const PREV_HEADING_KEY = "ctrl+up"
 /** Reader key that focuses the next heading of the displayed messages. */
@@ -138,6 +140,7 @@ interface Composer {
 interface Body {
   width: number
   all: boolean
+  questions: boolean
   version: number
   lines: string[]
   owner: number[]
@@ -168,6 +171,7 @@ export class TurnReader implements Component {
   private composeRows = 0
   private revealNext = false
   private flash = ""
+  private questions?: { offset: number; pin: number; current: number }
 
   constructor(
     private theme: ReaderTheme,
@@ -191,6 +195,7 @@ export class TurnReader implements Component {
     this.comments = comments
     this.position = position
     this.running = running
+    this.questions = undefined
     this.pin = 0
     this.offset = 0
     this.current = 0
@@ -213,17 +218,61 @@ export class TurnReader implements Component {
     return this.all ? this.messages : this.messages.slice(-1)
   }
 
-  /** Switch between the last message and all messages, if there is more than one. */
+  /** Switch between the last message and all messages, if there is more than one; not in the questions view. */
   toggle(): void {
-    if (this.messages.length < 2) return
+    if (this.messages.length < 2 || this.questions) return
     this.all = !this.all
     this.pin = 0
     this.offset = 0
     this.current = 0
   }
 
-  /** The texts to speak: the focused chunk's source in focus mode, else the messages displayed. */
+  private questionsStart(): number | undefined {
+    const last = this.messages.at(-1)
+    return last === undefined ? undefined : questionsSection(sourceChunks(last))?.start
+  }
+
+  /** The number of questions in the last message's questions section, or 0 without one. */
+  questionCount(): number {
+    const last = this.messages.at(-1)
+    return last === undefined ? 0 : (questionsSection(sourceChunks(last))?.count ?? 0)
+  }
+
+  /** Whether the questions view is shown. */
+  questionsShown(): boolean {
+    return this.questions !== undefined
+  }
+
+  /**
+   * Switch between the full view and the questions view, which shows only the
+   * questions section of the last message, on its first chunk at the top.
+   * Leaving it restores the full view where it was. Flashes when the last
+   * message has no questions section; ignored while composing.
+   */
+  toggleQuestions(): boolean {
+    if (this.composer) return false
+    if (this.questions) {
+      ;({ offset: this.offset, pin: this.pin, current: this.current } = this.questions)
+      this.questions = undefined
+      return true
+    }
+    if (this.questionsStart() === undefined) {
+      this.showFlash("no questions")
+      return false
+    }
+    this.questions = { offset: this.offset, pin: this.pin, current: this.current }
+    this.offset = 0
+    this.pin = 0
+    this.current = 0
+    return true
+  }
+
+  /** The texts to speak: the focused chunk's source in focus mode, else the messages or questions displayed. */
   spoken(): readonly string[] {
+    if (!this.focus && this.questions) {
+      const last = sourceChunks(this.messages.at(-1) ?? "")
+      return [last.slice(this.questionsStart() ?? last.length).map((c) => c.text).join("\n\n")]
+    }
     if (!this.focus) return this.shown()
     const text = this.focusedSource()
     return text === undefined ? [] : [text]
@@ -262,10 +311,16 @@ export class TurnReader implements Component {
 
   private body(inner: number): Body {
     const version = this.comments.version
-    if (this.cache?.width === inner && this.cache.all === this.all && this.cache.version === version) return this.cache
+    const questions = this.questions !== undefined
+    const cached = this.cache
+    if (cached?.width === inner && cached.all === this.all && cached.questions === questions && cached.version === version) {
+      return cached
+    }
     const rule = this.theme.fg("dim", "---")
-    const body: Body = { width: inner, all: this.all, version, lines: [], owner: [], lead: [], chunks: [] }
-    const base = this.messages.length - this.shown().length
+    const body: Body = { width: inner, all: this.all, questions, version, lines: [], owner: [], lead: [], chunks: [] }
+    const shown = questions ? this.messages.slice(-1) : this.shown()
+    const from = questions ? (this.questionsStart() ?? Infinity) : 0
+    const base = this.messages.length - shown.length
     const mark = inner >= 6 ? COMMENT_GUTTER : COMMENT_GUTTER.trimEnd()
     const gutter = this.theme.fg("border", mark)
     const label = gutter + this.theme.fg("border", COMMENT_LABEL)
@@ -275,18 +330,20 @@ export class TurnReader implements Component {
       body.owner.push(chunk)
       body.lead.push(lead)
     }
-    this.shown().forEach((text, i) => {
+    shown.forEach((text, i) => {
       if (i > 0) {
         push("")
         push(rule)
         push("")
       }
       let n = 0
-      for (const chunk of sourceChunks(text)) {
+      let pushed = 0
+      for (const [j, chunk] of sourceChunks(text).entries()) {
         const lines = renderChunk(chunk, inner, this.markdown)
         if (lines.length === 0) continue
-        if (n > 0) push("")
         const key = chunkKey(base + i, n++)
+        if (j < from) continue
+        if (pushed++ > 0) push("")
         const index = body.chunks.length
         const start = body.lines.length
         for (const line of lines) push(line, index)
@@ -367,11 +424,12 @@ export class TurnReader implements Component {
     if (!this.cache || this.composer) return false
     const { chunks } = this.body(this.cache.width)
     const marked = chunks.flatMap((c, i) => (c.note >= 0 ? [i] : []))
-    const hidden = this.all ? 0 : this.comments.size - marked.length
+    const hidden = this.all && !this.questions ? 0 : this.comments.size - marked.length
+    const reveal = this.questions ? `${QUESTIONS_KEY} full` : `${MODE_KEY} all`
     if (marked.length === 0) {
       this.showFlash(
         hidden > 0
-          ? `no comments here · ${hidden} in earlier messages (${MODE_KEY} all)`
+          ? `no comments here · ${hidden} ${this.questions ? "outside the questions" : "in earlier messages"} (${reveal})`
           : `no comments (${COMMENT_KEY} comment)`,
       )
       return false
@@ -387,7 +445,7 @@ export class TurnReader implements Component {
     this.current = target
     this.revealComment()
     const where = only ? " · only comment" : ahead.length === 0 ? " · wrapped" : ""
-    const more = hidden > 0 ? ` · ${hidden} hidden (${MODE_KEY} all)` : ""
+    const more = hidden > 0 ? ` · ${hidden} hidden (${reveal})` : ""
     this.showFlash(`comment ${marked.indexOf(target) + 1}/${marked.length}${where}${more}`)
     return true
   }
@@ -553,11 +611,15 @@ export class TurnReader implements Component {
     while (shown.length < height) shown.push("")
 
     const n = this.messages.length
-    const mode = n === 1 ? "1 message" : this.all ? `all ${n} messages` : `last of ${n} messages`
+    const mode = this.questions
+      ? n === 1 ? "questions" : `questions of last of ${n} messages`
+      : n === 1 ? "1 message" : this.all ? `all ${n} messages` : `last of ${n} messages`
     const chunk = this.focus && chunks.length > 0 ? ` · chunk ${this.current + 1}/${chunks.length}` : ""
     const count = this.comments.size
     const notes = count > 0 ? ` · ${count} comment${count === 1 ? "" : "s"}` : ""
-    const head = ` ${this.turnLabel()} · ${mode}${chunk}${notes}${this.running ? " · snapshot" : ""} `
+    const asked = this.questionCount()
+    const questions = asked > 0 ? ` · ${asked} question${asked === 1 ? "" : "s"}` : ""
+    const head = ` ${this.turnLabel()} · ${mode}${chunk}${questions}${notes}${this.running ? " · snapshot" : ""} `
     const scrolls = body.length > height || this.offset > 0
     const foot = this.footer(width, scrolls ? `${this.offset + 1}-${Math.min(body.length, this.offset + height)}/${body.length}` : "")
 
@@ -600,7 +662,8 @@ export class TurnReader implements Component {
       : [
           [position, 2],
           [turns ? "←→ turn" : "", 7],
-          [n > 1 ? `${MODE_KEY} ${this.all ? "last" : "all"}` : "", 4],
+          [n > 1 && !this.questions ? `${MODE_KEY} ${this.all ? "last" : "all"}` : "", 4],
+          [this.questions ? `${QUESTIONS_KEY} full` : this.questionCount() > 0 ? `${QUESTIONS_KEY} questions` : "", 7],
           [this.speakable ? (this.focus ? "s speak chunk" : "s speak") : "", 3],
           [`${FOCUS_KEY} ${this.focus ? "unfocus" : "focus"}`, 9],
           [chunk ? `${COPY_KEY} copy` : "", 1],
