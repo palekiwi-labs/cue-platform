@@ -960,6 +960,96 @@ describe("TurnReader heading navigation", () => {
   })
 })
 
+describe("TurnReader questions view", () => {
+  const SGR = /\x1b\[[0-9;]*m/g
+  const strip = (l: string) => l.replace(SGR, "")
+  const inner = (lines: string[]) =>
+    lines.slice(2, -2).map((l) => strip(l).replace(/^│\s*|\s*│$/g, "")).filter((l) => l !== "")
+  const foot = (lines: string[]) => strip(lines.at(-1)!)
+  const last = "plan\n\nmore\n\n## Questions\n\n1. first?\n2. second?"
+  const open = (messages: string[], comments = new TurnComments(), rows = 40) => {
+    const reader = new TurnReader(plain, md, messages, () => rows, false, false, comments)
+    reader.render(60)
+    return reader
+  }
+
+  test("the header counts the questions of the last message and the footer hints n", () => {
+    const reader = open(["## Questions\n\n1. old?", last])
+    const lines = reader.render(100)
+    expect(lines[0]).toContain(" · 2 questions ")
+    expect(foot(lines)).toContain("n questions")
+    const none = open(["## Questions\n\n1. old?", "no section"])
+    expect(none.render(100)[0]).not.toContain("question")
+    expect(foot(none.render(100))).not.toContain("n questions")
+  })
+
+  test("n shows only the questions section of the last message, n again restores the view", () => {
+    const reader = open(["earlier", last], new TurnComments(), 40)
+    reader.toggle()
+    reader.render(60)
+    reader.move(1)
+    reader.move(1)
+    expect(reader.toggleQuestions()).toBe(true)
+    const q = reader.render(60)
+    expect(inner(q)).toEqual(["Questions", "1. first?", "2. second?"])
+    expect(reader.render(100)[0]).toContain("questions of last of 2 messages · chunk 1/3 · 2 questions")
+    expect(foot(q)).toContain("n full")
+    expect(foot(q)).not.toContain("a last")
+    reader.toggle()
+    expect(reader.render(100)[0]).toContain("chunk 1/3")
+    expect(reader.toggleQuestions()).toBe(true)
+    expect(reader.render(100)[0]).toContain("all 2 messages · chunk 3/6")
+  })
+
+  test("comments in the questions view are the comments of the full view", () => {
+    const comments = new TurnComments()
+    const reader = open([last], comments)
+    reader.toggleQuestions()
+    reader.render(60)
+    reader.move(1)
+    reader.render(60)
+    reader.comment(new Editor({ terminal: { rows: 40 }, requestRender: () => {} } as never, { borderColor: id, selectList: {} as never }))
+    reader.composeInput("x")
+    reader.composeInput("\r")
+    reader.toggleQuestions()
+    reader.render(60)
+    expect(comments.get("0:3")?.text).toBe("x")
+    expect(comments.get("0:3")?.quote).toBe("1. first?")
+  })
+
+  test("comment jumps in the questions view point at comments outside it", () => {
+    const comments = new TurnComments()
+    comments.save("0:0", "plan", "early")
+    const reader = open([last], comments)
+    reader.toggleQuestions()
+    reader.render(60)
+    expect(reader.jumpComment(1)).toBe(false)
+    expect(foot(reader.render(100))).toContain(" no comments here · 1 outside the questions (n full) ")
+  })
+
+  test("without a questions section n flashes and changes nothing", () => {
+    const reader = open(["plan\n\n**Questions**\n\n1. a?"])
+    expect(reader.toggleQuestions()).toBe(false)
+    expect(reader.questionsShown()).toBe(false)
+    expect(foot(reader.render(60))).toContain(" no questions ")
+  })
+
+  test("with focus off speaks the questions section only", () => {
+    const reader = open([last])
+    reader.toggleFocus()
+    reader.toggleQuestions()
+    expect(reader.spoken()).toEqual(["## Questions\n\n1. first?\n\n2. second?"])
+  })
+
+  test("switching turns leaves the questions view", () => {
+    const reader = open([last])
+    reader.toggleQuestions()
+    reader.showTurn(["other"], new TurnComments(), { index: 0, total: 2, latest: false })
+    expect(reader.questionsShown()).toBe(false)
+    expect(inner(reader.render(60))).toEqual(["other"])
+  })
+})
+
 describe("TurnReader comment navigation", () => {
   const SGR = /\x1b\[[0-9;]*m/g
   const strip = (l: string) => l.replace(SGR, "")
