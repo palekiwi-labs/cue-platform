@@ -75,7 +75,7 @@ export function cleanupWorktree(runDir: string, record: RunRecord): CleanupState
           marker.repo !== tree.repo || marker.commit !== tree.commit) {
         throw new Error("worktree ownership mismatch");
       }
-      git(tree.repo, "worktree", "remove", tree.path);
+      git(tree.repo, "worktree", "remove", "--force", tree.path);
     }
     git(tree.repo, "worktree", "prune");
     state = { status: "complete", attempts };
