@@ -8,7 +8,7 @@ import {
   wrapTextWithAnsi,
 } from "@earendil-works/pi-tui"
 import { questionsSection, type SourceChunk, sourceChunks } from "./chunks"
-import { chunkKey, TurnComments } from "./comments"
+import { chunkKey, TURN_NOTE, TurnComments } from "./comments"
 
 /** Prose width the reader formats Markdown to, matching the editor's textwidth. */
 export const TEXT_WIDTH = 80
@@ -53,6 +53,8 @@ function renderChunk(chunk: SourceChunk, inner: number, markdown: MarkdownTheme)
 
 /** Label above a comment in the reader. */
 export const COMMENT_LABEL = "comment"
+/** Label above the note on the whole turn in the reader. */
+export const NOTE_LABEL = "note"
 /** Gutter that marks comment rows. */
 export const COMMENT_GUTTER = "┃ "
 
@@ -78,9 +80,11 @@ export const MODE_KEY = "a"
 export const FOCUS_KEY = "f"
 /** Reader key that composes or edits the comment on the focused chunk. */
 export const COMMENT_KEY = "c"
+/** Reader key that composes or edits the free-text note on the whole turn. */
+export const NOTE_KEY = "i"
 /** Reader key that deletes the comment on the focused chunk. */
 export const DELETE_KEY = "d"
-/** Reader key that puts the quoted chunks and their comments into the editor. */
+/** Reader key that puts the quoted chunks, their comments and the note into the editor. */
 export const REPLY_KEY = "enter"
 /** Reader key that copies the focused chunk's source to the clipboard. */
 export const COPY_KEY = "y"
@@ -148,6 +152,8 @@ interface Body {
   owner: number[]
   lead: string[]
   chunks: Chunk[]
+  /** Line of the note label, or -1 without a note. */
+  note: number
 }
 
 /**
@@ -158,8 +164,9 @@ interface Body {
  * chunks (blank-line separated runs of source), stopping at either end, and
  * every chunk but the focused one is dimmed; ctrl+up and ctrl+down jump
  * between headings, { and } between commented chunks. Each chunk
- * may carry one draft comment, shown under it and composed in an editor at
- * the bottom of the reader. `showTurn` swaps in another turn with its own
+ * may carry one draft comment, shown under it, and the turn one free-text
+ * note, shown after the last message; both are composed in an editor at the
+ * bottom of the reader. `showTurn` swaps in another turn with its own
  * comments; the header shows the turn's position when one is given.
  */
 export class TurnReader implements Component {
@@ -172,6 +179,7 @@ export class TurnReader implements Component {
   private composer?: Composer
   private composeRows = 0
   private revealNext = false
+  private revealNote = false
   private flash = ""
   private questions?: { offset: number; pin: number; current: number }
 
@@ -320,7 +328,7 @@ export class TurnReader implements Component {
       return cached
     }
     const rule = this.theme.fg("dim", "---")
-    const body: Body = { width: inner, all: this.all, questions, version, lines: [], owner: [], lead: [], chunks: [] }
+    const body: Body = { width: inner, all: this.all, questions, version, lines: [], owner: [], lead: [], chunks: [], note: -1 }
     const shown = questions ? this.messages.slice(-1) : this.shown()
     const from = questions ? (this.questionsStart() ?? Infinity) : 0
     const base = this.messages.length - shown.length
@@ -332,6 +340,13 @@ export class TurnReader implements Component {
       body.lines.push(line)
       body.owner.push(chunk)
       body.lead.push(lead)
+    }
+    const pushText = (text: string, chunk = -1) => {
+      for (const line of plainText(text).split("\n")) {
+        for (const part of wrapTextWithAnsi(line, textWidth)) {
+          push(gutter + (part === "" ? "" : this.theme.fg("muted", part)), chunk, gutter)
+        }
+      }
     }
     shown.forEach((text, i) => {
       if (i > 0) {
@@ -356,15 +371,19 @@ export class TurnReader implements Component {
           push("", index)
           note = body.lines.length
           push(label, index, label)
-          for (const line of plainText(comment.text).split("\n")) {
-            for (const part of wrapTextWithAnsi(line, textWidth)) {
-              push(gutter + (part === "" ? "" : this.theme.fg("muted", part)), index, gutter)
-            }
-          }
+          pushText(comment.text, index)
         }
         body.chunks.push({ start, end: body.lines.length - 1, key, quote: chunk.text, text: chunk.text, note, heading: chunk.heading === true })
       }
     })
+    const note = this.comments.note()
+    if (note) {
+      if (body.lines.length > 0) push("")
+      body.note = body.lines.length
+      const noteLabel = gutter + this.theme.fg("border", NOTE_LABEL)
+      push(noteLabel, -1, noteLabel)
+      pushText(note.text)
+    }
     this.current = Math.min(this.current, Math.max(0, body.chunks.length - 1))
     this.cache = body
     return body
@@ -501,6 +520,10 @@ export class TurnReader implements Component {
   }
 
   private reveal(): void {
+    if (this.composer?.key === TURN_NOTE || this.revealNote) {
+      this.offset = this.endOffset()
+      return this.scroll(0)
+    }
     const chunk = this.cache?.chunks[this.current]
     if (!chunk) return
     const { start, end } = chunk
@@ -510,7 +533,28 @@ export class TurnReader implements Component {
     this.scroll(0)
   }
 
-  /** Whether a comment is being composed. */
+  /**
+   * Compose the free-text note on the whole turn in `editor`. The editor
+   * starts from the last unsaved note, else the saved one. Submitting saves;
+   * empty text deletes. Focus is left as it is.
+   */
+  note(editor: CommentEditor): boolean {
+    if (this.composer) return false
+    editor.setText(this.comments.draft(TURN_NOTE))
+    editor.focused = true
+    editor.onSubmit = (text) => {
+      this.comments.save(TURN_NOTE, "", text, this.composer?.pasted)
+      editor.focused = false
+      this.composer = undefined
+      this.composeRows = 0
+      this.revealNext = true
+      this.revealNote = true
+    }
+    this.composer = { editor, key: TURN_NOTE, pasted: this.comments.note()?.pasted ?? false }
+    return true
+  }
+
+  /** Whether a comment or the note is being composed. */
   composing(): boolean {
     return this.composer !== undefined
   }
@@ -603,11 +647,12 @@ export class TurnReader implements Component {
   render(width: number): string[] {
     const t = this.theme
     const inner = Math.max(1, width - CHROME_X)
-    const { lines: body, owner, lead, chunks } = this.body(inner)
+    const { lines: body, owner, lead, chunks, note } = this.body(inner)
     const editor = this.composer?.editor.render(inner) ?? []
     this.composeRows = editor.length
     if (this.composer || this.revealNext) this.reveal()
     this.revealNext = false
+    this.revealNote = false
     const height = this.pin > 0 ? this.viewport() : Math.min(body.length, this.viewport())
     this.offset = Math.min(this.offset, this.maxOffset())
     const shown = body.slice(this.offset, this.offset + height)
@@ -619,7 +664,8 @@ export class TurnReader implements Component {
       : n === 1 ? "1 message" : this.all ? `all ${n} messages` : `last of ${n} messages`
     const chunk = this.focus && chunks.length > 0 ? ` · chunk ${this.current + 1}/${chunks.length}` : ""
     const count = this.comments.size
-    const notes = count > 0 ? ` · ${count} comment${count === 1 ? "" : "s"}` : ""
+    const notes = (count > 0 ? ` · ${count} comment${count === 1 ? "" : "s"}` : "") +
+      (this.comments.note() ? " · note" : "")
     const asked = this.questionCount()
     const questions = asked > 0 ? ` · ${asked} question${asked === 1 ? "" : "s"}` : ""
     const head = ` ${this.turnLabel()} · ${mode}${chunk}${questions}${notes}${this.running ? " · snapshot" : ""} `
@@ -640,7 +686,7 @@ export class TurnReader implements Component {
       return border("│") + pad + text + fill + pad + border("│")
     }
     const dimmed = (i: number) =>
-      this.focus && i < body.length && owner[i] !== this.current && body[i]!.trim() !== "" && body[i] !== lead[i]
+      this.focus && i < body.length && (note < 0 || i < note) && owner[i] !== this.current && body[i]!.trim() !== "" && body[i] !== lead[i]
     const rows = shown.map((line, i) => row(line, dimmed(this.offset + i), lead[this.offset + i]))
     const composed = editor.map((line) => border("│") + pad + line + pad + border("│"))
     const blank = Array(this.padY()).fill(row(""))
@@ -672,7 +718,8 @@ export class TurnReader implements Component {
           [chunk ? `${COPY_KEY} copy` : "", 1],
           [chunk ? `${COMMENT_KEY} comment` : "", 9],
           [this.focusedComment() ? `${DELETE_KEY} delete` : "", 9],
-          [this.comments.size > 0 ? `${REPLY_KEY} reply` : "", 9],
+          [`${NOTE_KEY} note`, 0.75],
+          [this.comments.size > 0 || this.comments.note() ? `${REPLY_KEY} reply` : "", 9],
           [chunk ? "↑↓ chunk" : scrolls ? "↑↓" : "", 5],
           [chunk ? `${TOP_KEY} top` : "", 1],
           [this.headingsInView() ? "ctrl+↑↓ heading" : "", 3],
@@ -682,7 +729,7 @@ export class TurnReader implements Component {
           [this.focus || scrolls ? "esc" : "esc close", 6],
         ]
     let foot = ""
-    for (const drop of [0, 0.5, 1, 2, 3, 4, 5, 6, 7, 8]) {
+    for (const drop of [0, 0.5, 0.75, 1, 2, 3, 4, 5, 6, 7, 8]) {
       foot = ` ${hints.filter(([h, keep]) => h !== "" && keep > drop).map(([h]) => h).join(" · ")} `
       if (visibleWidth(foot) <= width - 4) break
     }

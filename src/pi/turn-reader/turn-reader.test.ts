@@ -214,7 +214,7 @@ describe("TurnReader chunk focus", () => {
     expect(reader.focused()).toBe(false)
     expect(off.some(isFaint)).toBe(false)
     expect(off[0]).not.toContain("chunk")
-    expect(off.at(-1)).toContain(`${FOCUS_KEY} focus · ctrl+↑↓ heading · ctrl+e editor · esc close`)
+    expect(off.at(-1)).toContain(`${FOCUS_KEY} focus · i note · ctrl+↑↓ heading · esc close`)
     reader.toggleFocus()
     const lines = reader.render(60)
     expect(lines[0]).toContain("latest turn · 1 message · chunk 1/3")
@@ -677,6 +677,64 @@ describe("TurnReader chunk comments", () => {
     expect(last[0]).toContain("last of 2 messages · chunk 1/1 · 2 comments")
     expect(last.some((l) => l.includes("on a1"))).toBe(false)
     expect(last.some((l) => l.includes("on b1"))).toBe(true)
+  })
+
+  test("i composes a note on the whole turn, shown after the last chunk, never dimmed", () => {
+    const comments = new TurnComments()
+    const reader = open(["one\n\ntwo"], comments)
+    expect(reader.note(editor())).toBe(true)
+    expect(reader.composing()).toBe(true)
+    type(reader, "overall")
+    reader.composeInput("\r")
+    expect(reader.composing()).toBe(false)
+    expect(comments.note()).toEqual({ quote: "", text: "overall" })
+    expect(comments.size).toBe(0)
+    const lines = reader.render(60)
+    expect(lines.map(strip).slice(0, -1)).toEqual([
+      "╭─ latest turn · 1 message · chunk 1/2 · note ─────────────╮",
+      "│" + " ".repeat(58) + "│",
+      "│  one" + " ".repeat(53) + "│",
+      "│" + " ".repeat(58) + "│",
+      "│  two" + " ".repeat(53) + "│",
+      "│" + " ".repeat(58) + "│",
+      "│  ┃ note" + " ".repeat(50) + "│",
+      "│  ┃ overall" + " ".repeat(47) + "│",
+      "│" + " ".repeat(58) + "│",
+    ])
+    expect(lines.find((l) => strip(l).includes("overall"))).not.toContain("\x1b[2m")
+    expect(strip(lines.at(-1)!)).toContain("enter reply")
+  })
+
+  test("esc keeps an unsaved note for the next compose; empty text deletes the note", () => {
+    const comments = new TurnComments()
+    const reader = open(["one"], comments)
+    reader.note(editor())
+    type(reader, "half")
+    reader.cancelComment()
+    expect(comments.note()).toBeUndefined()
+    const again = editor()
+    reader.note(again)
+    expect(again.getText()).toBe("half")
+    reader.composeInput("\r")
+    expect(comments.note()?.text).toBe("half")
+    const edit = editor()
+    reader.note(edit)
+    expect(edit.getText()).toBe("half")
+    for (let i = 0; i < 4; i++) reader.composeInput("\x7f")
+    reader.composeInput("\r")
+    expect(comments.note()).toBeUndefined()
+  })
+
+  test("the note does not turn focus on and stays with its turn across the all/last toggle", () => {
+    const comments = new TurnComments()
+    const reader = open(["a1", "b1"], comments)
+    reader.toggleFocus()
+    reader.note(editor())
+    type(reader, "n")
+    reader.composeInput("\r")
+    expect(reader.focused()).toBe(false)
+    reader.toggle()
+    expect(reader.render(60).some((l) => strip(l).includes("┃ n"))).toBe(true)
   })
 
   test("the composed chunk stays in view above the editor", () => {

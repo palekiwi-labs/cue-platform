@@ -6,6 +6,9 @@ export interface ChunkComment {
   pasted?: boolean
 }
 
+/** Key of the free-text note on the whole turn. */
+export const TURN_NOTE = "note"
+
 /** Key of chunk `chunk` (0-based, within its message) of message `message` of the turn. */
 export function chunkKey(message: number, chunk: number): string {
   return `${message}:${chunk}`
@@ -17,9 +20,10 @@ function order(key: string): [number, number] {
 }
 
 /**
- * Draft comments on the chunks of one turn, at most one per chunk, plus the
- * last text discarded on each chunk (a cancelled compose or a deleted
- * comment) so that composing again resumes it.
+ * Draft comments on the chunks of one turn, at most one per chunk, and one
+ * free-text note on the whole turn under `TURN_NOTE`, plus the last text
+ * discarded on each (a cancelled compose or a deleted comment) so that
+ * composing again resumes it. `size` and `entries` cover chunk comments only.
  */
 export class TurnComments {
   private drafts = new Map<string, ChunkComment>()
@@ -31,8 +35,14 @@ export class TurnComments {
     return this.drafts.get(key)
   }
 
+  /** Number of chunk comments, without the note. */
   get size(): number {
-    return this.drafts.size
+    return this.drafts.size - (this.drafts.has(TURN_NOTE) ? 1 : 0)
+  }
+
+  /** The saved note on the whole turn, if any. */
+  note(): ChunkComment | undefined {
+    return this.drafts.get(TURN_NOTE)
   }
 
   /** Text a compose on `key` starts from: the last discarded text, else the saved comment. */
@@ -64,9 +74,9 @@ export class TurnComments {
     else this.discarded.set(key, text)
   }
 
-  /** Saved comments in turn order. */
+  /** Saved chunk comments in turn order, without the note. */
   entries(): [string, ChunkComment][] {
-    return [...this.drafts].sort(([a], [b]) => {
+    return [...this.drafts].filter(([k]) => k !== TURN_NOTE).sort(([a], [b]) => {
       const [am, ac] = order(a)
       const [bm, bc] = order(b)
       return am - bm || ac - bc
@@ -96,11 +106,15 @@ function verbatim(comment: ChunkComment): string {
 
 /**
  * Reply text: each commented chunk quoted, followed by its comment, in turn
- * order. A multi-line comment that was pasted, or that has lines Markdown
- * would reformat, is fenced as text so it is kept verbatim.
+ * order, then the note unquoted. A multi-line comment or note that was
+ * pasted, or that has lines Markdown would reformat, is fenced as text so it
+ * is kept verbatim.
  */
 export function replyText(comments: TurnComments): string {
-  return comments.entries().map(([, c]) => `${quoted(c.quote)}\n\n${verbatim(c)}`).join("\n\n")
+  const parts = comments.entries().map(([, c]) => `${quoted(c.quote)}\n\n${verbatim(c)}`)
+  const note = comments.note()
+  if (note) parts.push(verbatim(note))
+  return parts.join("\n\n")
 }
 
 /** `existing` editor text with `reply` appended after a blank line; non-blank `existing` is kept as is. */
