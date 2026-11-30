@@ -185,13 +185,63 @@ function defaultBase(repo: string): string {
   }
 }
 
+function refExists(repo: string, ref: string): boolean {
+  try {
+    run(repo, ["rev-parse", "--verify", "-q", `${ref}^{commit}`]);
+    return true;
+  } catch {
+    return false;
+  }
+}
+
+function isAncestor(repo: string, ancestor: string, descendant: string): boolean {
+  try {
+    run(repo, ["merge-base", "--is-ancestor", ancestor, descendant]);
+    return true;
+  } catch {
+    return false;
+  }
+}
+
+export interface BranchBase {
+  ref: string;
+  source: "config" | "default";
+}
+
+/** Base of a branch: `branch.<name>.base`, preferring `origin/<base>` when it is ahead, else origin/HEAD. */
+export function branchBase(repo: string, branch: string | null): BranchBase {
+  let configured = "";
+  if (branch !== null) {
+    try {
+      configured = run(repo, ["config", "--get", `branch.${branch}.base`]).trim();
+    } catch {
+      configured = "";
+    }
+  }
+  if (configured !== "") {
+    const local = refExists(repo, `refs/heads/${configured}`) ? configured : null;
+    const remote = refExists(repo, `refs/remotes/origin/${configured}`) ? `origin/${configured}` : null;
+    if (local !== null && remote !== null) {
+      const ref = isAncestor(repo, remote, local) ? local : remote;
+      return { ref, source: "config" };
+    }
+    const ref = local ?? remote;
+    if (ref !== null) return { ref, source: "config" };
+  }
+  return { ref: defaultBase(repo), source: "default" };
+}
+
 export function fromRange(cwd: string, range: string | undefined): Review {
   const repo = topLevel(cwd);
+  const branch = run(repo, ["rev-parse", "--abbrev-ref", "HEAD"]).trim();
   let baseRef: string;
   let headRef: string;
+  let baseLabel = "";
   if (range === undefined) {
     headRef = "HEAD";
-    baseRef = run(repo, ["merge-base", defaultBase(repo), "HEAD"]).trim();
+    const base = branchBase(repo, branch === "HEAD" ? null : branch);
+    baseRef = run(repo, ["merge-base", base.ref, "HEAD"]).trim();
+    baseLabel = `  base ${base.ref} (${base.source})`;
   } else {
     const parts = range.split("..");
     if (parts.length !== 2 || parts[0] === "" || parts[1] === "") {
@@ -202,14 +252,13 @@ export function fromRange(cwd: string, range: string | undefined): Review {
   }
   const baseSha = run(repo, ["rev-parse", `${baseRef}^{commit}`]).trim();
   const headSha = run(repo, ["rev-parse", `${headRef}^{commit}`]).trim();
-  const branch = run(repo, ["rev-parse", "--abbrev-ref", "HEAD"]).trim();
   const subject = run(repo, ["log", "-1", "--format=%s", headSha]).trim();
   const packet = build(repo, baseSha, headSha, subject);
   const slug = repoSlug(repo);
   return {
     key: `${slug.replace(/\//g, "-")}-${baseSha.slice(0, 7)}-${headSha.slice(0, 7)}`,
     title: subject,
-    subtitle: `${slug}  ${branch}  ${baseSha.slice(0, 7)}..${headSha.slice(0, 7)}`,
+    subtitle: `${slug}  ${branch}${baseLabel}  ${baseSha.slice(0, 7)}..${headSha.slice(0, 7)}`,
     repoPath: repo,
     packet,
     highlights: highlights(repo, packet),

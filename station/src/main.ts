@@ -47,7 +47,7 @@ function usage(code: number): never {
   const out = code === 0 ? console.log : console.error;
   out("usage: station                  open pull requests (in a GitHub repo), else branch changes");
   out("       station prs              open pull requests of this repository");
-  out("       station branch           changes on the current branch vs its base");
+  out("       station branch           changes on the current branch vs its base (branch.<name>.base, else origin/HEAD)");
   out("       station pr <number>      changes of a GitHub pull request");
   out("       station <base>..<head>   changes in a commit range");
   out("       station clean            remove review worktrees of closed PRs");
