@@ -81,7 +81,7 @@ export function listRuns(sources: ReviewSource[], store = storeRoot()): RunEntry
     const base = `${source.context}/review/runs`;
     const dir = join(store, base);
     if (!existsSync(dir)) continue;
-    for (const runId of readdirSync(dir)) {
+    for (const runId of readdirSync(dir).sort().reverse()) {
       const runPath = join(dir, runId, "run.json");
       if (!existsSync(runPath)) continue;
       let meta: Record<string, unknown> = {};
@@ -101,7 +101,7 @@ export function listRuns(sources: ReviewSource[], store = storeRoot()): RunEntry
       });
     }
   }
-  return out.sort((a, b) => (a.runId < b.runId ? 1 : a.runId > b.runId ? -1 : 0));
+  return out;
 }
 
 /** Adds `target` to the refs of review-pr-N, creating the context when missing. */

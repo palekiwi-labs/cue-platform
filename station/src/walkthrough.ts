@@ -251,7 +251,7 @@ export function listWalkthroughs(sources: ReviewSource[], store = storeRoot()): 
     const base = `${source.context}/review/walkthrough`;
     const dir = join(store, base);
     if (!existsSync(dir)) continue;
-    for (const name of readdirSync(dir)) {
+    for (const name of readdirSync(dir).sort().reverse()) {
       if (!name.endsWith(".json")) continue;
       let data: Record<string, unknown> = {};
       try {
@@ -262,7 +262,7 @@ export function listWalkthroughs(sources: ReviewSource[], store = storeRoot()): 
       out.push({ address: `${base}/${name}`, id: name.slice(0, -5), title: str(data.title), head: str(data.head), source });
     }
   }
-  return out.sort((a, b) => (a.id < b.id ? 1 : a.id > b.id ? -1 : 0));
+  return out;
 }
 
 export type WalkRow =

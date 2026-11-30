@@ -1,6 +1,7 @@
 import type { PopupContent } from "./popup.js";
 import { FindingsView, headInRepo, loadRun, loadSources } from "./findings.js";
-import type { ComposeRequest } from "./changes.js";
+import { BOLD, C, type ComposeRequest, RESET } from "./changes.js";
+import { age } from "./prs.js";
 import {
   contextOf,
   findingsWorktree,
@@ -43,29 +44,69 @@ export interface PrTabHost {
 
 export type FindingsTabHost = PrTabHost;
 
-export function sourceLabel(source: ReviewSource): string {
-  return source.kind === "pr" ? "pr" : `${source.kind} ${source.context.split("/")[2] ?? source.context}`;
+const SOURCE_NOTE: Record<ReviewSource["kind"], string> = {
+  pr: "this PR",
+  branch: "branch review",
+  linked: "linked",
+};
+
+const RUN_STATE: Record<string, [string, string]> = {
+  completed: ["reviewed", C.text],
+  incomplete: ["incomplete", C.mod],
+  failed: ["failed", C.del],
+  aborted: ["interrupted", C.del],
+  running: ["unfinished", C.mod],
+};
+
+/** The unix time embedded in a run id or walkthrough id, else null. */
+export function idTime(id: string): number | null {
+  const m = id.match(/(?:^|\D)(\d{9,11})(?:\D|$)/);
+  return m === null ? null : Number(m[1]);
 }
 
-function headMark(head: string, prHead: string): string {
-  return head !== "" && head === prHead ? "*" : " ";
+export function pickerTime(id: string, now = Date.now()): string {
+  const t = idTime(id);
+  if (t === null) return id;
+  const d = new Date(t * 1000);
+  const p = (n: number): string => String(n).padStart(2, "0");
+  const stamp = `${d.getFullYear()}-${p(d.getMonth() + 1)}-${p(d.getDate())} ${p(d.getHours())}:${p(d.getMinutes())}`;
+  return `${stamp}  ${age(d.toISOString(), now).padStart(3)} ago`;
 }
 
-export function runPickerText(runs: RunEntry[], prHead: string): string {
-  return runs
-    .slice(0, PICK_KEYS.length)
-    .map(
-      (r, i) =>
-        `${PICK_KEYS[i]} ${headMark(r.head, prHead)} ${r.runId}  head ${r.head.slice(0, 10)}  ${r.verified ? "verified" : r.state}  ${sourceLabel(r.source)}`,
-    )
-    .join("\n");
+function runState(r: RunEntry): string {
+  const [label, color] = r.verified ? ["verified", C.add] : (RUN_STATE[r.state] ?? [r.state, C.dim]);
+  return `${color}${label.padEnd(11)}`;
 }
 
-export function walkthroughPickerText(entries: WalkthroughEntry[], prHead: string): string {
-  return entries
-    .slice(0, PICK_KEYS.length)
-    .map((w, i) => `${PICK_KEYS[i]} ${headMark(w.head, prHead)} ${w.id}  head ${w.head.slice(0, 10)}  ${w.title}  ${sourceLabel(w.source)}`)
-    .join("\n");
+function sha(head: string, prHead: string): string {
+  return `${head !== "" && head === prHead ? C.add : C.dim}${head.slice(0, 10)}`;
+}
+
+/**
+ * Picker text grouped by source: a dimmed context line, then each entry
+ * indented under it with its pick key, time, and `line` columns.
+ */
+function grouped<E extends { source: ReviewSource }>(entries: E[], line: (e: E) => string, now: number): string {
+  const out: string[] = [];
+  let context: string | null = null;
+  entries.slice(0, PICK_KEYS.length).forEach((e, i) => {
+    if (e.source.context !== context) {
+      context = e.source.context;
+      if (out.length > 0) out.push("");
+      out.push(`${C.dim}${context.split("/")[2] ?? context}  ${C.faint}${SOURCE_NOTE[e.source.kind]}${RESET}`);
+    }
+    const id = "runId" in e ? String(e.runId) : "id" in e ? String(e.id) : "";
+    out.push(`  ${C.accent}${BOLD}${PICK_KEYS[i]}${RESET}  ${C.text}${pickerTime(id, now)}  ${line(e)}${RESET}`);
+  });
+  return out.join("\n");
+}
+
+export function runPickerText(runs: RunEntry[], prHead: string, now = Date.now()): string {
+  return grouped(runs, (r) => `${runState(r)}  ${sha(r.head, prHead)}`, now);
+}
+
+export function walkthroughPickerText(entries: WalkthroughEntry[], prHead: string, now = Date.now()): string {
+  return grouped(entries, (w) => `${sha(w.head, prHead)}  ${C.text}${w.title}`, now);
 }
 
 function hostSources(host: PrTabHost): ReviewSource[] {
@@ -126,7 +167,7 @@ class ProducerTab<E extends { address: string }> implements TabScreen {
       subtitle: prContext(this.host.repoSlug, this.host.pr),
       body,
       onQuit: this.host.onQuit,
-      hints: "P pick  L link context  R refresh",
+      hints: `P${C.dim} pick  ${C.text}L${C.dim} link context  ${C.text}R${C.dim} refresh${C.text}`,
     });
   }
 
@@ -141,7 +182,7 @@ class ProducerTab<E extends { address: string }> implements TabScreen {
       entries.slice(0, PICK_KEYS.length).map((e, i) => [PICK_KEYS[i]!, () => this.load(e.address)]),
     );
     const text = this.producer.pickerText(entries, this.host.prHead);
-    this.host.showPopup({ title: this.producer.name, text, footer: "* at PR head · any other key cancel" }, true, keys);
+    this.host.showPopup({ title: this.producer.name, text, footer: "green sha = PR head · other key cancel" }, true, keys);
   }
 
   private load(address: string, refresh = false): void {
