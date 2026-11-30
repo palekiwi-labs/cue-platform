@@ -34,6 +34,9 @@ function fixture() {
     chosen: new Map(), github: new GithubClient("nats://127.0.0.1:1"), onQuit: () => {},
     openPath: (_cwd, file, line) => opened.push(`${file}:${line}`),
     showPopup: (content) => { if (content.error) errors.push(content.text); },
+    branch: null,
+    compose: (_request, done) => done(null),
+    link: async () => {},
   };
   const write = (address: string, data: unknown) => {
     const path = join(store, address);
@@ -153,6 +156,59 @@ test("R reloads walkthrough sources and positions and re-evaluates address-bound
     f.write(address, { version: 1, head: f.head, base: f.head, title: "Empty", chunks: [] });
     tab.handleInput("R");
     assert.match(text(tab), /Empty/);
+  } finally {
+    f.cleanup();
+  }
+});
+
+test("L links a context and the tab loads its run", async () => {
+  const f = fixture();
+  try {
+    const store = process.env.CUE_STORE!;
+    const linked: string[] = [];
+    f.host.compose = (_request, done) => done(" org/repo/build-ctx/task/x.md ");
+    f.host.link = async (context) => {
+      linked.push(context);
+      mkdirSync(join(store, "org/repo/review-pr-7"), { recursive: true });
+      writeFileSync(join(store, "org/repo/review-pr-7/context.md"), `---\nrefs:\n- ${context}\n---\n`);
+    };
+    f.write("org/repo/build-ctx/review/runs/100/run.json", { head: f.head, base: f.head, state: "completed" });
+    f.write("org/repo/build-ctx/review/runs/100/verifiers-x.json", { findings: [{ id: "a", severity: "low", title: "linked finding", file: "a.ts", line_start: 1 }] });
+    const tab = findingsTab(f.host);
+    assert.match(text(tab), /L link a context/);
+    tab.handleInput("L");
+    await new Promise((resolve) => setImmediate(resolve));
+    assert.deepEqual(linked, ["org/repo/build-ctx"]);
+    assert.match(text(tab), /linked finding/);
+    f.host.compose = (_request, done) => done("not-an-address");
+    tab.handleInput("L");
+    assert.match(f.errors.at(-1) ?? "", /not a context address/);
+  } finally {
+    f.cleanup();
+  }
+});
+
+test("the run picker hides failed and unfinished runs until A", () => {
+  const f = fixture();
+  try {
+    const popups: { text: string; footer?: string; keys: Record<string, () => void> }[] = [];
+    f.host.showPopup = (content, _dismissable, keys) => popups.push({ text: content.text, footer: content.footer, keys: keys ?? {} });
+    const runs = "org/repo/review-pr-7/review/runs";
+    f.write(`${runs}/1795765099/run.json`, { head: f.head, base: f.head, state: "failed" });
+    f.write(`${runs}/1795765146/run.json`, { head: f.head, base: f.head, state: "running" });
+    f.write(`${runs}/1795765211/run.json`, { head: f.head, base: f.head, state: "completed" });
+    f.write(`${runs}/1795765211/verifiers-x.json`, { findings: [{ id: "a", severity: "low", title: "only usable", file: "a.ts", line_start: 1 }] });
+    const tab = findingsTab(f.host);
+    assert.match(text(tab), /only usable/);
+    assert.equal(popups.length, 0);
+    tab.handleInput("P");
+    const first = popups.at(-1)!;
+    assert.equal(stripTerminalSequences(first.text).split("\n").length, 2);
+    assert.match(first.footer ?? "", /A show 2 hidden/);
+    first.keys.A!();
+    const all = popups.at(-1)!;
+    assert.equal(stripTerminalSequences(all.text).split("\n").length, 4);
+    assert.match(all.footer ?? "", /A hide unusable/);
   } finally {
     f.cleanup();
   }

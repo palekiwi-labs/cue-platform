@@ -2,7 +2,17 @@ import type { GithubClient } from "../../github-service/src/client.js";
 import type { PopupContent } from "./popup.js";
 import { chooseFindingStatus, type PublishFindingStatus } from "./finding-status.js";
 import { FindingsView, headInRepo, loadRun, loadSources } from "./findings.js";
-import { findingsWorktree, listRuns, prContext, type RunEntry } from "./pr-review.js";
+import { BOLD, C, type ComposeRequest, RESET } from "./changes.js";
+import { age } from "./prs.js";
+import {
+  contextOf,
+  findingsWorktree,
+  listRuns,
+  prContext,
+  type ReviewSource,
+  reviewSources,
+  type RunEntry,
+} from "./pr-review.js";
 import { NoticeView, type TabScreen } from "./tabs.js";
 import {
   listWalkthroughs,
@@ -21,6 +31,7 @@ export interface PrTabHost {
   repo: string;
   repoSlug: string;
   pr: number;
+  branch: string | null;
   prHead: string;
   prWorktree: string;
   chosen: Map<string, string>;
@@ -30,6 +41,8 @@ export interface PrTabHost {
   showPopup: (content: PopupContent, dismissable: boolean, keys?: Record<string, () => void>) => void;
   publishFindingStatus?: PublishFindingStatus;
   onCopy?: (text: string) => void;
+  compose: (request: ComposeRequest, done: (text: string | null) => void) => void;
+  link: (context: string) => Promise<void>;
   walkthroughDrafts?: WalkthroughDrafts;
   drafts?: Drafts;
   requestRender?: () => void;
@@ -37,25 +50,86 @@ export interface PrTabHost {
 
 export type FindingsTabHost = PrTabHost;
 
-export function runPickerText(runs: RunEntry[]): string {
-  return runs
-    .slice(0, PICK_KEYS.length)
-    .map((r, i) => `${PICK_KEYS[i]}  ${r.runId}  head ${r.head.slice(0, 10)}  ${r.verified ? "verified" : r.state}`)
-    .join("\n");
+const SOURCE_NOTE: Record<ReviewSource["kind"], string> = {
+  pr: "this PR",
+  branch: "branch review",
+  linked: "linked",
+};
+
+const RUN_STATE: Record<string, [string, string]> = {
+  completed: ["reviewed", C.text],
+  incomplete: ["incomplete", C.mod],
+  failed: ["failed", C.del],
+  aborted: ["interrupted", C.del],
+  running: ["unfinished", C.mod],
+};
+
+/** The unix time embedded in a run id or walkthrough id, else null. */
+export function idTime(id: string): number | null {
+  const m = id.match(/(?:^|\D)(\d{9,11})(?:\D|$)/);
+  return m === null ? null : Number(m[1]);
 }
 
-export function walkthroughPickerText(entries: WalkthroughEntry[]): string {
-  return entries
-    .slice(0, PICK_KEYS.length)
-    .map((w, i) => `${PICK_KEYS[i]}  ${w.id}  head ${w.head.slice(0, 10)}  ${w.title}`)
-    .join("\n");
+export function pickerTime(id: string, now = Date.now()): string {
+  const t = idTime(id);
+  if (t === null) return id;
+  const d = new Date(t * 1000);
+  const p = (n: number): string => String(n).padStart(2, "0");
+  const stamp = `${d.getFullYear()}-${p(d.getMonth() + 1)}-${p(d.getDate())} ${p(d.getHours())}:${p(d.getMinutes())}`;
+  return `${stamp}  ${age(d.toISOString(), now).padStart(3)} ago`;
+}
+
+/** A run with something to show: verified, or finished with reviewer output. */
+export function runUsable(r: RunEntry): boolean {
+  return r.verified || r.state === "completed" || r.state === "incomplete";
+}
+
+function runState(r: RunEntry): string {
+  const [label, color] = r.verified ? ["verified", C.add] : (RUN_STATE[r.state] ?? [r.state, C.dim]);
+  return `${color}${label.padEnd(11)}`;
+}
+
+function sha(head: string, prHead: string): string {
+  return `${head !== "" && head === prHead ? C.add : C.dim}${head.slice(0, 10)}`;
+}
+
+/**
+ * Picker text grouped by source: a dimmed context line, then each entry
+ * indented under it with its pick key, time, and `line` columns.
+ */
+function grouped<E extends { source: ReviewSource }>(entries: E[], line: (e: E) => string, now: number): string {
+  const out: string[] = [];
+  let context: string | null = null;
+  entries.slice(0, PICK_KEYS.length).forEach((e, i) => {
+    if (e.source.context !== context) {
+      context = e.source.context;
+      if (out.length > 0) out.push("");
+      out.push(`${C.dim}${context.split("/")[2] ?? context}  ${C.faint}${SOURCE_NOTE[e.source.kind]}${RESET}`);
+    }
+    const id = "runId" in e ? String(e.runId) : "id" in e ? String(e.id) : "";
+    out.push(`  ${C.accent}${BOLD}${PICK_KEYS[i]}${RESET}  ${C.text}${pickerTime(id, now)}  ${line(e)}${RESET}`);
+  });
+  return out.join("\n");
+}
+
+export function runPickerText(runs: RunEntry[], prHead: string, now = Date.now()): string {
+  return grouped(runs, (r) => `${runState(r)}  ${sha(r.head, prHead)}`, now);
+}
+
+export function walkthroughPickerText(entries: WalkthroughEntry[], prHead: string, now = Date.now()): string {
+  return grouped(entries, (w) => `${sha(w.head, prHead)}  ${C.text}${w.title}`, now);
+}
+
+function hostSources(host: PrTabHost): ReviewSource[] {
+  return reviewSources(host.repoSlug, host.pr, host.branch);
 }
 
 interface Producer<E extends { address: string }> {
   name: string;
   folder: string;
   list(): E[];
-  pickerText(entries: E[]): string;
+  pickerText(entries: E[], prHead: string): string;
+  shown?(entry: E): boolean;
   view(address: string, open: (head: string, file: string, line: number, base?: string) => void, previous?: TabScreen): TabScreen;
 }
 
@@ -82,8 +156,12 @@ class ProducerTab<E extends { address: string }> implements TabScreen {
       const entries = this.producer.list();
       const remembered = this.host.chosen.get(this.key);
       if (remembered !== undefined && entries.some((e) => e.address === remembered)) this.load(remembered);
-      else if (entries.length === 1) this.load(entries[0]!.address);
-      else this.pick(entries);
+      else {
+        const shown = this.shown(entries);
+        const candidates = shown.length > 0 ? shown : entries;
+        if (candidates.length === 1) this.load(candidates[0]!.address);
+        else this.pick(entries);
+      }
     } catch (e) {
       this.failure(e);
     }
@@ -105,21 +183,38 @@ class ProducerTab<E extends { address: string }> implements TabScreen {
       subtitle: prContext(this.host.repoSlug, this.host.pr),
       body,
       onQuit: this.host.onQuit,
-      hints: "P pick  R refresh",
+      hints: `P${C.dim} pick  ${C.text}L${C.dim} link context  ${C.text}R${C.dim} refresh${C.text}`,
     });
   }
 
-  private pick(entries = this.producer.list()): void {
-    const where = `${prContext(this.host.repoSlug, this.host.pr)}/review/${this.producer.folder}/`;
+  private shown(entries: E[]): E[] {
+    const filter = this.producer.shown;
+    return filter === undefined ? entries : entries.filter((e) => filter(e));
+  }
+
+  private pick(entries = this.producer.list(), all = false): void {
     if (entries.length === 0) {
-      this.inner = this.notice([`nothing in ${where}`]);
+      const searched = hostSources(this.host).map((s) => `  ${s.context}/review/${this.producer.folder}/`);
+      this.inner = this.notice([`no ${this.producer.name} in`, ...searched, "", "L link a context holding one"]);
       return;
     }
     if (!this.loaded) this.inner = this.notice([`no ${this.producer.name} chosen`, "", "P pick one"]);
-    const keys = Object.fromEntries(
-      entries.slice(0, PICK_KEYS.length).map((e, i) => [PICK_KEYS[i]!, () => this.load(e.address)]),
+    const shown = this.shown(entries);
+    const listed = all || shown.length === 0 ? entries : shown;
+    const hidden = entries.length - listed.length;
+    const keys: Record<string, () => void> = Object.fromEntries(
+      listed.slice(0, PICK_KEYS.length).map((e, i) => [PICK_KEYS[i]!, () => this.load(e.address)]),
     );
-    this.host.showPopup({ title: this.producer.name, text: this.producer.pickerText(entries), footer: "any other key cancel" }, true, keys);
+    let toggle = "";
+    if (hidden > 0) {
+      keys.A = () => this.pick(entries, true);
+      toggle = `A show ${hidden} hidden · `;
+    } else if (all && shown.length < entries.length) {
+      keys.A = () => this.pick(entries, false);
+      toggle = "A hide unusable · ";
+    }
+    const text = this.producer.pickerText(listed, this.host.prHead);
+    this.host.showPopup({ title: this.producer.name, text, footer: `${toggle}green sha = PR head · other key cancel` }, true, keys);
   }
 
   private load(address: string, refresh = false): void {
@@ -152,6 +247,8 @@ class ProducerTab<E extends { address: string }> implements TabScreen {
     if (data === "R") {
       if (this.address === undefined) this.discover();
       else this.load(this.address, true);
+    } else if (data === "L") {
+      this.promptLink();
     } else if (data === "P") {
       try {
         this.pick();
@@ -159,6 +256,29 @@ class ProducerTab<E extends { address: string }> implements TabScreen {
         this.failure(e);
       }
     } else this.inner.handleInput(data);
+  }
+
+  private promptLink(): void {
+    this.host.compose({ title: `link a context to ${prContext(this.host.repoSlug, this.host.pr)}`, text: "" }, (text) => {
+      if (text === null) return;
+      const context = contextOf(text.trim());
+      if (context === null) {
+        this.failure(new Error(`not a context address (<org>/<repo>/<context>): ${text.trim()}`));
+        return;
+      }
+      void this.link(context);
+    });
+  }
+
+  private async link(context: string): Promise<void> {
+    try {
+      await this.host.link(context);
+    } catch (e) {
+      this.failure(e);
+      return;
+    }
+    if (this.address === undefined) this.discover();
+    else this.pick();
   }
 
   handleEscape(): boolean {
@@ -178,8 +298,9 @@ export function findingsTab(host: PrTabHost): TabScreen {
   return new ProducerTab<RunEntry>(host, {
     name: "review run",
     folder: "runs",
-    list: () => listRuns(host.repoSlug, host.pr),
+    list: () => listRuns(hostSources(host)),
     pickerText: runPickerText,
+    shown: runUsable,
     view: (address, open, previous) => {
       const run = loadRun(address);
       requireHead(host.repo, run.head);
@@ -199,8 +320,8 @@ export function findingsTab(host: PrTabHost): TabScreen {
 }
 
 /** The walkthrough chosen for the PR, else the newest one, for drafts read before the tab loads it. */
-export function currentWalkthrough(repoSlug: string, pr: number, chosen: Map<string, string>): Walkthrough | null {
-  const address = chosen.get(`walkthrough#${pr}`) ?? listWalkthroughs(repoSlug, pr)[0]?.address;
+export function currentWalkthrough(sources: ReviewSource[], pr: number, chosen: Map<string, string>): Walkthrough | null {
+  const address = chosen.get(`walkthrough#${pr}`) ?? listWalkthroughs(sources)[0]?.address;
   if (address === undefined) return null;
   try {
     return loadWalkthrough(address);
@@ -213,7 +334,7 @@ export function walkthroughTab(host: PrTabHost): TabScreen {
   return new ProducerTab<WalkthroughEntry>(host, {
     name: "walkthrough",
     folder: "walkthrough",
-    list: () => listWalkthroughs(host.repoSlug, host.pr),
+    list: () => listWalkthroughs(hostSources(host)),
     pickerText: walkthroughPickerText,
     view: (address, open, previous) => {
       const walkthrough = loadWalkthrough(address);
@@ -222,7 +343,7 @@ export function walkthroughTab(host: PrTabHost): TabScreen {
       const view = new WalkthroughView({
         walkthrough,
         sources,
-        subtitle: prContext(host.repoSlug, host.pr),
+        subtitle: address.split("/").slice(0, 3).join("/"),
         onQuit: host.onQuit,
         onOpen: (rev, file, line) => open(rev, file, line, walkthrough.base),
         drafts: host.walkthroughDrafts,
