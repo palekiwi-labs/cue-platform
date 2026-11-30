@@ -6,7 +6,7 @@ and cast with its terminal UI on the host.
 cue-platform ships in three parts:
 
 - **The flake** builds the tools: pi, cue, cue-agent, cast-mcp-client,
-  cue-review, cue-recall, gh, jq, the container tmux (with its window
+  cue-review, cue-recall, the container tmux (with its window
   picker) and the nvf-based nvim. `packages.<system>.default` bundles all of them; each
   is also exported on its own.
 - **The host tools**: cast (re-exported from the cast flake) and
@@ -41,7 +41,7 @@ package list.
 
 Keep `inputs.nixpkgs.follows`. With it, cue-platform and its own inputs
 (cue, cast) build against your nixpkgs, so shared packages
-such as tmux, gh and jq are the same versions as the rest of your shell.
+such as tmux and gh are the same versions as the rest of your shell.
 Without it they come from cue-platform's lock file. Pi is provided by
 nixpkgs's `pi-coding-agent` (currently 1.5.2), not llm-agents. A consumer
 that follows its own nixpkgs must provide that version too, or it can get a
