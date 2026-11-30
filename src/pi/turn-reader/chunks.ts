@@ -91,9 +91,14 @@ function listItemCode(source: string): string | undefined {
   return item && inlineContent(item.rest.trim())
 }
 
-/** Where a message's questions section starts among its chunks, and how many questions it holds. */
+/**
+ * Where a message's questions section starts among its chunks, the first
+ * chunk after its heading (the heading chunk itself when it holds text of its
+ * own), and how many questions it holds.
+ */
 export interface QuestionsSection {
   start: number
+  first: number
   count: number
 }
 
@@ -109,8 +114,9 @@ export function questionsSection(chunks: readonly SourceChunk[]): QuestionsSecti
   if (start < 0) return undefined
   const rest = chunks.slice(start + 1)
   const items = rest.filter((c) => c.indent === 0 && listMarker(c.text.split("\n")[0]!) !== undefined).length
-  const count = items || rest.length || (chunks[start]!.text.includes("\n") ? 1 : 0)
-  return count > 0 ? { start, count } : undefined
+  const own = chunks[start]!.text.includes("\n")
+  const count = items || rest.length || (own ? 1 : 0)
+  return count > 0 ? { start, first: own ? start : start + 1, count } : undefined
 }
 
 /**

@@ -231,7 +231,7 @@ export class TurnReader implements Component {
 
   private questionsStart(): number | undefined {
     const last = this.messages.at(-1)
-    return last === undefined ? undefined : questionsSection(sourceChunks(last))?.start
+    return last === undefined ? undefined : questionsSection(sourceChunks(last))?.first
   }
 
   /** The number of questions in the last message's questions section, or 0 without one. */
@@ -247,7 +247,8 @@ export class TurnReader implements Component {
 
   /**
    * Switch between the full view and the questions view, which shows only the
-   * questions section of the last message, on its first chunk at the top.
+   * questions section of the last message without its heading, on its first
+   * chunk at the top.
    * Leaving it restores the full view where it was. Flashes when the last
    * message has no questions section; ignored while composing.
    */

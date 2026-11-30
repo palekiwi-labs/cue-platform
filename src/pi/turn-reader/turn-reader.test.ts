@@ -983,7 +983,7 @@ describe("TurnReader questions view", () => {
     expect(foot(none.render(100))).not.toContain("n questions")
   })
 
-  test("n shows only the questions section of the last message, n again restores the view", () => {
+  test("n shows only the questions section of the last message without its heading, n again restores the view", () => {
     const reader = open(["earlier", last], new TurnComments(), 40)
     reader.toggle()
     reader.render(60)
@@ -991,12 +991,12 @@ describe("TurnReader questions view", () => {
     reader.move(1)
     expect(reader.toggleQuestions()).toBe(true)
     const q = reader.render(60)
-    expect(inner(q)).toEqual(["Questions", "1. first?", "2. second?"])
-    expect(reader.render(100)[0]).toContain("questions of last of 2 messages · chunk 1/3 · 2 questions")
+    expect(inner(q)).toEqual(["1. first?", "2. second?"])
+    expect(reader.render(100)[0]).toContain("questions of last of 2 messages · chunk 1/2 · 2 questions")
     expect(foot(q)).toContain("n full")
     expect(foot(q)).not.toContain("a last")
     reader.toggle()
-    expect(reader.render(100)[0]).toContain("chunk 1/3")
+    expect(reader.render(100)[0]).toContain("chunk 1/2")
     expect(reader.toggleQuestions()).toBe(true)
     expect(reader.render(100)[0]).toContain("all 2 messages · chunk 3/6")
   })
@@ -1005,8 +1005,6 @@ describe("TurnReader questions view", () => {
     const comments = new TurnComments()
     const reader = open([last], comments)
     reader.toggleQuestions()
-    reader.render(60)
-    reader.move(1)
     reader.render(60)
     reader.comment(new Editor({ terminal: { rows: 40 }, requestRender: () => {} } as never, { borderColor: id, selectList: {} as never }))
     reader.composeInput("x")
@@ -1038,7 +1036,13 @@ describe("TurnReader questions view", () => {
     const reader = open([last])
     reader.toggleFocus()
     reader.toggleQuestions()
-    expect(reader.spoken()).toEqual(["## Questions\n\n1. first?\n\n2. second?"])
+    expect(reader.spoken()).toEqual(["1. first?\n\n2. second?"])
+  })
+
+  test("a heading chunk with text of its own stays in the questions view", () => {
+    const reader = open(["plan\n\n## Questions\nOnly this?"])
+    reader.toggleQuestions()
+    expect(inner(reader.render(60))).toEqual(["Questions", "Only this?"])
   })
 
   test("switching turns leaves the questions view", () => {
