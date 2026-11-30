@@ -168,6 +168,7 @@ test("L links a context and the tab loads its run", async () => {
     f.host.compose = (_request, done) => done(" org/repo/build-ctx/task/x.md ");
     f.host.link = async (context) => {
       linked.push(context);
+      mkdirSync(join(store, "org/repo/review-pr-7"), { recursive: true });
       writeFileSync(join(store, "org/repo/review-pr-7/context.md"), `---\nrefs:\n- ${context}\n---\n`);
     };
     f.write("org/repo/build-ctx/review/runs/100/run.json", { head: f.head, base: f.head, state: "completed" });
