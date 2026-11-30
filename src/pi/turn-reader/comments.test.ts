@@ -1,5 +1,5 @@
 import { describe, expect, test } from "bun:test"
-import { appendReply, chunkKey, replyText, TurnComments } from "./comments"
+import { appendReply, chunkKey, replyText, TURN_NOTE, TurnComments } from "./comments"
 
 describe("TurnComments", () => {
   test("keeps one trimmed comment per chunk, replacing on save", () => {
@@ -92,6 +92,23 @@ describe("replyText", () => {
 
   test("is empty without comments", () => {
     expect(replyText(new TurnComments())).toBe("")
+  })
+
+  test("appends the note unquoted after the quoted comments", () => {
+    const c = new TurnComments()
+    c.save(TURN_NOTE, "", "overall: looks good")
+    c.save("0:0", "a", "why?")
+    expect(c.size).toBe(1)
+    expect(c.entries().map(([k]) => k)).toEqual(["0:0"])
+    expect(replyText(c)).toBe("> a\n\nwhy?\n\noverall: looks good")
+  })
+
+  test("a note alone is the whole reply, fenced when pasted on several lines", () => {
+    const c = new TurnComments()
+    c.save(TURN_NOTE, "", "just this")
+    expect(replyText(c)).toBe("just this")
+    c.save(TURN_NOTE, "", "$ ls\nout", true)
+    expect(replyText(c)).toBe("```text\n$ ls\nout\n```")
   })
 })
 

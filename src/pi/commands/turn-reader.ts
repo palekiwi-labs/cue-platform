@@ -21,6 +21,7 @@ import {
   NEXT_COMMENT_KEY,
   NEXT_HEADING_KEY,
   NEXT_TURN_KEY,
+  NOTE_KEY,
   PREV_COMMENT_KEY,
   PREV_HEADING_KEY,
   PREV_TURN_KEY,
@@ -66,14 +67,15 @@ function turnComments(key: string): TurnComments {
 }
 
 /**
- * Append the reply built from `comments` to the editor text. On success the
- * comments are cleared. Without comments nothing happens; on failure the
- * comments are kept. Both return false.
+ * Append the reply built from `comments` and the note to the editor text. On
+ * success they are cleared. Without either nothing happens; on failure they
+ * are kept. Both return false.
  */
 export function insertReply(ctx: ExtensionContext, comments: TurnComments): boolean {
   const reply = replyText(comments)
   if (reply === "") return false
   const n = comments.size
+  const note = comments.note() !== undefined
   try {
     const text = appendReply(ctx.ui.getEditorText(), reply)
     ctx.ui.setEditorText(text)
@@ -84,7 +86,8 @@ export function insertReply(ctx: ExtensionContext, comments: TurnComments): bool
     return false
   }
   comments.clear()
-  ctx.ui.notify(`Inserted ${n} comment${n === 1 ? "" : "s"} into the editor`, "info")
+  const what = [n > 0 ? `${n} comment${n === 1 ? "" : "s"}` : "", note ? "the note" : ""].filter((w) => w !== "")
+  ctx.ui.notify(`Inserted ${what.join(" and ")} into the editor`, "info")
   return true
 }
 
@@ -194,6 +197,7 @@ export async function openTurnReader(
           }
           else if (matchesKey(data, EDITOR_KEY)) return void openInEditor()
           else if (data === COMMENT_KEY) reader.comment(new Editor(tui, editorTheme))
+          else if (data === NOTE_KEY) reader.note(new Editor(tui, editorTheme))
           else if (data === DELETE_KEY) reader.deleteComment()
           else if (matchesKey(data, REPLY_KEY)) {
             if (insertReply(ctx, comments())) return close()

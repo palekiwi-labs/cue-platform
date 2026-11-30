@@ -265,6 +265,25 @@ describe("chunk comments in the reader", () => {
     expect(events).toEqual(["render", "backdrop hidden", "done"])
   })
 
+  test("i opens the note composer only on demand; enter appends the note after the comments", async () => {
+    const { ctx, keys, editor, notes, frames } = fakeCtx(commentTurn(), true, "draft")
+    keys.push("i", ...chars("overall"), ENTER, "c", ...chars("why"), ENTER, ENTER)
+    await openTurnReader(ctx)
+    expect(frames[0]!.at(-1)).toContain("enter save")
+    expect(editor.text).toBe("draft\n\n> one\n\nwhy\n\noverall")
+    expect(notes).toEqual(["Inserted 1 comment and the note into the editor"])
+  })
+
+  test("a note alone is enough to reply", async () => {
+    const { ctx, keys, editor, notes, events, rendered } = fakeCtx(commentTurn(), true)
+    keys.push("i", ...chars("just this"), ENTER, ENTER)
+    await openTurnReader(ctx)
+    expect(rendered().at(-1)).not.toContain("enter save")
+    expect(editor.text).toBe("just this")
+    expect(notes).toEqual(["Inserted the note into the editor"])
+    expect(events.at(-1)).toBe("done")
+  })
+
   test("enter in the comment composer saves the comment without inserting", async () => {
     const { ctx, keys, notes, editor, events, frames } = fakeCtx(commentTurn(), true, "draft")
     keys.push("c", ...chars("saved"), ENTER, "q")
