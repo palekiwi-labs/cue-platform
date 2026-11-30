@@ -57,6 +57,9 @@ async function setup(f: GitFixture, o: SetupOptions = {}) {
     openPath: (cwd, path, line, base) => opened.push(`${cwd === f.repo ? "pr" : cwd}|${path}:${line}|${base ?? "-"}`),
     showPopup: (content, _d, keys) => popups.push({ content, keys }),
     requestRender: () => renders++,
+    branch: null,
+    compose: (_request, done) => done(null),
+    link: async () => {},
   };
   const calls = { read: 0, refresh: 0 };
   const listeners = new Set<(event: FeedbackEvent) => void>();

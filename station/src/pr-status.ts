@@ -1,7 +1,7 @@
 import { spawnSync } from "node:child_process";
 import { readFileSync } from "node:fs";
 import { storeRoot, isDismissed, loadRun } from "./findings.js";
-import { listRuns } from "./pr-review.js";
+import { listRuns, prContext } from "./pr-review.js";
 import { listWalkthroughs } from "./walkthrough.js";
 
 export type RunState = "in progress" | "completed" | "incomplete" | "failed" | "aborted" | "interrupted" | "unknown";
@@ -124,8 +124,9 @@ export function countFindings(address: string, runId: string, store = storeRoot(
 }
 
 export function prReviewStatus(repoSlug: string, pr: number, windows: Windows, store = storeRoot()): PrReviewStatus | null {
-  const runs = listRuns(repoSlug, pr, store);
-  const walkthroughs = listWalkthroughs(repoSlug, pr, store).map((w) => w.id);
+  const sources = [{ context: prContext(repoSlug, pr), kind: "pr" as const }];
+  const runs = listRuns(sources, store);
+  const walkthroughs = listWalkthroughs(sources, store).map((w) => w.id);
   const status = deriveStatus({
     context: `review-pr-${pr}`,
     runs,
