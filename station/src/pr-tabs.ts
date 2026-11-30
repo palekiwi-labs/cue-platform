@@ -73,6 +73,11 @@ export function pickerTime(id: string, now = Date.now()): string {
   return `${stamp}  ${age(d.toISOString(), now).padStart(3)} ago`;
 }
 
+/** A run with something to show: verified, or finished with reviewer output. */
+export function runUsable(r: RunEntry): boolean {
+  return r.verified || r.state === "completed" || r.state === "incomplete";
+}
+
 function runState(r: RunEntry): string {
   const [label, color] = r.verified ? ["verified", C.add] : (RUN_STATE[r.state] ?? [r.state, C.dim]);
   return `${color}${label.padEnd(11)}`;
@@ -118,6 +123,7 @@ interface Producer<E extends { address: string }> {
   folder: string;
   list(): E[];
   pickerText(entries: E[], prHead: string): string;
+  shown?(entry: E): boolean;
   view(address: string, open: (head: string, file: string, line: number, base?: string) => void, previous?: TabScreen): TabScreen;
 }
 
@@ -144,8 +150,12 @@ class ProducerTab<E extends { address: string }> implements TabScreen {
       const entries = this.producer.list();
       const remembered = this.host.chosen.get(this.key);
       if (remembered !== undefined && entries.some((e) => e.address === remembered)) this.load(remembered);
-      else if (entries.length === 1) this.load(entries[0]!.address);
-      else this.pick(entries);
+      else {
+        const shown = this.shown(entries);
+        const candidates = shown.length > 0 ? shown : entries;
+        if (candidates.length === 1) this.load(candidates[0]!.address);
+        else this.pick(entries);
+      }
     } catch (e) {
       this.failure(e);
     }
@@ -171,18 +181,34 @@ class ProducerTab<E extends { address: string }> implements TabScreen {
     });
   }
 
-  private pick(entries = this.producer.list()): void {
+  private shown(entries: E[]): E[] {
+    const filter = this.producer.shown;
+    return filter === undefined ? entries : entries.filter((e) => filter(e));
+  }
+
+  private pick(entries = this.producer.list(), all = false): void {
     if (entries.length === 0) {
       const searched = hostSources(this.host).map((s) => `  ${s.context}/review/${this.producer.folder}/`);
       this.inner = this.notice([`no ${this.producer.name} in`, ...searched, "", "L link a context holding one"]);
       return;
     }
     if (!this.loaded) this.inner = this.notice([`no ${this.producer.name} chosen`, "", "P pick one"]);
-    const keys = Object.fromEntries(
-      entries.slice(0, PICK_KEYS.length).map((e, i) => [PICK_KEYS[i]!, () => this.load(e.address)]),
+    const shown = this.shown(entries);
+    const listed = all || shown.length === 0 ? entries : shown;
+    const hidden = entries.length - listed.length;
+    const keys: Record<string, () => void> = Object.fromEntries(
+      listed.slice(0, PICK_KEYS.length).map((e, i) => [PICK_KEYS[i]!, () => this.load(e.address)]),
     );
-    const text = this.producer.pickerText(entries, this.host.prHead);
-    this.host.showPopup({ title: this.producer.name, text, footer: "green sha = PR head · other key cancel" }, true, keys);
+    let toggle = "";
+    if (hidden > 0) {
+      keys.A = () => this.pick(entries, true);
+      toggle = `A show ${hidden} hidden · `;
+    } else if (all && shown.length < entries.length) {
+      keys.A = () => this.pick(entries, false);
+      toggle = "A hide unusable · ";
+    }
+    const text = this.producer.pickerText(listed, this.host.prHead);
+    this.host.showPopup({ title: this.producer.name, text, footer: `${toggle}green sha = PR head · other key cancel` }, true, keys);
   }
 
   private load(address: string, refresh = false): void {
@@ -268,6 +294,7 @@ export function findingsTab(host: PrTabHost): TabScreen {
     folder: "runs",
     list: () => listRuns(hostSources(host)),
     pickerText: runPickerText,
+    shown: runUsable,
     view: (address, open, previous) => {
       const run = loadRun(address);
       requireHead(host.repo, run.head);
