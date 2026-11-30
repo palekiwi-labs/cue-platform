@@ -19,7 +19,7 @@ import type { PrSummary } from "../src/source.js";
 const win = (context: string, run: string, state: string, busy = true) => ({ context, run, state, busy });
 
 const input = (over: Partial<StatusInput>): StatusInput => ({
-  context: "review-pr-7",
+  contexts: ["o/r/review-pr-7"],
   runs: [],
   windows: { ok: true, windows: [] },
   findings: () => null,
@@ -109,12 +109,25 @@ function store(): string {
 
 test("prReviewStatus reads runs, open findings and walkthroughs from the store", () => {
   const root = store();
-  const s = prReviewStatus("o/r", 7, { ok: true, windows: [] }, root);
+  const s = prReviewStatus("o/r", 7, null, { ok: true, windows: [] }, root);
   assert.ok(s !== null);
   assert.equal(s.latest, "completed");
   assert.deepEqual(s.findings, [{ runId: "1700000000", open: 2, total: 5 }]);
   assert.deepEqual(s.walkthroughs, ["w1"]);
-  assert.equal(prReviewStatus("o/r", 8, { ok: true, windows: [] }, root), null);
+  assert.equal(prReviewStatus("o/r", 8, null, { ok: true, windows: [] }, root), null);
+});
+
+test("prReviewStatus counts runs in the head branch context and its live windows", () => {
+  const root = store();
+  const run = join(root, "o/r/review-feat-x/review/runs/1700000100");
+  mkdirSync(run, { recursive: true });
+  writeFileSync(join(run, "run.json"), JSON.stringify({ state: "running", head: "abc" }));
+  const windows: Windows = { ok: true, windows: [win("review-feat-x", "1700000100", "running")] };
+  const s = prReviewStatus("o/r", 8, "feat/x", windows, root);
+  assert.ok(s !== null);
+  assert.equal(s.inProgress, true);
+  assert.deepEqual(s.runs.map((r) => [r.runId, r.state]), [["1700000100", "in progress"]]);
+  assert.equal(prReviewStatus("o/r", 8, "feat/y", { ok: true, windows: [] }, root), null);
 });
 
 const status = (over: Partial<PrReviewStatus>): PrReviewStatus => ({
@@ -191,7 +204,7 @@ test("ReviewStatuses polls only while a review is in progress", async () => {
   let set = new Map<number, PrReviewStatus>();
   const windows: Windows = { ok: true, windows: [] };
   const s = new ReviewStatuses(
-    { numbers: () => [1, 2], setStatuses: (m) => (set = m) },
+    { targets: () => [{ number: 1, branch: null }, { number: 2, branch: null }], setStatuses: (m) => (set = m) },
     "o/r",
     () => {},
     (n) => {

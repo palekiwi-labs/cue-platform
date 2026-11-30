@@ -513,7 +513,7 @@ function showPrs(repo: string, home: HomeOptions): void {
   const statuses = new ReviewStatuses(list, repoSlug(repo), () => router.tui.requestRender());
   let listed = "";
   const live = new LivePrs(list, sourceFeed(source), () => {
-    const now = list.numbers().join(",");
+    const now = list.targets().map((t) => t.number).join(",");
     if (now !== listed) {
       listed = now;
       statuses.refresh();
