@@ -27,7 +27,7 @@ import { loadComments, loadFolds, loadWalkthroughComments, saveComments, saveFol
 import { currentWalkthrough, findingsTab, type PrTabHost, walkthroughTab } from "./pr-tabs.js";
 import { WalkthroughDrafts } from "./walkthrough-comments.js";
 import { Drafts } from "./drafts.js";
-import { prContext } from "./pr-review.js";
+import { linkContext, prContext, reviewSources } from "./pr-review.js";
 import { TabsScreen } from "./tabs.js";
 import { ActivityView } from "./activity-view.js";
 import { type ActivityFeed, followActivity } from "./activity-source.js";
@@ -249,7 +249,7 @@ function prTabs(
   const walkthroughDrafts = new WalkthroughDrafts(
     loadWalkthroughComments(review.key),
     (state) => saveWalkthroughComments(review.key, state),
-    () => currentWalkthrough(review.repo, pr, chosen),
+    () => currentWalkthrough(reviewSources(review.repo, pr, review.branch), pr, chosen),
     (request, done) => router.compose(request, done),
   );
   drafts.register("walkthrough", walkthroughDrafts);
@@ -257,12 +257,15 @@ function prTabs(
     repo,
     repoSlug: review.repo,
     pr,
+    branch: review.branch,
     prHead: review.packet.head_sha,
     prWorktree: review.repoPath,
     chosen,
     onQuit,
     openPath: (cwd, path, line, base) => openPath(router.tui, cwd, path, line, base),
     showPopup: (content, dismissable, keys) => router.showPopup(content, dismissable, keys),
+    compose: (request, done) => router.compose(request, done),
+    link: (context) => linkContext(repo, pr, context),
     walkthroughDrafts,
     drafts,
   };
