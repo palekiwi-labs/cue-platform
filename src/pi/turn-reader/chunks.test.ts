@@ -174,12 +174,12 @@ describe("questionsSection", () => {
 
   test("starts at the last Questions heading of any level or case and counts its list items", () => {
     const source = "# Questions\n\nold\n\nplan\n\n### questions ###\n\n1. one?\n   more\n2. two?\n   - sub\n3. three?"
-    expect(section(source)).toEqual({ start: 3, count: 3 })
+    expect(section(source)).toEqual({ start: 3, first: 4, count: 3 })
   })
 
   test("without list items counts the chunks after the heading", () => {
-    expect(section("x\n\n## Questions\n\nFirst?\n\nSecond?")).toEqual({ start: 1, count: 2 })
-    expect(section("x\n\n## Questions\nOnly this?")).toEqual({ start: 1, count: 1 })
+    expect(section("x\n\n## Questions\n\nFirst?\n\nSecond?")).toEqual({ start: 1, first: 2, count: 2 })
+    expect(section("x\n\n## Questions\nOnly this?")).toEqual({ start: 1, first: 1, count: 1 })
   })
 
   test("ignores bold lines, other titles, fenced and quoted headings, and an empty section", () => {
