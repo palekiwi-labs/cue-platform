@@ -94,13 +94,13 @@ describe("replyText", () => {
     expect(replyText(new TurnComments())).toBe("")
   })
 
-  test("appends the note unquoted after the quoted comments", () => {
+  test("appends the note unquoted after the quoted comments and a rule", () => {
     const c = new TurnComments()
     c.save(TURN_NOTE, "", "overall: looks good")
     c.save("0:0", "a", "why?")
     expect(c.size).toBe(1)
     expect(c.entries().map(([k]) => k)).toEqual(["0:0"])
-    expect(replyText(c)).toBe("> a\n\nwhy?\n\noverall: looks good")
+    expect(replyText(c)).toBe("> a\n\nwhy?\n\n---\n\noverall: looks good")
   })
 
   test("a note alone is the whole reply, fenced when pasted on several lines", () => {

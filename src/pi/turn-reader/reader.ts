@@ -165,7 +165,7 @@ interface Body {
  * every chunk but the focused one is dimmed; ctrl+up and ctrl+down jump
  * between headings, { and } between commented chunks. Each chunk
  * may carry one draft comment, shown under it, and the turn one free-text
- * note, shown after the last message; both are composed in an editor at the
+ * note, shown after the last message below a rule; both are composed in an editor at the
  * bottom of the reader. `showTurn` swaps in another turn with its own
  * comments; the header shows the turn's position when one is given.
  */
@@ -378,7 +378,11 @@ export class TurnReader implements Component {
     })
     const note = this.comments.note()
     if (note) {
-      if (body.lines.length > 0) push("")
+      if (body.lines.length > 0) {
+        push("")
+        push(rule)
+        push("")
+      }
       body.note = body.lines.length
       const noteLabel = gutter + this.theme.fg("border", NOTE_LABEL)
       push(noteLabel, -1, noteLabel)

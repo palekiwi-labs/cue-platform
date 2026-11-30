@@ -106,14 +106,14 @@ function verbatim(comment: ChunkComment): string {
 
 /**
  * Reply text: each commented chunk quoted, followed by its comment, in turn
- * order, then the note unquoted. A multi-line comment or note that was
+ * order, then the note unquoted, after a `---` rule when there are comments. A multi-line comment or note that was
  * pasted, or that has lines Markdown would reformat, is fenced as text so it
  * is kept verbatim.
  */
 export function replyText(comments: TurnComments): string {
   const parts = comments.entries().map(([, c]) => `${quoted(c.quote)}\n\n${verbatim(c)}`)
   const note = comments.note()
-  if (note) parts.push(verbatim(note))
+  if (note) parts.push(parts.length > 0 ? `---\n\n${verbatim(note)}` : verbatim(note))
   return parts.join("\n\n")
 }
 

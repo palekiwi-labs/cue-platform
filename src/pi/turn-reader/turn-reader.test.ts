@@ -679,7 +679,7 @@ describe("TurnReader chunk comments", () => {
     expect(last.some((l) => l.includes("on b1"))).toBe(true)
   })
 
-  test("i composes a note on the whole turn, shown after the last chunk, never dimmed", () => {
+  test("i composes a note on the whole turn, shown after the last chunk below a rule, never dimmed", () => {
     const comments = new TurnComments()
     const reader = open(["one\n\ntwo"], comments)
     expect(reader.note(editor())).toBe(true)
@@ -696,6 +696,8 @@ describe("TurnReader chunk comments", () => {
       "│  one" + " ".repeat(53) + "│",
       "│" + " ".repeat(58) + "│",
       "│  two" + " ".repeat(53) + "│",
+      "│" + " ".repeat(58) + "│",
+      "│  ---" + " ".repeat(53) + "│",
       "│" + " ".repeat(58) + "│",
       "│  ┃ note" + " ".repeat(50) + "│",
       "│  ┃ overall" + " ".repeat(47) + "│",
