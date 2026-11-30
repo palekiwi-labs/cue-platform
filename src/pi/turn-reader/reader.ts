@@ -615,7 +615,7 @@ export class TurnReader implements Component {
 
     const n = this.messages.length
     const mode = this.questions
-      ? n === 1 ? "questions" : `questions of last of ${n} messages`
+      ? "QUESTIONS"
       : n === 1 ? "1 message" : this.all ? `all ${n} messages` : `last of ${n} messages`
     const chunk = this.focus && chunks.length > 0 ? ` · chunk ${this.current + 1}/${chunks.length}` : ""
     const count = this.comments.size

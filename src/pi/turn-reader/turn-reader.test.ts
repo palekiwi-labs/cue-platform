@@ -992,7 +992,7 @@ describe("TurnReader questions view", () => {
     expect(reader.toggleQuestions()).toBe(true)
     const q = reader.render(60)
     expect(inner(q)).toEqual(["1. first?", "2. second?"])
-    expect(reader.render(100)[0]).toContain("questions of last of 2 messages · chunk 1/2 · 2 questions")
+    expect(reader.render(100)[0]).toContain("latest turn · QUESTIONS · chunk 1/2 · 2 questions")
     expect(foot(q)).toContain("n full")
     expect(foot(q)).not.toContain("a last")
     reader.toggle()
