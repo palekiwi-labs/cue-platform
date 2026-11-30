@@ -270,7 +270,7 @@ describe("chunk comments in the reader", () => {
     keys.push("i", ...chars("overall"), ENTER, "c", ...chars("why"), ENTER, ENTER)
     await openTurnReader(ctx)
     expect(frames[0]!.at(-1)).toContain("enter save")
-    expect(editor.text).toBe("draft\n\n> one\n\nwhy\n\noverall")
+    expect(editor.text).toBe("draft\n\n> one\n\nwhy\n\n---\n\noverall")
     expect(notes).toEqual(["Inserted 1 comment and the note into the editor"])
   })
 
