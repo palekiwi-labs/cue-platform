@@ -1,9 +1,8 @@
 import { truncateToWidth, visibleWidth } from "@earendil-works/pi-tui"
 import { type Link, type StoreArtifact, taskGraph } from "../task-graph/graph"
 import { STATUSES } from "../lib/mutations"
-import { faint, readerHeight } from "../turn-reader/reader"
+import { readerHeight } from "../turn-reader/reader"
 import {
-  finished,
   type TaskRow,
   KIND_COLORS,
   PRIORITY_COLORS,
@@ -163,8 +162,7 @@ export class TaskReader {
     const name = selected || isActive || header ? t.bold(slug) : slug
     const gap = " ".repeat(Math.max(1, inner - visibleWidth(left) - visibleWidth(slug) - visibleWidth(mark) - task.status.length))
     const line = `${left}${name}${mark}${gap}${status}`
-    if (selected) return t.bg("selectedBg", line)
-    return header || (isActive && !finished(task)) ? line : faint(line)
+    return selected ? t.bg("selectedBg", line) : line
   }
 
   private graph(task: TaskRow) {
