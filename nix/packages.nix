@@ -12,9 +12,6 @@ let
 in
 {
   pi = pkgs.pi-coding-agent;
-  # gh is called from PATH by cue-review. jq has no shipped caller since
-  # the cue-log-compact skill was retired; kept for agent shells.
-  inherit (pkgs) gh jq;
   cue-review = import ./cue-review { inherit pkgs; };
   cue-supervisor = import ./cue-supervisor.nix { inherit pkgs; };
   # Called by the pi cue-recall tool; resolves scope through cue.

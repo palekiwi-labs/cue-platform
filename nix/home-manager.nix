@@ -1,3 +1,4 @@
+{ packages }:
 {
   config,
   lib,
@@ -6,7 +7,9 @@
 }:
 let
   inherit (lib) mkDefault mkOption types;
-  cfg = config.programs.cue-supervisor;
+  cfg = config.programs.cue-platform;
+  sup = cfg.supervisor;
+  flakePackages = packages.${pkgs.stdenv.hostPlatform.system};
 
   thinking = types.enum [
     "off"
@@ -108,9 +111,9 @@ let
     // withValue "timeoutSec" a.timeoutSec;
 
   roster = {
-    inherit (cfg) timeoutSec;
-    models = lib.mapAttrs (_: m: { inherit (m) id; } // withValue "thinking" m.thinking) cfg.models;
-    agents = lib.mapAttrs rosterAgent cfg.agents;
+    inherit (sup) timeoutSec;
+    models = lib.mapAttrs (_: m: { inherit (m) id; } // withValue "thinking" m.thinking) sup.models;
+    agents = lib.mapAttrs rosterAgent sup.agents;
   };
 
   agentAssertions = lib.flatten (
@@ -119,29 +122,29 @@ let
       [
         {
           assertion = a.systemPrompt == null || a.systemPromptFile == null;
-          message = "programs.cue-supervisor.agents.${name}: set systemPrompt or systemPromptFile, not both";
+          message = "programs.cue-platform.supervisor.agents.${name}: set systemPrompt or systemPromptFile, not both";
         }
         {
           assertion = a.systemPromptFile == null || inStore (storePath a.systemPromptFile);
-          message = "programs.cue-supervisor.agents.${name}.systemPromptFile must be a path literal or store path, got ${toString a.systemPromptFile}";
+          message = "programs.cue-platform.supervisor.agents.${name}.systemPromptFile must be a path literal or store path, got ${toString a.systemPromptFile}";
         }
         {
           assertion = lib.unique a.models == a.models;
-          message = "programs.cue-supervisor.agents.${name}.models lists an alias twice";
+          message = "programs.cue-platform.supervisor.agents.${name}.models lists an alias twice";
         }
       ]
       ++ map (alias: {
-        assertion = cfg.models ? ${alias};
-        message = "programs.cue-supervisor.agents.${name}.models: unknown model alias ${alias}";
+        assertion = sup.models ? ${alias};
+        message = "programs.cue-platform.supervisor.agents.${name}.models: unknown model alias ${alias}";
       }) a.models
       ++ map (ext: {
         assertion = inStore (storePath ext);
-        message = "programs.cue-supervisor.agents.${name}.extensions: ${toString ext} is not a store path";
+        message = "programs.cue-platform.supervisor.agents.${name}.extensions: ${toString ext} is not a store path";
       }) a.extensions
-    ) cfg.agents
+    ) sup.agents
   );
 
-  natsExtension = "${import ./pi-nats-extension.nix { inherit pkgs; }}/index.js";
+  natsExtension = "${flakePackages.pi-nats-extension}/index.js";
 
   readOnlyTools = [
     "read"
@@ -271,39 +274,140 @@ let
       extensions = [ natsExtension ];
     };
   };
+  quoteEnvironment =
+    name: value:
+    let
+      entry = "${name}=${value}";
+    in
+    if lib.hasInfix " " entry then "\"${entry}\"" else entry;
+
+  servicePath = lib.concatStringsSep ":" (
+    [
+      "${config.home.profileDirectory}/bin"
+      "/run/wrappers/bin"
+      "/run/current-system/sw/bin"
+    ]
+    ++ [
+      (lib.makeBinPath [
+        pkgs.bash
+        pkgs.bun
+        pkgs.coreutils
+        pkgs.curl
+        pkgs.git
+        pkgs.nix
+        pkgs.nodejs
+        pkgs.systemd
+      ])
+    ]
+  );
+
+  serviceEnvironment = {
+    CUE_STORE = sup.store;
+    CUE_SUPERVISOR_STATE = sup.stateDir;
+    NIX_PROFILES = "/nix/var/nix/profiles/default /run/current-system/sw";
+    NIX_USER_PROFILE_DIR = "/nix/var/nix/profiles/per-user/${config.home.username}";
+    PATH = servicePath;
+  }
+  // sup.environment;
 in
 {
-  options.programs.cue-supervisor = {
-    enable = lib.mkEnableOption "the cue-supervisor agent roster";
-    timeoutSec = mkOption {
-      type = types.ints.positive;
-      default = 900;
-      description = "Run timeout for agents that do not set their own.";
+  options.programs.cue-platform = {
+    enable = lib.mkEnableOption "the cue-platform tools";
+
+    packages = mkOption {
+      type = types.listOf types.package;
+      default = with flakePackages; [
+        pi
+        cue
+        cue-agent
+        cue-recall
+        cue-review
+        station
+      ];
+      defaultText = lib.literalExpression "[ pi cue cue-agent cue-recall cue-review station ]";
+      description = "Platform tools installed into the user profile; the supervisor package is added by supervisor.enable.";
     };
-    models = mkOption {
-      type = types.attrsOf model;
-      default = { };
-      description = "Model aliases by name.";
-    };
-    agents = mkOption {
-      type = types.attrsOf (types.submodule agent);
-      default = { };
-      description = "Agents by name.";
-    };
-    rosterFile = mkOption {
-      type = types.path;
-      readOnly = true;
-      description = "The generated roster, linked to ~/.config/cue-platform/agents.json.";
+
+    supervisor = {
+      enable = lib.mkEnableOption "the cue-supervisor daemon and its agent roster" // {
+        default = true;
+      };
+      package = mkOption {
+        type = types.package;
+        default = flakePackages.cue-supervisor;
+        defaultText = lib.literalExpression "cue-platform.packages.\${system}.cue-supervisor";
+        description = "The cue-supervisor package; installed and run by the user service.";
+      };
+      store = mkOption {
+        type = types.str;
+        default = "${config.home.homeDirectory}/cue";
+        defaultText = lib.literalExpression "\"\${config.home.homeDirectory}/cue\"";
+        description = "Cue store the daemon and its runs use (CUE_STORE).";
+      };
+      stateDir = mkOption {
+        type = types.str;
+        default = "${config.xdg.stateHome}/cue-supervisor";
+        defaultText = lib.literalExpression "\"\${config.xdg.stateHome}/cue-supervisor\"";
+        description = "Daemon state directory (CUE_SUPERVISOR_STATE).";
+      };
+      environment = mkOption {
+        type = types.attrsOf types.str;
+        default = { };
+        description = "Extra environment for the daemon and its runs; overrides the module's own variables.";
+      };
+      environmentFiles = mkOption {
+        type = types.listOf (types.either types.path types.str);
+        default = [ ];
+        description = "systemd EnvironmentFile entries for the daemon, in order; later files override earlier ones.";
+      };
+      timeoutSec = mkOption {
+        type = types.ints.positive;
+        default = 900;
+        description = "Run timeout for agents that do not set their own.";
+      };
+      models = mkOption {
+        type = types.attrsOf model;
+        default = { };
+        description = "Model aliases by name.";
+      };
+      agents = mkOption {
+        type = types.attrsOf (types.submodule agent);
+        default = { };
+        description = "Agents by name.";
+      };
+      rosterFile = mkOption {
+        type = types.path;
+        readOnly = true;
+        description = "The generated roster, linked to ~/.config/cue-platform/agents.json.";
+      };
     };
   };
 
-  config = lib.mkIf cfg.enable {
-    programs.cue-supervisor = {
-      rosterFile = pkgs.writeText "cue-platform-agents.json" (builtins.toJSON roster);
-      models = lib.mapAttrs (_: lib.mapAttrs (_: mkDefault)) defaultModels;
-      agents = lib.mapAttrs (_: lib.mapAttrs (_: mkDefault)) defaultAgents;
-    };
-    assertions = agentAssertions;
-    xdg.configFile."cue-platform/agents.json".source = cfg.rosterFile;
-  };
+  config = lib.mkIf cfg.enable (
+    lib.mkMerge [
+      { home.packages = cfg.packages; }
+      (lib.mkIf sup.enable {
+        programs.cue-platform.supervisor = {
+          rosterFile = pkgs.writeText "cue-platform-agents.json" (builtins.toJSON roster);
+          models = lib.mapAttrs (_: lib.mapAttrs (_: mkDefault)) defaultModels;
+          agents = lib.mapAttrs (_: lib.mapAttrs (_: mkDefault)) defaultAgents;
+        };
+        assertions = agentAssertions;
+        home.packages = [ sup.package ];
+        xdg.configFile."cue-platform/agents.json".source = sup.rosterFile;
+        systemd.user.services.cue-supervisor = {
+          Unit.Description = "Cue run supervisor";
+          Install.WantedBy = [ "default.target" ];
+          Service = {
+            ExecStart = "${lib.getExe sup.package} daemon";
+            EnvironmentFile = map toString sup.environmentFiles;
+            Environment = lib.mapAttrsToList quoteEnvironment serviceEnvironment;
+            Restart = "on-failure";
+            RestartSec = "5s";
+            UMask = "0077";
+          };
+        };
+      })
+    ]
+  );
 }

@@ -17,6 +17,7 @@
 
   outputs =
     {
+      self,
       nixpkgs,
       flake-utils,
       nvf,
@@ -25,7 +26,7 @@
       ...
     }:
     {
-      homeModules.cue-supervisor = ./nix/home-manager.nix;
+      homeModules.cue-platform = import ./nix/home-manager.nix { inherit (self) packages; };
     }
     // flake-utils.lib.eachDefaultSystem (
       system:
