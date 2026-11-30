@@ -221,8 +221,8 @@ export class PrsView implements Component {
     this.statuses = statuses;
   }
 
-  numbers(): number[] {
-    return this.prs.map((p) => p.number);
+  targets(): { number: number; branch: string | null }[] {
+    return this.prs.map((p) => ({ number: p.number, branch: p.headRef }));
   }
 
   sortBy(): PrSort {

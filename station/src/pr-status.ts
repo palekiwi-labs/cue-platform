@@ -1,7 +1,7 @@
 import { spawnSync } from "node:child_process";
 import { readFileSync } from "node:fs";
 import { storeRoot, isDismissed, loadRun } from "./findings.js";
-import { listRuns, prContext } from "./pr-review.js";
+import { listRuns, reviewSources } from "./pr-review.js";
 import { listWalkthroughs } from "./walkthrough.js";
 
 export type RunState = "in progress" | "completed" | "incomplete" | "failed" | "aborted" | "interrupted" | "unknown";
@@ -82,7 +82,7 @@ export function runState(state: string): RunState {
 }
 
 export interface StatusInput {
-  context: string;
+  contexts: string[];
   runs: { runId: string; state: string; verified: boolean }[];
   windows: Windows;
   findings: (runId: string) => FindingsCount | null;
@@ -90,8 +90,8 @@ export interface StatusInput {
 }
 
 export function deriveStatus(input: StatusInput): PrReviewStatus {
-  const name = contextName(input.context);
-  const mine = input.windows.ok ? input.windows.windows.filter((w) => w.context === name || w.context === input.context) : [];
+  const names = new Set(input.contexts.flatMap((c) => [c, contextName(c)]));
+  const mine = input.windows.ok ? input.windows.windows.filter((w) => names.has(w.context)) : [];
   const liveRuns = new Set(mine.filter(live).map((w) => w.run));
   const runs: RunStatus[] = input.runs.map((r) => {
     let state: RunState;
@@ -123,12 +123,18 @@ export function countFindings(address: string, runId: string, store = storeRoot(
   }
 }
 
-export function prReviewStatus(repoSlug: string, pr: number, windows: Windows, store = storeRoot()): PrReviewStatus | null {
-  const sources = [{ context: prContext(repoSlug, pr), kind: "pr" as const }];
+export function prReviewStatus(
+  repoSlug: string,
+  pr: number,
+  branch: string | null,
+  windows: Windows,
+  store = storeRoot(),
+): PrReviewStatus | null {
+  const sources = reviewSources(repoSlug, pr, branch, store);
   const runs = listRuns(sources, store);
   const walkthroughs = listWalkthroughs(sources, store).map((w) => w.id);
   const status = deriveStatus({
-    context: `review-pr-${pr}`,
+    contexts: sources.map((s) => s.context),
     runs,
     windows,
     findings: (runId) => {
@@ -144,7 +150,7 @@ export function prReviewStatus(repoSlug: string, pr: number, windows: Windows, s
 export const POLL_MS = 5000;
 
 export interface StatusTarget {
-  numbers: () => number[];
+  targets: () => { number: number; branch: string | null }[];
   setStatuses: (statuses: Map<number, PrReviewStatus>) => void;
 }
 
@@ -160,8 +166,8 @@ export class ReviewStatuses {
     private readonly target: StatusTarget,
     private readonly repoSlug: string,
     private readonly render: () => void,
-    private readonly read: (pr: number, windows: Windows) => PrReviewStatus | null =
-      (pr, windows) => prReviewStatus(repoSlug, pr, windows),
+    private readonly read: (pr: number, branch: string | null, windows: Windows) => PrReviewStatus | null =
+      (pr, branch, windows) => prReviewStatus(repoSlug, pr, branch, windows),
     private readonly windows: () => Windows = tmuxWindows,
     private readonly pollMs = POLL_MS,
   ) {}
@@ -172,9 +178,9 @@ export class ReviewStatuses {
     this.timer = undefined;
     const windows = this.windows();
     const statuses = new Map<number, PrReviewStatus>();
-    for (const n of this.target.numbers()) {
-      const s = this.read(n, windows);
-      if (s !== null) statuses.set(n, s);
+    for (const { number, branch } of this.target.targets()) {
+      const s = this.read(number, branch, windows);
+      if (s !== null) statuses.set(number, s);
     }
     this.target.setStatuses(statuses);
     this.render();
