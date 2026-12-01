@@ -45,6 +45,11 @@ function trimBlank(lines: string[]): string[] {
   return lines.slice(a, b)
 }
 
+/** `markdown` with the ` (#anchor)` suffix of in-page links dropped, keeping other link URLs. */
+export function anchorlessTheme(markdown: MarkdownTheme): MarkdownTheme {
+  return { ...markdown, linkUrl: (text) => (/^\s*\(#/.test(text) ? "" : markdown.linkUrl(text)) }
+}
+
 function renderChunk(chunk: SourceChunk, inner: number, markdown: MarkdownTheme): string[] {
   const indent = Math.min(chunk.indent, Math.max(0, inner - 1))
   const pad = " ".repeat(indent)
@@ -194,14 +199,18 @@ export class TurnReader implements Component {
 
   constructor(
     private theme: ReaderTheme,
-    private markdown: MarkdownTheme,
+    markdown: MarkdownTheme,
     private messages: readonly string[],
     private rows: () => number,
     private running = false,
     private speakable = false,
     private comments = new TurnComments(),
     private position?: TurnPosition,
-  ) {}
+  ) {
+    this.markdown = anchorlessTheme(markdown)
+  }
+
+  private markdown: MarkdownTheme
 
   /**
    * Show another turn with its own comments, keeping the last or all
