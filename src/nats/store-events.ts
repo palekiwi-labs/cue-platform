@@ -1,4 +1,4 @@
-export const STORE_EVENTS = ["artifact_create", "artifact_update", "context_create", "log_entry_add", "task_set"] as const
+export const STORE_EVENTS = ["artifact_create", "artifact_update", "context_create", "log_entry_add", "task_set", "session_handover"] as const
 export type StoreEventName = typeof STORE_EVENTS[number]
 
 export interface StoreEvent {
@@ -16,12 +16,14 @@ export interface StoreEvent {
   depth: number
   actor?: string
   summary?: string
-  /** task_set only: the session whose active task was set. */
+  /** task_set: the session whose active task was set; session_handover: the successor. */
   session_id?: string
   /** task_set only: always "session"; the event names a session's focus. */
   scope?: "session"
   /** task_set only: why the task was set. */
   reason?: "selection" | "session_birth"
+  /** session_handover only: the hand-off trace given to the successor. */
+  handoff?: string
 }
 
 export const TASK_SET_REASONS = ["selection", "session_birth"] as const
@@ -80,6 +82,13 @@ export function parseStoreEvent(value: unknown, context: string): StoreEvent | u
     if (typeof e.session_id !== "string" || !ID.test(e.session_id)) return
     if (e.address.split("/")[3] !== "task") return
   }
+  if (e.event === "session_handover") {
+    if (typeof e.session_id !== "string" || !ID.test(e.session_id)) return
+    if (e.origin_session === null) return
+    if (e.address.split("/")[3] !== "task") return
+    if (!isAddress(e.handoff) || !e.handoff.startsWith(`${context}/trace/handoff-`)) return
+    if (e.handoff.split("/").length !== 5) return
+  }
   return e as unknown as StoreEvent
 }
 
@@ -96,6 +105,7 @@ const VERBS: Record<StoreEventName, string> = {
   context_create: "created",
   log_entry_add: "logged",
   task_set: "set active task",
+  session_handover: "handed over",
 }
 
 /** Whether the event was written by this session's agent, which already knows about it. */
@@ -107,6 +117,10 @@ export function storeEventLine(event: StoreEvent, currentSessionId?: string): st
   if (event.event === "task_set") {
     const who = event.session_id && event.session_id !== currentSessionId ? ` (${event.session_id})` : ""
     return `[cue] set active task: ${event.address}${who}`
+  }
+  if (event.event === "session_handover") {
+    return `[${event.actor ?? "cue"}] handed over: ${event.address} ` +
+      `(${event.origin_session} -> ${event.session_id}, ${event.handoff})`
   }
   const summary = event.event === "artifact_update" ? clean(event.summary) : undefined
   return `[${event.actor ?? "cue"}] ${VERBS[event.event]}: ${event.address}${summary ? ` (${summary})` : ""}`

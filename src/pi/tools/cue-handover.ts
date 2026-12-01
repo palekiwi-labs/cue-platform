@@ -4,8 +4,11 @@ import { tmpdir } from "node:os"
 import { join } from "node:path"
 import type { ExtensionAPI, ToolDefinition } from "@earendil-works/pi-coding-agent"
 import { Type } from "typebox"
+import type { SessionHandoverData } from "../../nats/handover-events"
+import { AGENT_ACTOR } from "../../nats/store-events"
 import { agentEnv } from "../agent-actor"
 import { injectArgs } from "../commands/context-inject"
+import { recordActivity } from "../lib/activity"
 import { provenanceFlags } from "../lib/cue-args"
 import { runCue } from "../lib/cue-exec"
 import { normalizeTaskAddress, taskContextOf, taskSlug } from "../lib/session-task"
@@ -114,7 +117,10 @@ export interface HandoverArgs {
 export interface HandoverCtx {
   cwd: string
   hasUI: boolean
-  ui: { confirm(title: string, message: string): Promise<boolean> }
+  ui: {
+    confirm(title: string, message: string): Promise<boolean>
+    notify(message: string, level?: "info" | "warning" | "error"): void
+  }
   sessionManager: { getSessionId(): string }
 }
 
@@ -153,7 +159,10 @@ function isDir(path: string): boolean {
  * Hand over to a successor session: after the operator confirms, save
  * the hand-off trace in the task's context and open pi in a background
  * tmux window with the task and the hand-off injected and the prompt
- * submitted. Throws when a check fails or pi exits within LIVENESS_MS.
+ * submitted. Once the successor survives LIVENESS_MS, records a
+ * session_handover activity in the task's context and emits
+ * `cue:session-handover` for the NATS publisher. Throws when a check
+ * fails or pi exits within LIVENESS_MS.
  */
 export async function handover(
   pi: ExtensionAPI,
@@ -233,6 +242,22 @@ export async function handover(
         `successor not started; hand-off ${handoff} saved`,
     )
   }
+  const from = ctx.sessionManager.getSessionId()
+  await recordActivity(pi, ctx, context, "session_handover", {
+    task,
+    handoff,
+    from,
+    to: launch.sessionId,
+    pane,
+    dir,
+  })
+  pi.events.emit("cue:session-handover", {
+    task,
+    handoff,
+    from,
+    to: launch.sessionId,
+    actor: AGENT_ACTOR,
+  } satisfies SessionHandoverData)
   return {
     text:
       `Started successor session ${launch.sessionId} in pane ${pane} (${dir}, not focused) ` +
