@@ -42,8 +42,7 @@ describe("ThresholdsPopup render", () => {
     expect(lines.every((l) => visibleWidth(l) === width)).toBe(true)
     const text = lines.join("\n")
     expect(text).toContain("window 200,000 · usage 50,000 (25%)")
-    expect(text).toContain("> caution    80,000   40%")
-    expect(text).toContain("  soft      100,000   50%")
+    expect(text).toContain("> soft      100,000   50%")
     expect(text).toContain("  hard      140,000   70%")
     expect(lines.at(-1)).toContain("enter apply")
     expect(lines.at(-1)).toContain("esc cancel")
@@ -52,7 +51,6 @@ describe("ThresholdsPopup render", () => {
   test("marker letters sit under the bar at their share of the window", () => {
     const lines = popup().render(44)
     const labels = lines[3]!.slice(2, 42)
-    expect(labels.indexOf("C")).toBe(Math.round(0.4 * 39))
     expect(labels.indexOf("S")).toBe(Math.round(0.5 * 39))
     expect(labels.indexOf("H")).toBe(Math.round(0.7 * 39))
   })
@@ -67,11 +65,9 @@ describe("ThresholdsPopup input", () => {
   test("up/down and tab cycle the selected marker", () => {
     const p = popup()
     p.handleInput(KEY.down)
-    expect(p.marker()).toBe("soft")
-    p.handleInput(KEY.tab)
     expect(p.marker()).toBe("hard")
-    p.handleInput(KEY.down)
-    expect(p.marker()).toBe("caution")
+    p.handleInput(KEY.tab)
+    expect(p.marker()).toBe("soft")
     p.handleInput(KEY.up)
     expect(p.marker()).toBe("hard")
   })
@@ -79,41 +75,43 @@ describe("ThresholdsPopup input", () => {
   test("left/right move by 5k, shift and H/L by 1k", () => {
     const p = popup()
     p.handleInput(KEY.right)
-    expect(p.values.caution).toBe(85_000)
+    expect(p.values.soft).toBe(105_000)
     p.handleInput("h")
-    expect(p.values.caution).toBe(80_000)
+    expect(p.values.soft).toBe(100_000)
     p.handleInput(KEY.shiftRight)
-    expect(p.values.caution).toBe(81_000)
+    expect(p.values.soft).toBe(101_000)
     p.handleInput("H")
     p.handleInput(KEY.shiftLeft)
-    expect(p.values.caution).toBe(79_000)
+    expect(p.values.soft).toBe(99_000)
     p.handleInput("L")
     p.handleInput("l")
-    expect(p.values.caution).toBe(85_000)
+    expect(p.values.soft).toBe(105_000)
   })
 
   test("markers clamp between neighbours and the window", () => {
     const p = popup()
     for (let i = 0; i < 10; i++) p.handleInput(KEY.right)
-    expect(p.values.caution).toBe(99_000)
-    p.handleInput(KEY.down)
+    expect(p.values.soft).toBe(139_000)
     p.handleInput(KEY.down)
     for (let i = 0; i < 20; i++) p.handleInput(KEY.right)
     expect(p.values.hard).toBe(200_000)
     for (let i = 0; i < 40; i++) p.handleInput(KEY.left)
-    expect(p.values.hard).toBe(101_000)
+    expect(p.values.hard).toBe(140_000)
+    p.handleInput(KEY.up)
+    for (let i = 0; i < 40; i++) p.handleInput(KEY.left)
+    expect(p.values.soft).toBe(1_000)
     expect(p.error()).toBeNull()
   })
 
   test("r resets to the defaults", () => {
-    const p = popup({ thresholds: { caution: 10_000, soft: 20_000, hard: 30_000 } })
+    const p = popup({ thresholds: { soft: 20_000, hard: 30_000 } })
     p.handleInput("r")
     expect(p.values).toEqual(DEFAULT_THRESHOLDS)
   })
 
   test("r resets to the configured defaults when given", () => {
-    const defaults = { caution: 90_000, soft: 120_000, hard: 160_000 }
-    const p = popup({ thresholds: { caution: 10_000, soft: 20_000, hard: 30_000 }, defaults })
+    const defaults = { soft: 120_000, hard: 160_000 }
+    const p = popup({ thresholds: { soft: 20_000, hard: 30_000 }, defaults })
     p.handleInput("r")
     expect(p.values).toEqual(defaults)
   })
@@ -123,7 +121,7 @@ describe("ThresholdsPopup input", () => {
     p.handleInput(KEY.right)
     expect(p.handleInput(KEY.enter)).toEqual({
       kind: "apply",
-      thresholds: { caution: 85_000, soft: 100_000, hard: 140_000 },
+      thresholds: { soft: 105_000, hard: 140_000 },
     })
     expect(p.handleInput(KEY.escape)).toEqual({ kind: "cancel" })
     expect(p.handleInput(KEY.right)).toBeUndefined()
@@ -157,12 +155,12 @@ describe("applyResult", () => {
     const { appended, pi } = recorder()
     const shown = applyResult(
       pi,
-      { kind: "apply", thresholds: { caution: 90_000, soft: 120_000, hard: 160_000 } },
+      { kind: "apply", thresholds: { soft: 120_000, hard: 160_000 } },
       200_000,
     )
     expect(shown?.type).toBe("info")
-    expect(shown?.message).toContain("caution 90,000 / soft 120,000 / hard 160,000")
-    expect(appended).toEqual([{ caution: 90_000, soft: 120_000, hard: 160_000 }])
+    expect(shown?.message).toContain("soft 120,000 / hard 160,000")
+    expect(appended).toEqual([{ soft: 120_000, hard: 160_000 }])
   })
 })
 
@@ -218,23 +216,23 @@ describe("/thresholds end to end", () => {
     const log = tools.find((t) => t.name === "cue-log")!
 
     const before: any = await usage.execute("id", {}, undefined, undefined, toolCtx)
-    expect(before.content[0].text).toContain("Level: CAUTION")
+    expect(before.content[0].text).toContain("Level: NOMINAL")
 
     const notes: string[] = []
-    await commands.thresholds!.handler("", commandCtx([KEY.right, KEY.right, KEY.right, KEY.enter], notes))
-    expect(notes[0]).toContain("caution 95,000")
+    await commands.thresholds!.handler("", commandCtx([KEY.left, KEY.left, KEY.left, KEY.enter], notes))
+    expect(notes[0]).toContain("soft 85,000")
 
     const after: any = await usage.execute("id", {}, undefined, undefined, toolCtx)
-    expect(after.content[0].text).toContain("Limits: caution 95,000 / soft 100,000 / hard 140,000")
-    expect(after.content[0].text).toContain("Level: NOMINAL")
-    expect(after.details.caution_limit).toBe(95_000)
+    expect(after.content[0].text).toContain("Limits: soft 85,000 / hard 140,000")
+    expect(after.content[0].text).toContain("Level: EXCEEDED_SOFT")
+    expect(after.details.soft_limit).toBe(85_000)
 
     const logged: any = await log.execute("id", { title: "t", context: "c" }, undefined, undefined, toolCtx)
-    expect(logged.content[0].text).toContain("Context: nominal.")
+    expect(logged.content[0].text).toContain("above the soft saturation limit")
 
     branch.length = 0
     const fresh: any = await usage.execute("id", {}, undefined, undefined, toolCtx)
-    expect(fresh.details.caution_limit).toBe(DEFAULT_THRESHOLDS.caution)
+    expect(fresh.details.soft_limit).toBe(DEFAULT_THRESHOLDS.soft)
   })
 
   test("esc leaves the thresholds unchanged", async () => {
@@ -245,6 +243,6 @@ describe("/thresholds end to end", () => {
     expect(branch).toEqual([])
     const usage = tools.find((t) => t.name === "cue-context-usage")!
     const r: any = await usage.execute("id", {}, undefined, undefined, toolCtx)
-    expect(r.details.caution_limit).toBe(DEFAULT_THRESHOLDS.caution)
+    expect(r.details.soft_limit).toBe(DEFAULT_THRESHOLDS.soft)
   })
 })

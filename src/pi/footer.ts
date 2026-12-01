@@ -198,12 +198,7 @@ export function registerFooter(pi: ExtensionAPI, thresholds: (ctx: HasSession) =
             ctxStr = dim("?");
           } else {
             const THRESHOLDS = thresholds(ctx);
-            const color =
-              tokens >= THRESHOLDS.soft
-                ? "error"
-                : tokens >= THRESHOLDS.caution
-                  ? "warning"
-                  : "success";
+            const color = tokens >= THRESHOLDS.soft ? "error" : "success";
             ctxStr = theme.fg(color, formatTokens(tokens));
             if (tokens >= THRESHOLDS.hard) ctxStr = theme.bold(ctxStr);
           }

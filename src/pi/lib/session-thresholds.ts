@@ -6,11 +6,10 @@ import { DEFAULT_THRESHOLDS, type Thresholds } from "./context-usage"
 
 /** Why a set of thresholds was rejected, or null when it is valid. */
 export function thresholdsError(t: Thresholds, contextWindow?: number): string | null {
-  const values = [t.caution, t.soft, t.hard]
+  const values = [t.soft, t.hard]
   if (!values.every((v) => Number.isInteger(v) && v > 0)) {
     return "thresholds must be positive whole token counts"
   }
-  if (!(t.caution < t.soft)) return "caution must be below soft"
   if (!(t.soft < t.hard)) return "soft must be below hard"
   if (contextWindow !== undefined && t.hard > contextWindow) {
     return `hard must not exceed the context window (${contextWindow.toLocaleString("en-US")})`
@@ -61,7 +60,7 @@ export function ownThresholds(branch: readonly BranchEntry[]): Thresholds | unde
     const e = branch[i]!
     if (e.type !== "custom" || e.customType !== THRESHOLDS_TYPE) continue
     const d = e.data as Partial<Thresholds> | undefined
-    const t = { caution: d?.caution, soft: d?.soft, hard: d?.hard } as Thresholds
+    const t = { soft: d?.soft, hard: d?.hard } as Thresholds
     if (thresholdsError(t) === null) return t
   }
   return undefined
@@ -101,6 +100,6 @@ export function setSessionThresholds(
   contextWindow?: number,
 ): string | null {
   const error = thresholdsError(t, contextWindow)
-  if (error === null) pi.appendEntry(THRESHOLDS_TYPE, { caution: t.caution, soft: t.soft, hard: t.hard })
+  if (error === null) pi.appendEntry(THRESHOLDS_TYPE, { soft: t.soft, hard: t.hard })
   return error
 }

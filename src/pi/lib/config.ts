@@ -88,7 +88,7 @@ function mergeThresholds(
   warnings: string[],
 ): Thresholds {
   const merged = { ...base }
-  for (const key of ["caution", "soft", "hard"] as const) {
+  for (const key of ["soft", "hard"] as const) {
     const v = t[key]
     if (v === undefined) continue
     if (typeof v === "number" && Number.isInteger(v) && v > 0) merged[key] = v

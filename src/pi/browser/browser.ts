@@ -1822,8 +1822,7 @@ export class CueBrowser implements Component {
       if (!s) return t.fg("muted", " ".repeat(11))
       const color = s.tokens == null ? "muted"
         : s.level === "critical" || s.level === "exceeded_soft" ? "error"
-          : s.level === "caution" ? "warning"
-            : "success"
+          : "success"
       let tok = t.fg(color, fmtTokens(s.tokens))
       if (s.level === "critical") tok = t.bold(tok)
       tok = " ".repeat(Math.max(0, 6 - visibleWidth(fmtTokens(s.tokens)))) + tok

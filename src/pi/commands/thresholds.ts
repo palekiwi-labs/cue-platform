@@ -16,7 +16,7 @@ export const STEP = 5_000
 /** Marker move for shift+left/right and H/L. */
 export const FINE_STEP = 1_000
 
-const MARKERS = ["caution", "soft", "hard"] as const
+const MARKERS = ["soft", "hard"] as const
 type Marker = (typeof MARKERS)[number]
 
 const TITLE = "context thresholds"
@@ -63,7 +63,7 @@ export function popupWidth(cols: number): number {
   return Math.max(20, Math.min(POPUP_WIDTH, cols))
 }
 
-/** Headless thresholds editor: one bar for the window, three movable markers. */
+/** Headless thresholds editor: one bar for the window, two movable markers. */
 export class ThresholdsPopup implements Component {
   selected = 0
   values: Thresholds
@@ -84,8 +84,7 @@ export class ThresholdsPopup implements Component {
 
   private bounds(m: Marker): [number, number] {
     const v = this.values
-    if (m === "caution") return [FINE_STEP, v.soft - FINE_STEP]
-    if (m === "soft") return [v.caution + FINE_STEP, v.hard - FINE_STEP]
+    if (m === "soft") return [FINE_STEP, v.hard - FINE_STEP]
     return [v.soft + FINE_STEP, this.state.contextWindow]
   }
 
@@ -136,7 +135,7 @@ export class ThresholdsPopup implements Component {
     MARKERS.forEach((m, i) => {
       const col = this.column(this.values[m], barWidth)
       const on = i === this.selected
-      const color = on ? "accent" : m === "caution" ? "warning" : "error"
+      const color = on ? "accent" : m === "soft" ? "warning" : "error"
       cells[col] = t.fg(color, "│")
       const letter = m[0]!.toUpperCase()
       labels[col] = on ? t.fg("accent", t.bold(letter)) : t.fg(color, letter)
@@ -211,8 +210,7 @@ export function applyResult(
   if (error !== null) return { message: `Thresholds not applied: ${error}`, type: "error" }
   const t = result.thresholds
   return {
-    message: `Context thresholds for this session: caution ${fmt(t.caution)} / ` +
-      `soft ${fmt(t.soft)} / hard ${fmt(t.hard)}`,
+    message: `Context thresholds for this session: soft ${fmt(t.soft)} / hard ${fmt(t.hard)}`,
     type: "info",
   }
 }

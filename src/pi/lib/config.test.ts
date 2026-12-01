@@ -17,9 +17,9 @@ describe("configPath", () => {
 describe("parseConfig", () => {
   test("reads context.thresholds", () => {
     const { config, warnings } = parseConfig(
-      JSON.stringify({ context: { thresholds: { caution: 90_000, soft: 120_000, hard: 160_000 } } }),
+      JSON.stringify({ context: { thresholds: { soft: 120_000, hard: 160_000 } } }),
     )
-    expect(config.context.thresholds).toEqual({ caution: 90_000, soft: 120_000, hard: 160_000 })
+    expect(config.context.thresholds).toEqual({ soft: 120_000, hard: 160_000 })
     expect(warnings).toEqual([])
   })
 
@@ -34,15 +34,15 @@ describe("parseConfig", () => {
   })
 
   test("invalid values warn and keep the built-in value", () => {
-    const { config, warnings } = parseConfig(JSON.stringify({ context: { thresholds: { caution: "x" } } }))
+    const { config, warnings } = parseConfig(JSON.stringify({ context: { thresholds: { soft: "x" } } }))
     expect(config.context.thresholds).toEqual(DEFAULT_THRESHOLDS)
-    expect(warnings[0]).toContain("context.thresholds.caution")
+    expect(warnings[0]).toContain("context.thresholds.soft")
   })
 
   test("out-of-order thresholds warn and use the built-in defaults", () => {
-    const { config, warnings } = parseConfig(JSON.stringify({ context: { thresholds: { caution: 150_000 } } }))
+    const { config, warnings } = parseConfig(JSON.stringify({ context: { thresholds: { soft: 150_000 } } }))
     expect(config.context.thresholds).toEqual(DEFAULT_THRESHOLDS)
-    expect(warnings[0]).toContain("caution must be below soft")
+    expect(warnings[0]).toContain("soft must be below hard")
   })
 
   test("invalid JSON and wrong shapes warn", () => {
@@ -66,9 +66,9 @@ describe("loadConfig and registerConfig", () => {
     const notes: string[] = []
     const ctx = { hasUI: true, ui: { notify: (m: string) => notes.push(m) } }
 
-    writeFileSync(file, JSON.stringify({ context: { thresholds: { caution: 90_000, soft: 120_000, hard: 160_000 } } }))
+    writeFileSync(file, JSON.stringify({ context: { thresholds: { soft: 120_000, hard: 160_000 } } }))
     registerConfig(pi, () => file)
-    expect(defaultThresholds().caution).toBe(90_000)
+    expect(defaultThresholds().hard).toBe(160_000)
     expect(thresholdsOf({ sessionManager: { getBranch: () => [] } }).soft).toBe(120_000)
 
     writeFileSync(file, "{")
@@ -83,23 +83,23 @@ describe("loadConfig and registerConfig", () => {
 })
 
 describe("mode thresholds", () => {
-  const global = { caution: 90_000, soft: 120_000, hard: 160_000 }
+  const global = { soft: 120_000, hard: 160_000 }
 
   test("mode entries fill missing fields from the global ones", () => {
     const { config, warnings } = parseConfig(JSON.stringify({
-      context: { thresholds: global, modes: { build: { thresholds: { caution: 100_000, soft: 130_000 } } } },
+      context: { thresholds: global, modes: { build: { thresholds: { soft: 130_000 } } } },
     }))
-    expect(config.context.modes.build).toEqual({ caution: 100_000, soft: 130_000, hard: 160_000 })
+    expect(config.context.modes.build).toEqual({ soft: 130_000, hard: 160_000 })
     expect(warnings).toEqual([])
   })
 
   test("invalid mode entries warn and are dropped", () => {
     const { config, warnings } = parseConfig(JSON.stringify({
-      context: { modes: { a: 1, b: { thresholds: { caution: 150_000 } }, c: { thresholds: { soft: "x" } } } },
+      context: { modes: { a: 1, b: { thresholds: { soft: 150_000 } }, c: { thresholds: { soft: "x" } } } },
     }))
     expect(Object.keys(config.context.modes)).toEqual(["c"])
     expect(warnings.join("\n")).toContain("context.modes.a.thresholds must be an object")
-    expect(warnings.join("\n")).toContain("context.modes.b.thresholds: caution must be below soft")
+    expect(warnings.join("\n")).toContain("context.modes.b.thresholds: soft must be below hard")
     expect(warnings.join("\n")).toContain("context.modes.c.thresholds.soft")
     expect(parseConfig('{"context":{"modes":[]}}').warnings[0]).toContain("context.modes must be")
   })

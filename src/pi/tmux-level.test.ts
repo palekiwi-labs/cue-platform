@@ -7,7 +7,7 @@ const usage = (tokens: number | null) => ({ getContextUsage: () => ({ tokens }) 
 
 describe("levelOf", () => {
   test("classifies tokens against the given thresholds", () => {
-    const t = () => ({ caution: 10, soft: 20, hard: 30 })
+    const t = () => ({ soft: 20, hard: 30 })
     expect(levelOf(usage(5), t)).toBe("nominal")
     expect(levelOf(usage(25), t)).toBe("exceeded_soft")
     expect(levelOf(usage(null), t)).toBeUndefined()
@@ -33,11 +33,11 @@ describe("registerTmuxLevel", () => {
     const { handlers, events, calls } = setup({ TMUX: "1", TMUX_PANE: "%3" })
     handlers.session_start!({}, usage(1_000))
     handlers.agent_end!({}, usage(2_000))
-    handlers.agent_end!({}, usage(90_000))
+    handlers.agent_end!({}, usage(110_000))
     events[THRESHOLDS_CHANGED_EVENT]!(usage(150_000))
     expect(calls).toEqual([
       ["set-option", "-w", "-t", "%3", TMUX_LEVEL_OPTION, "nominal"],
-      ["set-option", "-w", "-t", "%3", TMUX_LEVEL_OPTION, "caution"],
+      ["set-option", "-w", "-t", "%3", TMUX_LEVEL_OPTION, "exceeded_soft"],
       ["set-option", "-w", "-t", "%3", TMUX_LEVEL_OPTION, "critical"],
     ])
   })
