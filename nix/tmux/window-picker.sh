@@ -95,7 +95,7 @@ tmux list-windows -F \
         else t = sprintf("%.1fM", n / 1000000);
         pc = "\033[37m";
         if ($12 == "critical") pc = "\033[1;31m";
-        else if ($12 == "exceeded_soft") pc = "\033[31m";
+        else if ($12 == "exceeded_soft") pc = "\033[38;5;208m";
         pct = sprintf("  %s%s\033[0m", pc, t);
       }
       rv = ($8 != "") ? sprintf("  \033[2m%s\033[0m", $8) : "";

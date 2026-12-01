@@ -11,6 +11,7 @@ import type { Target } from "../lib/default-target"
 
 import { readFileSync } from "node:fs"
 import type { SessionRowsProgress } from "../lib/session-files"
+import { saturationText } from "../lib/saturation-color"
 import type { KeybindingsManager, Theme } from "@earendil-works/pi-coding-agent"
 import { getMarkdownTheme } from "@earendil-works/pi-coding-agent"
 import {
@@ -1820,12 +1821,9 @@ export class CueBrowser implements Component {
     const flat = v.subset === "labeled" || this.sessionsFlat || v.query.trim() !== ""
     const right = (s: SessionRow | undefined) => {
       if (!s) return t.fg("muted", " ".repeat(11))
-      const color = s.tokens == null ? "muted"
-        : s.level === "critical" || s.level === "exceeded_soft" ? "error"
-          : "success"
-      let tok = t.fg(color, fmtTokens(s.tokens))
-      if (s.level === "critical") tok = t.bold(tok)
-      tok = " ".repeat(Math.max(0, 6 - visibleWidth(fmtTokens(s.tokens)))) + tok
+      const shown = fmtTokens(s.tokens)
+      let tok = s.tokens == null ? t.fg("muted", shown) : saturationText(t, s.level ?? "nominal", shown)
+      tok = " ".repeat(Math.max(0, 6 - visibleWidth(shown))) + tok
       return tok + " " + t.fg("muted", relativeAge(s.modified, now).padStart(4))
     }
     const label = (s: SessionRow) => (s.label ? " " + t.fg("error", `[${truncateToWidth(s.label, 12, "…")}]`) : "")
