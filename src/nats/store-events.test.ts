@@ -38,6 +38,35 @@ describe("task_set", () => {
   })
 })
 
+describe("session_handover", () => {
+  const handover = {
+    ...event, event: "session_handover" as const, type: "task", address: `${context}/task/t.md`, title: null,
+    depth: 0, origin_session: "session-a", session_id: "session-b",
+    handoff: `${context}/trace/handoff-t-20260531-0907.md`, actor: "agent",
+  }
+
+  test("parses the hand-over shape", () => {
+    expect(parseStoreEvent(handover, context)).toEqual(handover)
+  })
+
+  test("rejects malformed shapes", () => {
+    for (const patch of [
+      { session_id: undefined }, { session_id: "bad id!" }, { origin_session: null },
+      { handoff: undefined }, { handoff: "other/ctx/x/trace/handoff-t.md" },
+      { handoff: `${context}/note/handoff-t.md` }, { handoff: `${context}/trace/t.md` },
+      { address: `${context}/plan/p.md`, type: "plan" },
+    ]) {
+      expect(parseStoreEvent({ ...handover, ...patch } as StoreEvent, context)).toBeUndefined()
+    }
+  })
+
+  test("names both sessions and the hand-off", () => {
+    expect(storeEventLine(handover)).toBe(
+      `[agent] handed over: ${context}/task/t.md (session-a -> session-b, ${context}/trace/handoff-t-20260531-0907.md)`,
+    )
+  })
+})
+
 describe("store events", () => {
   test("subjects encode the context and event", () => {
     const subject = storeSubject(context, "log_entry_add")

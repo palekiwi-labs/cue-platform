@@ -3,7 +3,8 @@ name: cue-handoff
 description: |
   Execute a clean hand-off to a successor agent when context saturation bounds
   are reached or when ending a session mid-task. Use when stopping work that
-  another agent will resume.
+  another agent will resume, or when the operator asks to hand over to a
+  new session.
 ---
 
 # Cue Hand-Off Protocol
@@ -36,6 +37,28 @@ failure.
 5. **Emit the final hand-off summary** to the operator: stopping point,
    state of the master plan, committed vs uncommitted
    work, and the first action the successor should take.
+
+## Hand-Over to a Successor Session
+
+When the operator asks for a hand-over (not merely a hand-off), the
+`cue-handover` tool writes the trace and starts the successor itself.
+Use it only on that request, and only for a task: the successor gets
+that task as its active task.
+
+1. **Stop new work** and **reconcile plans and tasks**, as in steps 1
+   and 2 above.
+2. **Call `cue-handover`** instead of writing the trace yourself: pass
+   the task address, the hand-off content (written by the rules in
+   "Hand-Off Trace" below, without frontmatter), a short description,
+   and a `prompt` only when the operator wants something other than the
+   default "reply and wait for confirmation". The operator confirms
+   before anything is written or opened.
+3. **Log the hand-over** with `cue-log`, attaching the trace address the
+   tool returns. If the tool fails after saving the trace (its error
+   names the trace), still log with that trace and report the failure.
+   If the operator declines, nothing was written: ask how to proceed.
+4. **Emit the final summary**, naming the successor session id and
+   tmux pane from the tool result.
 
 ## Hand-Off Trace
 

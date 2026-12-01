@@ -9,12 +9,12 @@ import { currentContext } from "./current-context"
  * Harness-side producers for cue context activity (`cue activity add`).
  *
  * cue records artifact_created natively; the harness owns the events cue
- * cannot see: session_associated and git_commit. Recording is a
+ * cannot see: session_associated, session_handover and git_commit. Recording is a
  * side channel: it never changes the outcome of the observed action, so
  * every failure becomes a warning.
  */
 
-export type ActivityKind = "session_associated" | "git_commit"
+export type ActivityKind = "session_associated" | "session_handover" | "git_commit"
 
 /** The slice of a pi extension context the recorder needs. */
 export interface ActivityCtx {

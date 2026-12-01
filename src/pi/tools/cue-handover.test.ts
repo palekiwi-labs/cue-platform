@@ -25,6 +25,7 @@ let slept: number[]
 let pi: ExtensionAPI
 let ctx: HandoverCtx
 let deps: HandoverDeps
+let emitted: [string, unknown][]
 
 const task = "o/r/c/task/ship-it.md"
 
@@ -37,6 +38,7 @@ beforeEach(async () => {
   answer = true
   exitEarly = undefined
   slept = []
+  emitted = []
   statusFile = join(store, "status")
   pi = {
     exec: async (cmd: string, args: string[]) => {
@@ -44,6 +46,7 @@ beforeEach(async () => {
       if (cmd === "tmux") return { stdout: "%42\n", stderr: "", code: 0, killed: false }
       return { stdout: "Created", stderr: "", code: 0, killed: false }
     },
+    events: { emit: (name: string, data: unknown) => { emitted.push([name, data]) } },
   } as unknown as ExtensionAPI
   ctx = {
     cwd: store,
@@ -53,6 +56,7 @@ beforeEach(async () => {
         confirmed.push({ title, message })
         return answer
       },
+      notify: () => {},
     },
     sessionManager: { getSessionId: () => "s-old" },
   }
@@ -139,6 +143,38 @@ describe("handover", () => {
     })
   })
 
+  test("records a session_handover activity naming both sessions after the successor survives", async () => {
+    await run({ dir: store })
+    const add = calls.find((c) => c.cmd === "cue" && c.args[0] === "activity")!
+    expect(add.args.slice(0, 6)).toEqual(["activity", "add", "--context", "o/r/c", "--kind", "session_handover"])
+    expect(JSON.parse(add.args[add.args.indexOf("--details") + 1]!)).toEqual({
+      task,
+      handoff: "o/r/c/trace/handoff-ship-it-20260531-0907.md",
+      from: "s-old",
+      to: "s-new",
+      pane: "%42",
+      dir: store,
+    })
+    expect(add.args.slice(-4)).toEqual(["--harness", "pi", "--session-id", "s-old"])
+    expect(calls.findIndex((c) => c.cmd === "tmux")).toBeLessThan(calls.indexOf(add))
+  })
+
+  test("emits cue:session-handover for the NATS publisher", async () => {
+    await run()
+    expect(emitted).toEqual([
+      [
+        "cue:session-handover",
+        {
+          task,
+          handoff: "o/r/c/trace/handoff-ship-it-20260531-0907.md",
+          from: "s-old",
+          to: "s-new",
+          actor: "agent",
+        },
+      ],
+    ])
+  })
+
   test("a given prompt replaces the default", async () => {
     await run({ prompt: "proceed immediately" })
     const tmux = calls.find((c) => c.cmd === "tmux")!
@@ -157,6 +193,8 @@ describe("handover", () => {
     exitEarly = "1"
     await expect(run()).rejects.toThrow("pi exited early with status 1 (window %42 kept open)")
     expect(existsSync(statusFile)).toBe(false)
+    expect(calls.some((c) => c.cmd === "cue" && c.args[0] === "activity")).toBe(false)
+    expect(emitted).toEqual([])
   })
 
   const none = () => {}
