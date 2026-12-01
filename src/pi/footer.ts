@@ -10,7 +10,8 @@ import { existsSync } from "node:fs";
 import { isAbsolute, relative, resolve, sep } from "node:path";
 import { scopeOf, scopeOfRemote } from "./browser/sessions";
 import { currentContext } from "./lib/current-context";
-import type { Thresholds } from "./lib/context-usage";
+import { buildReport, type Thresholds } from "./lib/context-usage";
+import { saturationText } from "./lib/saturation-color";
 import type { HasSession } from "./lib/session-thresholds";
 import { activeStyle, DEFAULT_STYLE } from "./response-style";
 import { speechActive } from "./speech/footer";
@@ -197,10 +198,8 @@ export function registerFooter(pi: ExtensionAPI, thresholds: (ctx: HasSession) =
           if (tokens == null) {
             ctxStr = dim("?");
           } else {
-            const THRESHOLDS = thresholds(ctx);
-            const color = tokens >= THRESHOLDS.soft ? "error" : "success";
-            ctxStr = theme.fg(color, formatTokens(tokens));
-            if (tokens >= THRESHOLDS.hard) ctxStr = theme.bold(ctxStr);
+            const level = buildReport(tokens, thresholds(ctx)).level;
+            ctxStr = saturationText(theme, level, formatTokens(tokens));
           }
 
           const others = Array.from(statuses.entries())
