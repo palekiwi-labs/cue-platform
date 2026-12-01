@@ -1,5 +1,5 @@
 import { describe, expect, test } from "bun:test"
-import { copyText, questionsSection, sourceChunks } from "./chunks"
+import { anchorLinks, copyText, headingTitle, matchHeading, questionsSection, slug, sourceChunks } from "./chunks"
 
 const texts = (source: string) => sourceChunks(source).map((c) => c.text)
 
@@ -188,6 +188,34 @@ describe("questionsSection", () => {
     expect(section("```md\n## Questions\n\n1. a?\n```")).toBeUndefined()
     expect(section("> ## Questions\n>\n> 1. a?")).toBeUndefined()
     expect(section("text\n\n## Questions")).toBeUndefined()
+  })
+})
+
+describe("heading links", () => {
+  test("slug lowercases, drops punctuation and joins spaces and hyphens", () => {
+    expect(slug("Cache scope: `per-session` vs. *context*")).toBe("cache-scope-per-session-vs-context")
+    expect(slug("  A  -- B ")).toBe("a-b")
+  })
+
+  test("headingTitle strips the marks of ATX headings only", () => {
+    expect(headingTitle("## Cache scope ##")).toBe("Cache scope")
+    expect(headingTitle("#")).toBe("")
+    expect(headingTitle("#hashtag")).toBeUndefined()
+    expect(headingTitle("plain")).toBeUndefined()
+  })
+
+  test("anchorLinks returns the slugs of in-page links in order, without repeats", () => {
+    const text = "1. Keep [it](#Cache-Scope) or [that](<#two%20words>)? [web](https://x.y/#a) [again](#cache-scope)"
+    expect(anchorLinks(text)).toEqual(["cache-scope", "two-words"])
+    expect(anchorLinks("no links")).toEqual([])
+  })
+
+  test("matchHeading prefers an exact slug, then a prefix either way", () => {
+    const titles = ["Plan", "Cache scope options", "Cache"]
+    expect(matchHeading("cache", titles)).toBe(2)
+    expect(matchHeading("cache-scope", titles)).toBe(1)
+    expect(matchHeading("plan-details", titles)).toBe(0)
+    expect(matchHeading("other", titles)).toBe(-1)
   })
 })
 

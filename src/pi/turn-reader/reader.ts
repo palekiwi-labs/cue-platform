@@ -7,7 +7,7 @@ import {
   visibleWidth,
   wrapTextWithAnsi,
 } from "@earendil-works/pi-tui"
-import { questionsSection, type SourceChunk, sourceChunks } from "./chunks"
+import { anchorLinks, headingTitle, matchHeading, questionsSection, type SourceChunk, sourceChunks } from "./chunks"
 import { chunkKey, TURN_NOTE, TurnComments } from "./comments"
 
 /** Prose width the reader formats Markdown to, matching the editor's textwidth. */
@@ -98,6 +98,8 @@ export const NEXT_COMMENT_KEY = "}"
 export const EDITOR_KEY = "ctrl+e"
 /** Reader key that toggles the questions view of the last message. */
 export const QUESTIONS_KEY = "n"
+/** Reader key that follows a question's heading link from the questions view, and cycles its links after. */
+export const LINK_KEY = "l"
 /** Reader key that focuses the previous heading of the displayed messages. */
 export const PREV_HEADING_KEY = "ctrl+up"
 /** Reader key that focuses the next heading of the displayed messages. */
@@ -135,6 +137,12 @@ interface Chunk {
   text: string
   note: number
   heading: boolean
+}
+
+interface ViewSpot {
+  offset: number
+  pin: number
+  current: number
 }
 
 interface Composer {
@@ -181,7 +189,8 @@ export class TurnReader implements Component {
   private revealNext = false
   private revealNote = false
   private flash = ""
-  private questions?: { offset: number; pin: number; current: number }
+  private questions?: ViewSpot
+  private followed?: { spot: ViewSpot; links: string[]; at: number }
 
   constructor(
     private theme: ReaderTheme,
@@ -206,6 +215,7 @@ export class TurnReader implements Component {
     this.position = position
     this.running = running
     this.questions = undefined
+    this.followed = undefined
     this.pin = 0
     this.offset = 0
     this.current = 0
@@ -257,8 +267,10 @@ export class TurnReader implements Component {
    * Switch between the full view and the questions view, which shows only the
    * questions section of the last message without its heading, on its first
    * chunk at the top.
-   * Leaving it restores the full view where it was. Flashes when the last
-   * message has no questions section; ignored while composing.
+   * Leaving it restores the full view where it was. After a link was
+   * followed from it, it reopens on the question the link was followed from.
+   * Flashes when the last message has no questions section; ignored while
+   * composing.
    */
   toggleQuestions(): boolean {
     if (this.composer) return false
@@ -272,9 +284,93 @@ export class TurnReader implements Component {
       return false
     }
     this.questions = { offset: this.offset, pin: this.pin, current: this.current }
-    this.offset = 0
-    this.pin = 0
-    this.current = 0
+    const back = this.followed?.spot
+    this.followed = undefined
+    ;({ offset: this.offset, pin: this.pin, current: this.current } = back ?? { offset: 0, pin: 0, current: 0 })
+    return true
+  }
+
+  private questionLinks(): { links: string[]; index: number } | undefined {
+    const chunks = this.cache ? this.body(this.cache.width).chunks : []
+    if (this.focus) {
+      const links = anchorLinks(chunks[this.current]?.text ?? "")
+      return links.length > 0 ? { links, index: this.current } : undefined
+    }
+    const last = this.offset + this.viewport() - 1
+    for (const [index, c] of chunks.entries()) {
+      if (c.end < this.offset || c.start > last) continue
+      const links = anchorLinks(c.text)
+      if (links.length > 0) return { links, index }
+    }
+    return undefined
+  }
+
+  /** Whether `follow` has a link to follow or cycle to. */
+  linkable(): boolean {
+    if (this.questions) return this.questionLinks() !== undefined
+    return (this.followed?.links.length ?? 0) > 1
+  }
+
+  private showLink(link: string): boolean {
+    const resolve = () => {
+      const chunks = this.body(this.cache!.width).chunks
+      const heads = chunks.flatMap((c, i) => (c.heading ? [i] : []))
+      const at = matchHeading(link, heads.map((i) => headingTitle(chunks[i]!.text.split("\n")[0]!) ?? ""))
+      return at < 0 ? undefined : heads[at]
+    }
+    let target = resolve()
+    if (target === undefined && !this.all && this.messages.length > 1) {
+      this.all = true
+      target = resolve()
+      if (target === undefined) this.all = false
+    }
+    if (target === undefined) return false
+    if (!this.focus) this.focus = true
+    this.current = target
+    this.chunkToTop()
+    return true
+  }
+
+  /**
+   * In the questions view, follow the first heading link of the focused
+   * question (with focus off, of the first question in view holding one):
+   * leave the view and show the full view with the linked heading focused at
+   * the top, switching to all messages when only an earlier message has it.
+   * Pressed again in the full view, it cycles through the question's other
+   * links. Reports the outcome in the footer; returns whether it moved.
+   */
+  follow(): boolean {
+    if (!this.cache || this.composer) return false
+    if (!this.questions) {
+      const f = this.followed
+      if (!f || f.links.length < 2) {
+        this.showFlash(f ? "only one link" : `no link to follow (${QUESTIONS_KEY} questions)`)
+        return false
+      }
+      f.at = (f.at + 1) % f.links.length
+      const found = this.showLink(f.links[f.at]!)
+      this.showFlash(found ? `link ${f.at + 1}/${f.links.length}` : `no section #${f.links[f.at]}`)
+      return found
+    }
+    const found = this.questionLinks()
+    if (!found) {
+      this.showFlash("no link in this question")
+      return false
+    }
+    const spot = { offset: this.offset, pin: this.pin, current: found.index }
+    const full = this.questions
+    this.questions = undefined
+    ;({ offset: this.offset, pin: this.pin, current: this.current } = full)
+    const link = found.links[0]!
+    if (!this.showLink(link)) {
+      this.questions = full
+      ;({ offset: this.offset, pin: this.pin, current: this.current } = spot)
+      this.showFlash(`no section #${link}`)
+      return false
+    }
+    this.followed = { spot, links: found.links, at: 0 }
+    const more = found.links.length > 1 ? ` · link 1/${found.links.length} (${LINK_KEY} next)` : ""
+    this.showFlash(`${QUESTIONS_KEY} back to the question${more}`)
     return true
   }
 
@@ -716,7 +812,8 @@ export class TurnReader implements Component {
           [position, 2],
           [turns ? "←→ turn" : "", 7],
           [n > 1 && !this.questions ? `${MODE_KEY} ${this.all ? "last" : "all"}` : "", 4],
-          [this.questions ? `${QUESTIONS_KEY} full` : this.questionCount() > 0 ? `${QUESTIONS_KEY} questions` : "", 7],
+          [this.questions ? `${QUESTIONS_KEY} full` : this.followed ? `${QUESTIONS_KEY} back` : this.questionCount() > 0 ? `${QUESTIONS_KEY} questions` : "", 7],
+          [this.linkable() ? `${LINK_KEY} ${this.questions ? "link" : "next link"}` : "", 7],
           [this.speakable ? (this.focus ? "s speak chunk" : "s speak") : "", 3],
           [`${FOCUS_KEY} ${this.focus ? "unfocus" : "focus"}`, 9],
           [chunk ? `${COPY_KEY} copy` : "", 1],
