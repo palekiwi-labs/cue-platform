@@ -44,6 +44,7 @@ import { cueRecallTool } from "./tools/cue-recall"
 import { cueReviewTool } from "./tools/cue-review"
 import { cueSessionLinkTool } from "./tools/cue-session-link"
 import { cueSessionTaskTool } from "./tools/cue-session-task"
+import { cueHandoverTool } from "./tools/cue-handover"
 import { registerSessionTask } from "./commands/session-task"
 import { cueTaskTool } from "./tools/cue-task"
 import { saveBranchDiffTool } from "./tools/save-branch-diff"
@@ -72,6 +73,7 @@ export default function cuePlatform(pi: ExtensionAPI): void {
   pi.registerTool(cueReviewTool(pi))
   pi.registerTool(cueSessionLinkTool(pi))
   pi.registerTool(cueSessionTaskTool(pi))
+  pi.registerTool(cueHandoverTool(pi))
   pi.registerTool(cueTaskTool(pi))
   pi.registerTool(saveBranchDiffTool(pi))
   pi.registerTool(delegateTool())
