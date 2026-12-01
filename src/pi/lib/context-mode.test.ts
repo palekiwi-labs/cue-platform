@@ -44,13 +44,13 @@ describe("contextMode and resolveThresholds", () => {
       expect(resolveThresholds(ctx([link("o/r/b")])).source).toEqual({ kind: "mode", mode: "build" })
       expect(resolveThresholds(ctx([link("o/r/b")])).thresholds.hard).toBe(170_000)
       expect(resolveThresholds(ctx([link("o/r/c")])).source).toEqual({ kind: "built-in" })
-      const own = { type: "custom", customType: "cue-thresholds", data: { caution: 1, soft: 2, hard: 3 } }
+      const own = { type: "custom", customType: "cue-thresholds", data: { soft: 2, hard: 3 } }
       const r = resolveThresholds(ctx([link("o/r/b"), own]))
       expect(r.source).toEqual({ kind: "session" })
       expect(r.defaults.hard).toBe(170_000)
       expect(storedThresholds(undefined, "o/r/b").hard).toBe(170_000)
       expect(storedThresholds(undefined, undefined).hard).toBe(140_000)
-      expect(storedThresholds({ caution: 1, soft: 2, hard: 3 }, "o/r/b").hard).toBe(3)
+      expect(storedThresholds({ soft: 2, hard: 3 }, "o/r/b").hard).toBe(3)
     } finally {
       if (prev === undefined) delete process.env.CUE_STORE
       else process.env.CUE_STORE = prev

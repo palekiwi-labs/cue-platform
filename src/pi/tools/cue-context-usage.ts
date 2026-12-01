@@ -19,7 +19,7 @@ export function cueContextUsageTool(
     label: "cue context usage",
     description:
       "Check this session's context token saturation against " +
-      "caution/soft/hard limits. Call at milestones (after commits, " +
+      "soft/hard limits. Call at milestones (after commits, " +
       "before starting the next plan item, after large reads) to decide " +
       "whether to continue or hand off.",
     parameters,
@@ -52,14 +52,11 @@ export function cueContextUsageTool(
           tokens: report.tokens,
           context_window: usage.contextWindow,
           percent: usage.percent,
-          caution_limit: limits.caution,
           soft_limit: limits.soft,
           hard_limit: limits.hard,
           headroom_soft: report.headroom.soft,
           headroom_hard: report.headroom.hard,
           level: report.level,
-          can_proceed_small_task: report.canProceed.smallTask,
-          can_proceed_large_task: report.canProceed.largeTask,
         },
       }
     },

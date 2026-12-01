@@ -386,9 +386,9 @@ describe("cue-context-usage", () => {
       {},
       fakeCtx({ tokens: 90_000 }),
     )
-    expect(result.content[0].text).toContain("Level: CAUTION")
+    expect(result.content[0].text).toContain("Level: NOMINAL")
     expect(result.details.tokens).toBe(90_000)
-    expect(result.details.can_proceed_large_task).toBe(false)
+    expect(result.details.soft_limit).toBe(100_000)
   })
 
   test("unknown tokens report unavailable", async () => {

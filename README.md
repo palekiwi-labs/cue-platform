@@ -141,7 +141,7 @@ warning.
 ```json
 {
   "context": {
-    "thresholds": { "caution": 80000, "soft": 100000, "hard": 140000 }
+    "thresholds": { "soft": 100000, "hard": 140000 }
   }
 }
 ```

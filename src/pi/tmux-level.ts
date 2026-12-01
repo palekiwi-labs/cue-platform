@@ -20,7 +20,7 @@ export function levelOf(ctx: UsageContext, thresholds: (ctx: HasSession) => Thre
 }
 
 /**
- * Publish `@pi_level` (nominal | caution | exceeded_soft | critical) on the
+ * Publish `@pi_level` (nominal | exceeded_soft | critical) on the
  * pane's tmux window, computed from the session's effective thresholds.
  * Only the interactive pi owning the pane publishes.
  */

@@ -7,20 +7,12 @@ import {
 } from "./context-usage"
 
 describe("buildReport", () => {
-  test("nominal below caution", () => {
-    const r = buildReport(79_999)
-    expect(r.level).toBe("nominal")
-    expect(r.canProceed).toEqual({ smallTask: true, largeTask: true })
+  test("nominal below soft", () => {
+    expect(buildReport(99_999).level).toBe("nominal")
   })
 
-  test("caution at the caution limit", () => {
-    expect(buildReport(80_000).level).toBe("caution")
-  })
-
-  test("exceeded_soft at the soft limit; small tasks only", () => {
-    const r = buildReport(100_000)
-    expect(r.level).toBe("exceeded_soft")
-    expect(r.canProceed).toEqual({ smallTask: false, largeTask: false })
+  test("exceeded_soft at the soft limit", () => {
+    expect(buildReport(100_000).level).toBe("exceeded_soft")
   })
 
   test("critical at the hard limit", () => {
@@ -51,5 +43,5 @@ describe("contextNote", () => {
 })
 
 test("default thresholds match the opencode decision model", () => {
-  expect(DEFAULT_THRESHOLDS).toEqual({ caution: 80_000, soft: 100_000, hard: 140_000 })
+  expect(DEFAULT_THRESHOLDS).toEqual({ soft: 100_000, hard: 140_000 })
 })

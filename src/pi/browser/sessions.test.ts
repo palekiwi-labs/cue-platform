@@ -54,10 +54,10 @@ describe("sessionMeta", () => {
   })
 
   test("takes the newest valid thresholds set in the session", () => {
-    const set = (caution: number) =>
-      ({ type: "custom", customType: "cue-thresholds", data: { caution, soft: 120_000, hard: 160_000 } })
-    expect(sessionMeta(file(set(90_000), set(95_000))).thresholds?.caution).toBe(95_000)
-    expect(sessionMeta(file(set(90_000), set(500_000))).thresholds?.caution).toBe(90_000)
+    const set = (soft: number) =>
+      ({ type: "custom", customType: "cue-thresholds", data: { soft, hard: 160_000 } })
+    expect(sessionMeta(file(set(120_000), set(125_000))).thresholds?.soft).toBe(125_000)
+    expect(sessionMeta(file(set(120_000), set(500_000))).thresholds?.soft).toBe(120_000)
     expect(sessionMeta(file()).thresholds).toBeUndefined()
   })
 
