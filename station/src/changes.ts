@@ -91,6 +91,18 @@ export interface ChangesOptions {
   onOpen: (file: PacketFile, line: number) => void;
   drafts: Drafts;
   onCopy: (text: string) => void;
+  onRefresh?: () => void;
+}
+
+/** A newer state of the reviewed range, swapped into an open changes view. */
+export interface ChangesUpdate {
+  title: string;
+  subtitle: string;
+  packet: Packet;
+  highlights?: Highlights;
+  headMatches: boolean;
+  comments?: CommentState;
+  folds?: FoldState;
 }
 
 function statusLetter(f: PacketFile): string {
@@ -121,11 +133,11 @@ function num(n: number | null): string {
 }
 
 export class ChangesView implements Component {
-  private readonly opts: ChangesOptions;
-  private readonly packet: Packet;
-  private readonly fileChunks: number[][];
-  private readonly fingerprints: string[];
-  private readonly chunkFile: number[];
+  private opts: ChangesOptions;
+  private packet: Packet;
+  private fileChunks: number[][] = [];
+  private fingerprints: string[] = [];
+  private chunkFile: number[] = [];
   private folds: FoldState;
   private comments: CommentState;
   private item: Item | null = null;
@@ -151,14 +163,7 @@ export class ChangesView implements Component {
     this.packet = opts.packet;
     this.folds = opts.folds;
     this.comments = opts.comments;
-    const fileIndex = new Map(this.packet.files.map((f, i) => [f.id, i]));
-    this.fileChunks = this.packet.files.map(() => []);
-    this.chunkFile = this.packet.chunks.map((c) => fileIndex.get(c.file_id) ?? 0);
-    this.fingerprints = this.packet.chunks.map((c, i) => {
-      const fi = fileIndex.get(c.file_id) ?? 0;
-      this.fileChunks[fi]?.push(i);
-      return chunkFingerprint(this.packet.files[fi]?.path ?? "", c.patch);
-    });
+    this.index();
     this.rebuild();
     this.pane = new CommentsPane(opts.drafts, "changes");
     opts.drafts.register("changes", {
@@ -181,6 +186,49 @@ export class ChangesView implements Component {
   }
 
   invalidate(): void {}
+
+  private index(): void {
+    const fileIndex = new Map(this.packet.files.map((f, i) => [f.id, i]));
+    this.fileChunks = this.packet.files.map(() => []);
+    this.chunkFile = this.packet.chunks.map((c) => fileIndex.get(c.file_id) ?? 0);
+    this.fingerprints = this.packet.chunks.map((c, i) => {
+      const fi = fileIndex.get(c.file_id) ?? 0;
+      this.fileChunks[fi]?.push(i);
+      return chunkFingerprint(this.packet.files[fi]?.path ?? "", c.patch);
+    });
+  }
+
+  /** Shows a newer state of the range, keeping drafts, folds and the cursor's file and chunk where they still exist. */
+  update(next: ChangesUpdate): void {
+    const at = this.current();
+    const path = this.packet.files[at.file]?.path;
+    const fingerprint = at.chunk === null ? undefined : this.fingerprints[at.chunk];
+    const same = next.packet.head_sha === this.packet.head_sha && next.packet.base_sha === this.packet.base_sha;
+    this.opts = { ...this.opts, ...next };
+    this.packet = next.packet;
+    if (next.comments !== undefined) this.comments = next.comments;
+    if (next.folds !== undefined) this.folds = next.folds;
+    this.index();
+    this.item = null;
+    this.anchor = null;
+    this.stops = [];
+    this.cursor = 0;
+    this.rebuild();
+    const chunk = fingerprint === undefined ? -1 : this.fingerprints.indexOf(fingerprint);
+    const stop = chunk !== -1
+      ? this.stops.findIndex((s) => s.chunk === chunk)
+      : this.stops.findIndex((s) => this.packet.files[s.file]?.path === path);
+    this.cursor = Math.max(0, stop);
+    this.fileCursor = this.current().file;
+    this.reveal();
+    const range = `${next.packet.base_sha.slice(0, 7)}..${next.packet.head_sha.slice(0, 7)}`;
+    this.notice = { text: same ? `already up to date at ${range}` : `refreshed to ${range}`, error: false };
+  }
+
+  /** Shows a transient message in the key bar, e.g. the progress or failure of a refresh. */
+  setNotice(text: string, error = false): void {
+    this.notice = { text, error };
+  }
 
   private file(i: number): PacketFile {
     return this.packet.files[i] as PacketFile;
@@ -804,6 +852,10 @@ export class ChangesView implements Component {
       this.showComments();
       return;
     }
+    if (data === "R" && this.opts.onRefresh !== undefined) {
+      this.opts.onRefresh();
+      return;
+    }
     if (data === "F") {
       this.focus = !this.focus;
       this.notice = { text: this.focus ? "focus on" : "focus off", error: false };
@@ -1063,7 +1115,7 @@ export class ChangesView implements Component {
       ? ` ${C.text}j/k${C.dim} file  ${C.text}enter${C.dim} jump  ${C.text}C${C.dim} comments  ${C.text}tab/esc${C.dim} back to diff`
       : this.item !== null
       ? ` ${k("j/k", "line")}${k("V", this.anchor === null ? "range" : "end range")}${k("c", "comment")}${k("y", "copy loc")}${k("E/d", "edit/delete")}${k("e", "open")}${k("esc", this.anchor === null ? "chunks" : "clear range")}`
-      : ` ${C.text}j/k${C.dim} chunk  ${C.text}enter${C.dim} lines  ${C.text}c${C.dim} comment  ${C.text}y${C.dim} copy loc  ${C.text}C${C.dim} comments  ${C.text}^↑/^↓${C.dim} file  ${C.text}space${C.dim} fold  ${C.text}f${C.dim} fold file  ${C.text}F${C.dim} ${this.focus ? "unfocus" : "focus"}  ${C.text}tab${C.dim} files  ${C.text}t${C.dim} hide  ${C.text}e${C.dim} open  ${C.text}q${C.dim} ${this.opts.quitLabel ?? "quit"}`;
+      : ` ${C.text}j/k${C.dim} chunk  ${C.text}enter${C.dim} lines  ${C.text}c${C.dim} comment  ${C.text}y${C.dim} copy loc  ${C.text}C${C.dim} comments  ${C.text}^↑/^↓${C.dim} file  ${C.text}space${C.dim} fold  ${C.text}f${C.dim} fold file  ${C.text}F${C.dim} ${this.focus ? "unfocus" : "focus"}  ${this.opts.onRefresh === undefined ? "" : `${C.text}R${C.dim} refresh  `}${C.text}tab${C.dim} files  ${C.text}t${C.dim} hide  ${C.text}e${C.dim} open  ${C.text}q${C.dim} ${this.opts.quitLabel ?? "quit"}`;
     const left = this.notice === null
       ? keys
       : truncateToWidth(` ${this.notice.error ? C.del : C.add}${this.notice.text}`, Math.max(1, width - pos.length - 2), "…");

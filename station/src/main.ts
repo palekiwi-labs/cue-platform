@@ -29,7 +29,15 @@ import { walkthroughSaveCommand } from "./walkthrough-save.js";
 import { fromDemo, fromPr, fromRange, resolvePr, type PrSummary, prRepo, repoSlug, type Review } from "./source.js";
 import { buildRound, ensureContext, osc52, reviewContext, type RoundComment, submitRound } from "./round.js";
 import { openChat } from "./chat.js";
-import { loadComments, loadFolds, loadWalkthroughComments, saveComments, saveFolds, saveWalkthroughComments } from "./state.js";
+import {
+  loadComments,
+  loadFolds,
+  loadWalkthroughComments,
+  moveReviewState,
+  saveComments,
+  saveFolds,
+  saveWalkthroughComments,
+} from "./state.js";
 import { currentWalkthrough, findingsTab, type PrTabHost, walkthroughTab } from "./pr-tabs.js";
 import { WalkthroughDrafts } from "./walkthrough-comments.js";
 import { githubTab } from "./feedback-view.js";
@@ -100,8 +108,12 @@ function changesView(
   onQuit: () => void,
   quitLabel?: string,
   drafts = reviewDrafts(router, review),
+  onRefreshed?: () => void,
 ): ChangesView {
-  return new ChangesView({
+  const refresh = review.refresh === undefined
+    ? undefined
+    : refresher(router, review, () => view, onRefreshed);
+  const view: ChangesView = new ChangesView({
     title: review.title,
     subtitle: review.subtitle,
     packet: review.packet,
@@ -117,7 +129,42 @@ function changesView(
     onCompose: (request, done) => router.compose(request, done),
     onOpen: (file, line) => openEditor(router.tui, review.repoPath, file, line, review.packet.base_sha),
     drafts,
+    onRefresh: refresh,
   });
+  return view;
+}
+
+function refresher(router: Router, review: Review, view: () => ChangesView, onRefreshed?: () => void): () => void {
+  let busy = false;
+  return () => {
+    const load = review.refresh;
+    if (busy || load === undefined) return;
+    busy = true;
+    view().setNotice("refreshing…");
+    router.tui.requestRender(true);
+    void new Promise((resolve) => setImmediate(resolve))
+      .then(load)
+      .then((next) => {
+        const previous = review.key;
+        Object.assign(review, next);
+        const state = moveReviewState(previous, review.key);
+        view().update({
+          title: review.title,
+          subtitle: review.subtitle,
+          packet: review.packet,
+          highlights: review.highlights,
+          headMatches: currentHead(review.repoPath) === review.packet.head_sha,
+          comments: state.comments,
+          folds: state.folds,
+        });
+        onRefreshed?.();
+      })
+      .catch((e) => view().setNotice(`refresh failed: ${errText(e)}`, true))
+      .finally(() => {
+        busy = false;
+        router.tui.requestRender();
+      });
+  };
 }
 
 function reviewDrafts(router: Router, review: Review): Drafts {
@@ -285,7 +332,7 @@ function prTabs(
     requestRender: () => router.tui.requestRender(),
   };
   return new TabsScreen([
-    { label: "changes", screen: () => changesView(router, review, onQuit, quitLabel, drafts) },
+    { label: "changes", screen: () => changesView(router, review, onQuit, quitLabel, drafts, () => (host.prHead = review.packet.head_sha)) },
     { label: "findings", screen: () => findingsTab(host) },
     { label: "walkthrough", screen: () => walkthroughTab(host) },
     { label: "github", screen: () => githubTab(host) },

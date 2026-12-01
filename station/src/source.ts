@@ -16,6 +16,8 @@ export interface Review {
   branch: string | null;
   pr: number | null;
   cueDir: string | null;
+  /** Resolves the review again from its refs, picking up commits made since it was opened. */
+  refresh?: () => Promise<Review>;
 }
 
 function topLevel(cwd: string): string {
@@ -174,6 +176,7 @@ export async function fromPr(cwd: string, number: string): Promise<Review> {
     branch: pr.headRefName,
     pr: pr.number,
     cueDir: repo,
+    refresh: () => fromPr(repo, number),
   };
 }
 
@@ -266,6 +269,7 @@ export function fromRange(cwd: string, range: string | undefined): Review {
     branch: branch === "HEAD" ? null : branch,
     pr: null,
     cueDir: repo,
+    refresh: async () => fromRange(repo, range),
   };
 }
 
