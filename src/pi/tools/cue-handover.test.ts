@@ -26,6 +26,7 @@ let pi: ExtensionAPI
 let ctx: HandoverCtx
 let deps: HandoverDeps
 let emitted: [string, unknown][]
+let gitOk: boolean
 
 const task = "o/r/c/task/ship-it.md"
 
@@ -39,11 +40,17 @@ beforeEach(async () => {
   exitEarly = undefined
   slept = []
   emitted = []
+  gitOk = true
   statusFile = join(store, "status")
   pi = {
     exec: async (cmd: string, args: string[]) => {
       calls.push({ cmd, args })
       if (cmd === "tmux") return { stdout: "%42\n", stderr: "", code: 0, killed: false }
+      if (cmd === "git") {
+        if (!gitOk) return { stdout: "", stderr: "fatal: not a git repository", code: 128, killed: false }
+        if (args.includes("get-url")) return { stdout: "https://github.com/o2/r2.git\n", stderr: "", code: 0, killed: false }
+        return { stdout: "abc1234\n", stderr: "", code: 0, killed: false }
+      }
       return { stdout: "Created", stderr: "", code: 0, killed: false }
     },
     events: { emit: (name: string, data: unknown) => { emitted.push([name, data]) } },
@@ -128,7 +135,13 @@ describe("handover", () => {
       "add", "--dir", store, "--context", "o/r/c",
       "--harness", "pi", "--session-id", "s-old",
       "--frontmatter", `refs=${task}`,
+      "--frontmatter", "repo_id=o2/r2", "--frontmatter", "commit_hash=abc1234",
       "--type", "trace", "--file", expect.any(String), "handoff-ship-it-20260531-0907.md",
+    ])
+    const git = calls.filter((c) => c.cmd === "git")
+    expect(git.map((c) => c.args)).toEqual([
+      ["remote", "get-url", "origin"],
+      ["rev-parse", "--short", "HEAD"],
     ])
     const tmux = calls.find((c) => c.cmd === "tmux")!
     expect(tmux.args.at(-1)).toContain(`'${defaultPrompt(task).replace(/'/g, "'\\''")}'`)
@@ -173,6 +186,14 @@ describe("handover", () => {
         },
       ],
     ])
+  })
+
+  test("a dir outside git names no revision and leaves the trace to cue", async () => {
+    gitOk = false
+    await run()
+    const add = calls.find((c) => c.cmd === "env")!
+    expect(add.args.join(" ")).not.toContain("repo_id=")
+    expect(add.args.join(" ")).not.toContain("commit_hash=")
   })
 
   test("a given prompt replaces the default", async () => {

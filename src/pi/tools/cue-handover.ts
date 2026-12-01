@@ -8,7 +8,7 @@ import type { SessionHandoverData } from "../../nats/handover-events"
 import { AGENT_ACTOR } from "../../nats/store-events"
 import { agentEnv } from "../agent-actor"
 import { injectArgs } from "../commands/context-inject"
-import { recordActivity } from "../lib/activity"
+import { originScope, recordActivity } from "../lib/activity"
 import { provenanceFlags } from "../lib/cue-args"
 import { runCue } from "../lib/cue-exec"
 import { normalizeTaskAddress, taskContextOf, taskSlug } from "../lib/session-task"
@@ -147,6 +147,28 @@ export interface HandoverResult {
   details: { task: string; handoff?: string; sessionId?: string; pane?: string; declined?: boolean }
 }
 
+async function gitOut(pi: ExtensionAPI, dir: string, args: string[]): Promise<string | null> {
+  try {
+    const r = await pi.exec("git", args, { cwd: dir })
+    return r.code === 0 ? r.stdout.trim() || null : null
+  } catch {
+    return null
+  }
+}
+
+/**
+ * `--frontmatter` flags naming the revision of dir's checkout, which the
+ * hand-off trace is about. cue requires them when the task's scope is not
+ * the checkout's own; outside git none are passed and cue decides.
+ */
+export async function revisionFlags(pi: ExtensionAPI, dir: string): Promise<string[]> {
+  const origin = await gitOut(pi, dir, ["remote", "get-url", "origin"])
+  const repo = origin ? originScope(origin) : null
+  const hash = await gitOut(pi, dir, ["rev-parse", "--short", "HEAD"])
+  if (!repo || !hash) return []
+  return ["--frontmatter", `repo_id=${repo}`, "--frontmatter", `commit_hash=${hash}`]
+}
+
 function isDir(path: string): boolean {
   try {
     return statSync(path).isDirectory()
@@ -200,6 +222,7 @@ export async function handover(
     }
   }
 
+  const revision = await revisionFlags(pi, dir)
   await withTempFile(args.handoff, "cue-handover", "md", (file) =>
     runCue(
       pi,
@@ -207,6 +230,7 @@ export async function handover(
         "add", "--dir", dir, "--context", context,
         ...provenanceFlags(ctx.sessionManager.getSessionId()),
         "--frontmatter", `refs=${task}`,
+        ...revision,
         "--type", "trace", "--file", file, name,
       ],
       ctx.cwd,
