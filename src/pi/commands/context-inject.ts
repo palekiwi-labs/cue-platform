@@ -7,6 +7,7 @@ import { injectContext } from "./context-pins"
 
 const USAGE =
   "cue: usage /cue:context:inject <org>/<repo>/<context> " +
+  "[--task <org>/<repo>/<context>/task/<task>] " +
   "[--handoff <org>/<repo>/<context>/trace/<handoff>] [note]"
 
 /**
@@ -96,7 +97,7 @@ async function handler(
   ctx: ExtensionContext,
 ): Promise<void> {
   const { address, note, task, handoff, missingFlag } = parseInjectArgs(args)
-  if (!address || missingFlag || (task && handoff)) {
+  if (!address || missingFlag) {
     ctx.ui.notify(USAGE, "warning")
     return
   }
@@ -111,28 +112,27 @@ async function handler(
     ctx.ui.notify("cue: wait for the agent to finish to inject", "warning")
     return
   }
-  let selected: { address: string; briefing: string } | undefined
+  let selectedTask: { address: string; briefing: string } | undefined
+  let selectedHandoff: { address: string; briefing: string } | undefined
   if (task) {
     try {
-      selected = await taskBriefing(pi, ctx.cwd, address, task)
+      selectedTask = await taskBriefing(pi, ctx.cwd, address, task)
     } catch (e) {
       if (!(e instanceof ExploreError)) throw e
       ctx.ui.notify(`cue: task not injected: ${e.message}`, "error")
       return
     }
-    await injectContext(pi, ctx, address, note, undefined, selected)
-    return
   }
   if (handoff) {
     try {
-      selected = await handoffBriefing(pi, ctx.cwd, address, handoff)
+      selectedHandoff = await handoffBriefing(pi, ctx.cwd, address, handoff)
     } catch (e) {
       if (!(e instanceof ExploreError)) throw e
       ctx.ui.notify(`cue: hand-off not injected: ${e.message}`, "error")
       return
     }
   }
-  await injectContext(pi, ctx, address, note, selected)
+  await injectContext(pi, ctx, address, note, selectedHandoff, selectedTask)
 }
 
 /**
@@ -143,7 +143,7 @@ export function registerContextInjectCommand(pi: ExtensionAPI): void {
   pi.registerCommand("cue:context:inject", {
     description:
       "Inject a cue context by canonical address <org>/<repo>/<ctx> " +
-      "[--handoff <hand-off trace address>] [note]",
+      "[--task <task address>] [--handoff <hand-off trace address>] [note]",
     getArgumentCompletions: async (prefix) => {
       const p = prefix.trim()
       const items = (await storeAddresses(pi, process.cwd()))
