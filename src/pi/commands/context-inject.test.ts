@@ -204,11 +204,32 @@ describe("/cue:context:inject", () => {
     expect(rec).toContain('{"method":"inject","task":"x/y/other/task/t.md"}')
   })
 
-  test("--task and --handoff together: usage notice, nothing sent", async () => {
+  test("--task and --handoff together: task, then hand-off, then note", async () => {
     const s = setup()
-    await s.run("x/y/other --task x/y/other/task/t.md --handoff x/y/other/trace/handoff-a.md")
+    await s.run("x/y/other --task x/y/other/task/t.md --handoff x/y/other/trace/handoff-a.md go")
+    expect(s.notes).toHaveLength(0)
+    expect(s.sent).toHaveLength(1)
+    const content: string = s.sent[0]!.message.content
+    const task = content.indexOf('<task address="x/y/other/task/t.md" selected="true">')
+    const handoff = content.indexOf('<handoff address="x/y/other/trace/handoff-a.md" selected="true"')
+    expect(task).toBeGreaterThan(-1)
+    expect(handoff).toBeGreaterThan(task)
+    expect(content).toEndWith("\n\ngo")
+    expect(s.entries).toEqual([
+      { type: "cue-session-task", data: { address: "x/y/other/task/t.md" } },
+    ])
+    const rec = s.calls.find((a) => a[0] === "activity" && a[1] === "add")
+    expect(rec).toContain(
+      '{"method":"inject","handoff":"x/y/other/trace/handoff-a.md","task":"x/y/other/task/t.md"}',
+    )
+  })
+
+  test("--task with a bad --handoff: error notice, nothing sent", async () => {
+    const s = setup()
+    await s.run("x/y/other --task x/y/other/task/t.md --handoff x/y/other/trace/handoff-z.md")
     expect(s.sent).toHaveLength(0)
-    expect(s.notes).toHaveLength(1)
+    expect(s.notes[0]).toContain("no hand-off x/y/other/trace/handoff-z.md")
+    expect(s.entries).toEqual([])
   })
 
   test.each([

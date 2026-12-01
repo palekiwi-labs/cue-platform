@@ -111,6 +111,7 @@ describe("cuePlugins registration", () => {
       "cue-context",
       "cue-context-explore",
       "cue-context-usage",
+      "cue-handover",
       "cue-log",
       "cue-plan",
       "cue-recall",
