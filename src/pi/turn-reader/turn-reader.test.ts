@@ -1114,6 +1114,107 @@ describe("TurnReader questions view", () => {
   })
 })
 
+describe("TurnReader question links", () => {
+  const SGR = /\x1b\[[0-9;]*m/g
+  const strip = (l: string) => l.replace(SGR, "")
+  const head = (lines: string[]) => strip(lines[0]!)
+  const foot = (lines: string[]) => strip(lines.at(-1)!)
+  const first = (lines: string[]) => strip(lines[2]!).replace(/^│\s*|\s*│$/g, "")
+  const filler = (n: number) => Array.from({ length: n }, (_, i) => `para ${i + 1}`).join("\n\n")
+  const last = [
+    "## Cache scope", filler(6), "## Naming", filler(6),
+    "## Questions",
+    "1. Per session or per context? See [Cache scope](#cache-scope).",
+    "2. Which name? See [Naming](#naming) and [cache](#cache-scope).",
+    "3. Ship it?",
+  ].join("\n\n")
+  const open = (messages: string[], rows = 16) => {
+    const reader = new TurnReader(plain, md, messages, () => rows)
+    reader.render(60)
+    return reader
+  }
+
+  test("l follows the focused question's link to its heading at the top, n returns to the question", () => {
+    const reader = open([last])
+    reader.toggleQuestions()
+    reader.render(60)
+    expect(foot(reader.render(120))).toContain("l link")
+    expect(reader.follow()).toBe(true)
+    let lines = reader.render(120)
+    expect(reader.questionsShown()).toBe(false)
+    expect(first(lines)).toBe("Cache scope")
+    expect(head(lines)).toContain("chunk 1/")
+    expect(foot(lines)).toContain(" n back to the question ")
+    reader.clearFlash()
+    expect(foot(reader.render(120))).toContain("n back")
+    reader.toggleQuestions()
+    lines = reader.render(120)
+    expect(reader.questionsShown()).toBe(true)
+    expect(head(lines)).toContain("chunk 1/3")
+    reader.toggleQuestions()
+    expect(foot(reader.render(120))).toContain("n questions")
+  })
+
+  test("l again cycles through the question's links", () => {
+    const reader = open([last])
+    reader.toggleQuestions()
+    reader.render(60)
+    reader.move(1)
+    reader.render(60)
+    reader.follow()
+    expect(first(reader.render(120))).toBe("Naming")
+    expect(foot(reader.render(120))).toContain("link 1/2 (l next)")
+    expect(reader.follow()).toBe(true)
+    expect(first(reader.render(120))).toBe("Cache scope")
+    reader.follow()
+    expect(first(reader.render(120))).toBe("Naming")
+    reader.toggleQuestions()
+    expect(head(reader.render(120))).toContain("chunk 2/3")
+  })
+
+  test("a question without links or with a dangling one flashes and stays", () => {
+    const reader = open([last + "\n\n4. Or [this](#nowhere)?"])
+    reader.toggleQuestions()
+    reader.render(60)
+    reader.move(1)
+    reader.move(1)
+    reader.render(60)
+    expect(reader.follow()).toBe(false)
+    expect(foot(reader.render(120))).toContain(" no link in this question ")
+    reader.move(1)
+    reader.render(60)
+    expect(reader.follow()).toBe(false)
+    expect(reader.questionsShown()).toBe(true)
+    expect(foot(reader.render(120))).toContain(" no section #nowhere ")
+  })
+
+  test("with focus off it follows the first linked question in view", () => {
+    const reader = open([last])
+    reader.toggleFocus()
+    reader.toggleQuestions()
+    reader.render(60)
+    expect(reader.follow()).toBe(true)
+    expect(reader.focused()).toBe(true)
+    expect(first(reader.render(120))).toBe("Cache scope")
+  })
+
+  test("a heading only in an earlier message switches to all messages", () => {
+    const reader = open(["## Background\n\nwhy", "plan\n\n## Questions\n\n1. See [why](#background)?"], 40)
+    reader.toggleQuestions()
+    reader.render(60)
+    expect(reader.follow()).toBe(true)
+    const lines = reader.render(120)
+    expect(head(lines)).toContain("all 2 messages")
+    expect(first(lines)).toBe("Background")
+  })
+
+  test("outside the questions view without a followed link it flashes", () => {
+    const reader = open([last])
+    expect(reader.follow()).toBe(false)
+    expect(foot(reader.render(120))).toContain(" no link to follow (n questions) ")
+  })
+})
+
 describe("TurnReader comment navigation", () => {
   const SGR = /\x1b\[[0-9;]*m/g
   const strip = (l: string) => l.replace(SGR, "")

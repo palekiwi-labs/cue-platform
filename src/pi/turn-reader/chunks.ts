@@ -4,6 +4,51 @@ const INTERRUPTS_LAZY = /^ {0,3}(>|#{1,6}(\s|$))/
 const FENCE_LINE = /^( {0,3})(`{3,}|~{3,})(.*)$/
 const ATX_HEADING = /^ {0,3}#{1,6}(\s|$)/
 const QUESTIONS_HEADING = /^ {0,3}#{1,6}\s+questions\s*(#+\s*)?$/i
+const ANCHOR_LINK = /\[[^\]]*\]\(<?#([^)\s>]+)>?\)/g
+
+/**
+ * A loose GitHub-style slug: lowercase, Markdown emphasis and code marks and
+ * punctuation dropped, runs of spaces and hyphens joined by one hyphen.
+ */
+export function slug(text: string): string {
+  return text
+    .toLowerCase()
+    .replace(/[^\p{L}\p{N}\s_-]/gu, "")
+    .trim()
+    .replace(/[\s-]+/g, "-")
+}
+
+/** The title of a top-level ATX heading line, without its marks; undefined for other lines. */
+export function headingTitle(line: string): string | undefined {
+  if (!ATX_HEADING.test(line)) return undefined
+  return line.replace(/^ {0,3}#{1,6}/, "").replace(/\s#+\s*$/, "").trim()
+}
+
+/** The slugs of the in-page anchor links (`[text](#anchor)`) in `text`, in order, without repeats. */
+export function anchorLinks(text: string): string[] {
+  const slugs: string[] = []
+  for (const [, target] of text.matchAll(ANCHOR_LINK)) {
+    let decoded = target!
+    try {
+      decoded = decodeURIComponent(decoded)
+    } catch {}
+    const s = slug(decoded)
+    if (s !== "" && !slugs.includes(s)) slugs.push(s)
+  }
+  return slugs
+}
+
+/**
+ * The index among `titles` of the heading an anchor `target` slug points at:
+ * an exact slug match, else the first heading whose slug starts with the
+ * target or that the target starts with. -1 when none matches.
+ */
+export function matchHeading(target: string, titles: readonly string[]): number {
+  const slugs = titles.map(slug)
+  const exact = slugs.indexOf(target)
+  if (exact >= 0) return exact
+  return slugs.findIndex((s) => s !== "" && (s.startsWith(target) || target.startsWith(s)))
+}
 
 /**
  * A run of source lines rendered as one unit, dedented by `indent` columns.
