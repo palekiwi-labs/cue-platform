@@ -67,6 +67,7 @@ const KNOWN_KINDS: Record<string, KindLabel> = {
   git_commit: { label: "COMMIT", color: "success" },
   artifact_created: { label: "ARTIFACT", color: "accent" },
   session_associated: { label: "SESSION", color: "muted" },
+  session_handover: { label: "HANDOVER", color: "warning" },
   log_compaction_started: { label: "COMPACT", color: "muted" },
   log_compacted: { label: "COMPACT", color: "muted" },
 }
@@ -88,7 +89,8 @@ export function fmtWhen(ms: number, now: number): string {
 
 /**
  * One-line summary of an event: the commit title, the artifact
- * address, the association method, a compaction run's sizes; details
+ * address, the association method, a hand-over's two sessions, a
+ * compaction run's sizes; details
  * JSON as the fallback.
  */
 export function eventSummary(e: ActivityEvent): string {
@@ -102,6 +104,9 @@ export function eventSummary(e: ActivityEvent): string {
   }
   if (e.kind === "session_associated" && typeof d.method === "string") {
     return d.method
+  }
+  if (e.kind === "session_handover" && str(d.from) && str(d.to)) {
+    return `${d.from} -> ${d.to}`
   }
   if (e.kind === "log_compaction_started") {
     const entries = typeof d.entries === "number" ? d.entries : null
@@ -147,7 +152,7 @@ const FULL_HASH = /^(?:[0-9a-f]{40}|[0-9a-f]{64})$/
 
 /**
  * What an event points at, as text to copy: a session's file path, an
- * artifact's address, a commit as `<org>/<repo>@<hash>`, a compaction
+ * artifact's address, a hand-over's hand-off trace, a commit as `<org>/<repo>@<hash>`, a compaction
  * run's dir. When the event
  * lacks it, the reason instead; nothing is guessed.
  */
@@ -162,6 +167,10 @@ export function eventValue(
   if (e.kind === "artifact_created") {
     const address = str(e.details.address)
     return address ? { text: address } : { missing: "artifact event has no address" }
+  }
+  if (e.kind === "session_handover") {
+    const handoff = str(e.details.handoff)
+    return handoff ? { text: handoff } : { missing: "hand-over event has no hand-off" }
   }
   if (e.kind === "git_commit") {
     const c = commitDetails(e)
