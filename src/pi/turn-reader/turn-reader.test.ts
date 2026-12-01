@@ -3,7 +3,7 @@ import type { MarkdownTheme } from "@earendil-works/pi-tui"
 import { branchTurns, latestTurnTexts } from "./latest-turn"
 import { Editor, setKittyProtocolActive, visibleWidth } from "@earendil-works/pi-tui"
 import { TurnComments } from "./comments"
-import { COPY_KEY, faint, FOCUS_KEY, MODE_KEY, readerHeight, readerWidth, TEXT_WIDTH, TOP_KEY, TurnReader } from "./reader"
+import { anchorlessTheme, COPY_KEY, faint, FOCUS_KEY, MODE_KEY, readerHeight, readerWidth, TEXT_WIDTH, TOP_KEY, TurnReader } from "./reader"
 
 const user = (text: string) => ({ type: "message", message: { role: "user", content: text } })
 const assistant = (timestamp: number, ...parts: { type: string; text?: string }[]) => ({
@@ -1206,6 +1206,17 @@ describe("TurnReader question links", () => {
     const lines = reader.render(120)
     expect(head(lines)).toContain("all 2 messages")
     expect(first(lines)).toBe("Background")
+  })
+
+  test("in-page links render as their text only, other links keep their URL", () => {
+    const theme = anchorlessTheme({ ...md, linkUrl: (s) => `<${s}>` })
+    expect(theme.linkUrl(" (#cache-scope)")).toBe("")
+    expect(theme.linkUrl(" (https://x.y/#a)")).toBe("< (https://x.y/#a)>")
+    const reader = open([last], 40)
+    reader.toggleQuestions()
+    const body = reader.render(100).map(strip).join("\n")
+    expect(body).toContain("See Cache scope.")
+    expect(body).not.toContain("(#")
   })
 
   test("outside the questions view without a followed link it flashes", () => {
