@@ -1,5 +1,5 @@
 import { createHash } from "node:crypto";
-import { mkdirSync, readFileSync, renameSync, writeFileSync } from "node:fs";
+import { mkdirSync, readFileSync, renameSync, rmSync, writeFileSync } from "node:fs";
 import { homedir } from "node:os";
 import { dirname, join } from "node:path";
 
@@ -46,6 +46,35 @@ function writeCache(kind: string, key: string, value: unknown): void {
   const tmp = path + ".tmp";
   writeFileSync(tmp, JSON.stringify(value, null, 2) + "\n");
   renameSync(tmp, path);
+}
+
+function removeCache(kind: string, key: string): void {
+  rmSync(cachePath(kind, key), { force: true });
+}
+
+/** Moves the draft comments and folds of a review to a new key, merging with any state already stored there. */
+export function moveReviewState(from: string, to: string): { comments: CommentState; folds: FoldState } {
+  const fromComments = loadComments(from);
+  const fromFolds = loadFolds(from);
+  if (from === to) return { comments: fromComments, folds: fromFolds };
+  const toComments = loadComments(to);
+  const toFolds = loadFolds(to);
+  const ids = new Set(toComments.comments.map((c) => c.id));
+  const comments: CommentState = {
+    schema: "station/comments@1",
+    comments: [...toComments.comments, ...fromComments.comments.filter((c) => !ids.has(c.id))],
+  };
+  const union = (a: string[], b: string[]): string[] => [...new Set([...a, ...b])];
+  const folds: FoldState = {
+    schema: "station/folds@1",
+    files: union(toFolds.files, fromFolds.files),
+    chunks: union(toFolds.chunks, fromFolds.chunks),
+  };
+  saveComments(to, comments);
+  saveFolds(to, folds);
+  removeCache("comments", from);
+  removeCache("folds", from);
+  return { comments, folds };
 }
 
 export function emptyFolds(): FoldState {
