@@ -140,6 +140,28 @@ test("view navigates findings and renders code from the head source", () => {
   assert.equal(quit, true);
 });
 
+test("ctrl+up/down move between findings like the other tabs' sidebars", () => {
+  const root = store({
+    "run.json": RUN,
+    "verifiers-opus.json": {
+      summary: {},
+      analysis: {},
+      findings: [
+        { id: "finding-1", severity: "low", title: "Title one", message: "Msg" },
+        { id: "finding-2", severity: "low", title: "Title two", message: "Msg" },
+      ],
+    },
+  });
+  const view = new FindingsView({ run: loadRun(ADDRESS, root), sources: new Map(), onQuit: () => {}, onOpen: () => {} });
+  const text = (): string => view.render(120).map(stripTerminalSequences).join("\n");
+  assert.match(text(), /finding 1\/2/);
+  view.handleInput("\x1b[1;5B");
+  assert.match(text(), /finding 2\/2/);
+  view.handleInput("\x1b[1;5A");
+  assert.match(text(), /finding 1\/2/);
+  assert.match(text(), /\^↑\/\^↓/);
+});
+
 test("dismissed findings are marked in the list", () => {
   assert.equal(isDismissed(parseFinding({ dismiss_reason: "refuted" }, 0)), true);
   assert.equal(isDismissed(parseFinding({ status: "dismissed" }, 0)), true);

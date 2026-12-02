@@ -260,6 +260,14 @@ export class FindingsView implements Component {
       this.offset -= Math.floor(h / 2);
       return;
     }
+    if (matchesKey(data, "ctrl+down")) {
+      this.move(1);
+      return;
+    }
+    if (matchesKey(data, "ctrl+up")) {
+      this.move(-1);
+      return;
+    }
     if (matchesKey(data, "shift+down")) {
       this.offset += 3;
       return;
@@ -429,7 +437,7 @@ export class FindingsView implements Component {
     }
 
     const k = (key: string, what: string): string => `${C.text}${key}${C.dim} ${what}  `;
-    const keys = ` ${this.opts.refreshable ? k("R", "refresh") : ""}${k("↑/↓", "finding")}${k("shift-↑/↓ pgup/pgdn", "scroll")}${k("e", "open")}${k("s", "status")}${k("q", "quit")}`;
+    const keys = ` ${this.opts.refreshable ? k("R", "refresh") : ""}${k("↑/↓ ^↑/^↓", "finding")}${k("shift-↑/↓ pgup/pgdn", "scroll")}${k("e", "open")}${k("s", "status")}${k("q", "quit")}`;
     const more = this.offset + bodyH < rows.length ? `${C.accent}more ↓  ` : "";
     const pos = r.findings.length === 0 ? "" : `finding ${this.cursor + 1}/${r.findings.length} `;
     const right = `${more}${C.dim}${pos}`;
