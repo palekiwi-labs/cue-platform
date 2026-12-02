@@ -281,12 +281,16 @@ export class FindingsView implements Component {
       case "\x03":
         this.opts.onQuit();
         return;
-      case "j":
       case "\x1b[B":
+        this.offset += 1;
+        return;
+      case "\x1b[A":
+        this.offset -= 1;
+        return;
+      case "j":
         this.move(1);
         return;
       case "k":
-      case "\x1b[A":
         this.move(-1);
         return;
       case "g":
@@ -437,7 +441,7 @@ export class FindingsView implements Component {
     }
 
     const k = (key: string, what: string): string => `${C.text}${key}${C.dim} ${what}  `;
-    const keys = ` ${this.opts.refreshable ? k("R", "refresh") : ""}${k("↑/↓ ^↑/^↓", "finding")}${k("shift-↑/↓ pgup/pgdn", "scroll")}${k("e", "open")}${k("s", "status")}${k("q", "quit")}`;
+    const keys = ` ${this.opts.refreshable ? k("R", "refresh") : ""}${k("^↑/^↓ j/k", "finding")}${k("↑/↓ shift-↑/↓ pgup/pgdn", "scroll")}${k("e", "open")}${k("s", "status")}${k("q", "quit")}`;
     const more = this.offset + bodyH < rows.length ? `${C.accent}more ↓  ` : "";
     const pos = r.findings.length === 0 ? "" : `finding ${this.cursor + 1}/${r.findings.length} `;
     const right = `${more}${C.dim}${pos}`;

@@ -162,6 +162,32 @@ test("ctrl+up/down move between findings like the other tabs' sidebars", () => {
   assert.match(text(), /\^↑\/\^↓/);
 });
 
+test("up/down scroll the finding pane without changing the finding", () => {
+  const message = Array.from({ length: 80 }, (_, i) => `para ${i}`).join("\n\n");
+  const root = store({
+    "run.json": RUN,
+    "verifiers-opus.json": {
+      summary: {},
+      analysis: {},
+      findings: [
+        { id: "finding-1", severity: "low", title: "Title one", message },
+        { id: "finding-2", severity: "low", title: "Title two", message: "Msg" },
+      ],
+    },
+  });
+  const view = new FindingsView({ run: loadRun(ADDRESS, root), sources: new Map(), onQuit: () => {}, onOpen: () => {} });
+  const firstRow = (): string => (stripTerminalSequences(view.render(120)[2] ?? "").split("│")[0] ?? "").trim();
+  const top = firstRow();
+  view.handleInput("\x1b[B");
+  view.handleInput("\x1b[B");
+  const scrolled = firstRow();
+  assert.notEqual(scrolled, top);
+  assert.match(view.render(120).map(stripTerminalSequences).join("\n"), /finding 1\/2/);
+  view.handleInput("\x1b[A");
+  view.handleInput("\x1b[A");
+  assert.equal(firstRow(), top);
+});
+
 test("dismissed findings are marked in the list", () => {
   assert.equal(isDismissed(parseFinding({ dismiss_reason: "refuted" }, 0)), true);
   assert.equal(isDismissed(parseFinding({ status: "dismissed" }, 0)), true);
