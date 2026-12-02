@@ -201,6 +201,10 @@ export function severityCounts(r: FindingsRun): string {
   return verified + tail;
 }
 
+export function isApplied(f: Finding): boolean {
+  return f.status?.toLowerCase() === "applied";
+}
+
 export function isDismissed(f: Finding): boolean {
   return f.dismiss_reason !== null || f.status?.toLowerCase() === "dismissed";
 }
@@ -375,7 +379,7 @@ export class FindingsView implements Component {
         tag("confidence", f.confidence) +
         tag("category", f.category) +
         tag("verdict", f.verification?.verdict ?? null) +
-        tag("status", f.status),
+        tag("status", f.status, isApplied(f) ? C.add : C.text),
     );
     out.push(`${C.dim}${f.id}  ${C.text}${location(f)}`);
     if (f.dismiss_reason !== null) out.push(`${C.mod}dismissed: ${f.dismiss_reason}`);
@@ -397,7 +401,9 @@ export class FindingsView implements Component {
       const dismissed = isDismissed(f);
       const sub = dismissed
         ? `${C.faint}${f.severity.toUpperCase()}  dismissed  ${location(f)}`
-        : `${severityColor(f.severity)}${f.severity.toUpperCase()}  ${C.dim}${location(f)}`;
+        : isApplied(f)
+          ? `${severityColor(f.severity)}${f.severity.toUpperCase()}  ${C.add}applied  ${C.dim}${location(f)}`
+          : `${severityColor(f.severity)}${f.severity.toUpperCase()}  ${C.dim}${location(f)}`;
       return { dismissed, label: f.title, sub };
     });
     if (entries.length === 0) out.push(` ${C.faint}no findings`);

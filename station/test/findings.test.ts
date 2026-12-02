@@ -4,9 +4,11 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { test } from "node:test";
 import { stripTerminalSequences } from "@earendil-works/pi-tui";
+import { C } from "../src/changes.js";
 import {
   excerpt,
   FindingsView,
+  isApplied,
   isDismissed,
   loadRun,
   parseFinding,
@@ -186,6 +188,29 @@ test("up/down scroll the finding pane without changing the finding", () => {
   view.handleInput("\x1b[A");
   view.handleInput("\x1b[A");
   assert.equal(firstRow(), top);
+});
+
+test("applied findings show a green status and an applied label in the list", () => {
+  assert.equal(isApplied(parseFinding({ status: "Applied" }, 0)), true);
+  assert.equal(isApplied(parseFinding({ status: "open" }, 0)), false);
+  const root = store({
+    "run.json": RUN,
+    "verifiers-opus.json": {
+      summary: {},
+      analysis: {},
+      findings: [
+        { id: "finding-1", severity: "low", title: "Title one", file: "a.rb", line_start: 2, message: "Msg", status: "applied" },
+        { id: "finding-2", severity: "low", title: "Title two", file: "b.rb", line_start: 3, message: "Msg" },
+      ],
+    },
+  });
+  const view = new FindingsView({ run: loadRun(ADDRESS, root), sources: new Map(), onQuit: () => {}, onOpen: () => {} });
+  const raw = view.render(120);
+  assert.ok(raw.some((l) => l.includes(`${C.add}applied`)), "status applied rendered in green");
+  const plain = raw.map(stripTerminalSequences);
+  const side = plain.map((l) => l.split("│")[1] ?? "");
+  assert.ok(side.some((l) => /LOW\s+applied\s+a\.rb:2/.test(l)));
+  assert.ok(side.some((l) => /LOW\s+b\.rb:3/.test(l) && !l.includes("applied")));
 });
 
 test("dismissed findings are marked in the list", () => {
