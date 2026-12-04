@@ -133,6 +133,7 @@ describe("command registration", () => {
       "cue:context:pins",
       "cue:idea",
       "cue:memory",
+      "cue:messages",
       "cue:new-session",
       "cue:prs",
       "cue:read",
