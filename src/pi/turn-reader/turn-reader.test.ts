@@ -55,9 +55,9 @@ describe("branchTurns", () => {
       assistant(4, text("three")),
     ])
     expect(turns).toEqual([
-      { key: "u1", texts: ["one", "two"], latest: false },
-      { key: "t5", texts: [], latest: false },
-      { key: "#7", texts: ["three"], latest: true },
+      { key: "u1", prompt: "a", texts: ["one", "two"], latest: false },
+      { key: "t5", prompt: "b", texts: [], latest: false },
+      { key: "#7", prompt: "c", texts: ["three"], latest: true },
     ])
   })
 
