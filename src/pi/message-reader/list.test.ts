@@ -48,6 +48,15 @@ describe("MessageList", () => {
     return ["q1", "r1a", "r1b", "q2", "r2a", "r2b"].filter((t) => lines.includes(t))
   }
 
+  test("separates turns with a rule and messages within a turn with a blank line", () => {
+    const lines = new MessageList(theme, () => 40, multi).render(60).map((l) => l.replace(/\x1b\[[0-9;]*m/g, "").slice(1, -1).trim())
+    const at = (text: string) => lines.findIndex((l) => l === text)
+    expect(lines[at("q1") + 1]).toBe("")
+    expect(lines[at("r1b") + 1]).toMatch(/^─+$/)
+    expect(lines[at("q2") + 1]).toBe("")
+    expect(lines.filter((l) => /^─+$/.test(l))).toHaveLength(1)
+  })
+
   test("shows only each turn's last agent message until all are toggled on", () => {
     const list = new MessageList(theme, () => 40, multi)
     expect(texts(list)).toEqual(["q1", "r1b", "q2", "r2b"])
