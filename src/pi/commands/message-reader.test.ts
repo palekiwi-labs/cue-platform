@@ -69,6 +69,7 @@ describe("openMessageReader", () => {
     keys.push("q")
     await openMessageReader(ctx)
     expect(frames[0]![0]).toContain("messages · 4/4")
+    expect(frames[0]!.join("\n")).not.toContain("›")
     expect(has(frames[0]!, "first question")).toBe(true)
     expect(has(frames[0]!, "second answer")).toBe(true)
     expect(log).toEqual(["backdrop 1 shown", "backdrop 1 hidden"])
@@ -91,6 +92,21 @@ describe("openMessageReader", () => {
     expect(has(reader, "first answer")).toBe(true)
     expect(log).toEqual(["backdrop 1 shown", "backdrop 2 shown", "backdrop 1 hidden", "backdrop 2 hidden"])
   })
+})
+
+test("a shows every agent message and u only the user messages", async () => {
+  const two = [
+    ...branch.slice(0, 1),
+    { type: "message", message: { role: "assistant", content: [{ type: "text", text: "early note" }] } },
+    ...branch.slice(1),
+  ]
+  const { ctx, keys, frames } = fakeCtx(two)
+  keys.push("a", "u", "q")
+  await openMessageReader(ctx)
+  expect(has(frames[0]!, "early note")).toBe(false)
+  expect(has(frames[1]!, "early note")).toBe(true)
+  expect(frames[2]![0]).toContain("your messages · 2/2")
+  expect(has(frames[2]!, "second answer")).toBe(false)
 })
 
 describe("registerMessageReader", () => {

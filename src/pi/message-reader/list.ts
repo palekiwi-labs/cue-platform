@@ -8,7 +8,11 @@ export const MAX_LINES = 6
 const PAD_X = 2
 const CHROME_X = 2 + 2 * PAD_X
 const CHROME_Y = 2
-const GUTTER = 2
+
+/** List key that toggles between each turn's last agent message and all of them. */
+export const ALL_KEY = "a"
+/** List key that toggles listing only the user messages. */
+export const USER_KEY = "u"
 
 interface ListTheme {
   fg(color: any, text: string): string
@@ -23,13 +27,18 @@ export interface BranchMessage {
   /** Key of the message's turn, as `branchTurns` gives it. */
   key: string
   text: string
+  /** Whether this is the last agent message of its turn. */
+  last?: boolean
 }
 
 /** User and agent messages of `turns`, oldest first, skipping empty ones. */
 export function branchMessages(turns: readonly BranchTurn[]): BranchMessage[] {
   return turns.flatMap((t, i) => {
     const user: BranchMessage[] = t.prompt !== "" ? [{ role: "user", turn: i + 1, key: t.key, text: t.prompt }] : []
-    return [...user, ...t.texts.map((text) => ({ role: "agent" as const, turn: i + 1, key: t.key, text }))]
+    const agent = t.texts.map((text, at) => ({
+      role: "agent" as const, turn: i + 1, key: t.key, text, last: at === t.texts.length - 1,
+    }))
+    return [...user, ...agent]
   })
 }
 
@@ -50,21 +59,56 @@ export function previewLines(text: string, width: number): { lines: string[]; cu
 
 /**
  * Boxed list of the branch's user and agent messages at the turn reader's
- * width, one block per message, with a cursor on one message. Opens on the
- * latest message.
+ * width, one block per message, with the selected message highlighted.
+ * Shows each turn's last agent message unless all are toggled on, or only
+ * the user messages. Opens on the latest message.
  */
 export class MessageList {
-  private selected: number
-  private offset = 0
+  private messages: BranchMessage[] = []
+  private selected = 0
+  private offset = Number.MAX_SAFE_INTEGER
   private flash = ""
+  private allAgent = false
+  private userOnly = false
 
   constructor(
     private theme: ListTheme,
     private rows: () => number,
-    private messages: BranchMessage[],
+    private all: BranchMessage[],
   ) {
-    this.selected = Math.max(0, messages.length - 1)
-    this.offset = Number.MAX_SAFE_INTEGER
+    this.messages = this.visible()
+    this.bottom()
+  }
+
+  private visible(): BranchMessage[] {
+    return this.all.filter((m) => m.role === "user" || (!this.userOnly && (this.allAgent || m.last)))
+  }
+
+  private refilter(): void {
+    const current = this.current()
+    const from = current ? this.all.indexOf(current) : -1
+    this.messages = this.visible()
+    let at = -1
+    for (let i = this.messages.length - 1; i >= 0; i--) {
+      if (this.all.indexOf(this.messages[i]!) <= from) {
+        at = i
+        break
+      }
+    }
+    this.selected = Math.max(0, at)
+  }
+
+  /** Toggle between each turn's last agent message and all agent messages. */
+  toggleAll(): void {
+    this.allAgent = !this.allAgent
+    this.userOnly = false
+    this.refilter()
+  }
+
+  /** Toggle listing only the user messages. */
+  toggleUser(): void {
+    this.userOnly = !this.userOnly
+    this.refilter()
   }
 
   current(): BranchMessage | undefined {
@@ -95,19 +139,17 @@ export class MessageList {
 
   private block(message: BranchMessage, at: number, inner: number): string[] {
     const t = this.theme
-    const selected = at === this.selected
     const who = message.role === "user" ? t.fg("accent", "you") : t.fg("success", "agent")
     const head = `${t.bold(who)} ${t.fg("dim", `· turn ${message.turn}`)}`
-    const { lines, cut } = previewLines(message.text, inner - GUTTER)
+    const { lines, cut } = previewLines(message.text, inner)
     const more = cut > 0 ? [t.fg("dim", `… ${cut} more line${cut === 1 ? "" : "s"}`)] : []
     const body = [head, ...lines, ...more]
-    if (!selected) return body.map((l) => faint(" ".repeat(GUTTER) + l))
-    return body.map((l, i) => (i === 0 ? t.fg("accent", "› ") : " ".repeat(GUTTER)) + l)
+    return at === this.selected ? body : body.map(faint)
   }
 
   render(width: number): string[] {
     const t = this.theme
-    const inner = Math.max(GUTTER + 1, width - CHROME_X)
+    const inner = Math.max(1, width - CHROME_X)
     const viewport = Math.max(1, readerHeight(this.rows()) - CHROME_Y)
     const body: string[] = []
     let start = 0
@@ -126,9 +168,10 @@ export class MessageList {
 
     const n = this.messages.length
     const position = n > 0 ? `${this.selected + 1}/${n}` : "0"
-    const head = ` messages · ${position} `
+    const shownKind = this.userOnly ? "your messages" : this.allAgent ? "all messages" : "messages"
+    const head = ` ${shownKind} · ${position} `
     const scroll = body.length > viewport ? `${this.offset + 1}-${this.offset + shown.length}/${body.length} · ` : ""
-    const hints = `${scroll}↑↓ message · g/G first/last · enter read turn · q close`
+    const hints = `${scroll}↑↓ message · ${ALL_KEY} ${this.allAgent ? "last" : "all"} · ${USER_KEY} ${this.userOnly ? "both" : "you"} · enter read · q close`
     const foot = ` ${truncateToWidth(this.flash || hints, Math.max(1, width - 6), "…")} `
 
     const border = (s: string) => t.fg("borderMuted", s)
