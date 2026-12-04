@@ -67,18 +67,15 @@ const pr: ResolvedPr = {
   headSha: HEAD,
 };
 
-test("preparerRun pins the head worktree and the review-pr context", () => {
+test("preparerRun names the roster agent and pins the head worktree", () => {
   const run = preparerRun(["/nix/node", "/st/bin/station.js"], pr);
   assert.equal(run.cwd, "/code/my repo");
   assert.equal(run.context, "review-pr-7");
   assert.deepEqual(run.worktree, { base: HEAD });
-  assert.equal(run.model, "9r/cc/claude-opus-5-5");
-  assert.equal(run.agent.isolated, true);
+  assert.equal(run.agent, "walkthrough-preparer");
+  assert.equal("model" in run, false);
   assert.ok(run.prompt.includes(saveCommand(["/nix/node", "/st/bin/station.js"], pr)));
-  assert.equal(run.agent.extensions, undefined);
-  const other = preparerRun(["s"], pr, "m/x");
-  assert.equal(other.model, "m/x");
-  assert.equal(other.agent.extensions, undefined);
+  assert.equal(preparerRun(["s"], pr, "opus").model, "opus");
 });
 
 test("saveCommand quotes paths with spaces", () => {

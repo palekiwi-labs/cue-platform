@@ -62,7 +62,7 @@ function usage(code: number): never {
   out("       station findings <run>   verified findings of a review run (<ctx address>/review/runs/<run_id>)");
   out("       station walkthrough <w>  guided walkthrough (<ctx address>/review/walkthrough/<id>.json)");
   out("       station demo             built-in demo diff");
-  out("       station prepare-walkthrough <number> [--head <sha>] [--model <id>]");
+  out("       station prepare-walkthrough <number> [--head <sha>] [--model <alias>]");
   out("                                submit a walkthrough preparer run for a PR to the supervisor");
   out("       station walkthrough-save --repo <path> --pr <n> --base <sha> --head <sha> <file>");
   out("                                validate a walkthrough file and save it to review-pr-N");
