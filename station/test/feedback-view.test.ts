@@ -261,7 +261,7 @@ test("a feedback event for the open PR reloads it in place keeping selection, si
     const s = feedback(f);
     let current = result(s);
     const ui = await setup(f, { read: async () => current });
-    ui.tab.handleInput("t");
+    ui.tab.handleInput("T");
     const top = body(ui.tab);
     ui.tab.handleInput("J");
     const before = body(ui.tab);
@@ -727,19 +727,19 @@ test("t hides the sidebar for a full-width detail and survives refresh", async (
     const s = feedback(f);
     const ui = await setup(f, { data: s, next: s });
     assert.match(text(ui.tab), /│/);
-    assert.match(text(ui.tab), /t hide list/);
-    ui.tab.handleInput("t");
+    assert.match(text(ui.tab), /T hide list/);
+    ui.tab.handleInput("T");
     const out = text(ui.tab);
     assert.doesNotMatch(out, /│/);
     assert.doesNotMatch(out, /Code threads/);
-    assert.match(out, /t show list/);
+    assert.match(out, /T show list/);
     assert.match(out, /why delete\?/);
     ui.tab.handleInput("j");
     assert.match(text(ui.tab), /item 2\/4/);
     ui.tab.handleInput("R");
     await tick();
     assert.doesNotMatch(text(ui.tab), /Code threads/);
-    ui.tab.handleInput("t");
+    ui.tab.handleInput("T");
     assert.match(text(ui.tab), /Code threads 3/);
   } finally {
     f.cleanup();

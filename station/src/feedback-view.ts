@@ -245,7 +245,7 @@ export class FeedbackView implements Component {
         case "s":
           this.opts.onPickSort(this.sort, (sort) => this.setSort(sort));
           return;
-        case "t":
+        case "T":
           this.sidebar = !this.sidebar;
           return;
         case "g":
@@ -446,7 +446,7 @@ export class FeedbackView implements Component {
     const right = `${more}${C.dim}${pos}`;
     const left = this.notice === null
       ? ` ${k("R", "refresh")}${k("↑/↓ ^↑/^↓", "item")}${k("⇧↑/⇧↓ pgup/pgdn", "scroll")}${k("e", "open")}${k("y", "copy link")}` +
-        `${k("s", "sort")}${k("t", this.sidebar ? "hide list" : "show list")}${k("q", "quit")}`
+        `${k("s", "sort")}${k("T", this.sidebar ? "hide list" : "show list")}${k("q", "quit")}`
       : truncateToWidth(` ${this.notice.error ? C.del : C.add}${this.notice.text}`, Math.max(1, width - visibleWidth(right) - 2), "…");
     const gap = Math.max(1, width - visibleWidth(left) - visibleWidth(right));
     out.push(C.barBg + fit(`${left}${" ".repeat(gap)}${right}`, width) + RESET);

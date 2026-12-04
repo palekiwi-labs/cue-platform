@@ -154,6 +154,7 @@ export class ChangesView implements Component {
   private stops: Stop[] = [];
   private cursor = 0;
   private offset = 0;
+  private pin = 0;
   private sidebarOffset = 0;
   private sidebar = true;
   private focus = false;
@@ -372,7 +373,24 @@ export class ChangesView implements Component {
     else this.offset = Math.min(top, end - h + 1);
   }
 
+  private endOffset(): number {
+    return Math.max(0, this.rows.length - this.lastHeight);
+  }
+
+  private scroll(delta: number): void {
+    this.offset = Math.min(Math.max(this.endOffset(), this.pin), Math.max(0, this.offset + delta));
+    if (this.offset <= this.endOffset()) this.pin = 0;
+  }
+
+  private chunkToTop(): void {
+    const start = this.rowOfStop[this.cursor];
+    if (start === undefined) return;
+    this.pin = start;
+    this.offset = start;
+  }
+
   private moveTo(i: number): void {
+    this.pin = 0;
     this.cursor = Math.min(Math.max(i, 0), this.stops.length - 1);
     this.reveal();
   }
@@ -384,6 +402,7 @@ export class ChangesView implements Component {
   private jumpFile(target: number): void {
     const i = this.stops.findIndex((s) => s.file === target);
     if (i === -1) return;
+    this.pin = 0;
     this.cursor = i;
     const start = this.rowOfStop[i] ?? 0;
     this.offset = this.rows[start]?.kind === "file" ? start : Math.max(0, start - 1);
@@ -804,7 +823,7 @@ export class ChangesView implements Component {
       case "C":
         this.showComments();
         return;
-      case "t":
+      case "T":
         this.sideFocus = false;
         this.sidebar = false;
         return;
@@ -833,7 +852,7 @@ export class ChangesView implements Component {
       case "\t":
         this.sideFocus = false;
         return;
-      case "t":
+      case "T":
         this.sideFocus = false;
         this.sidebar = false;
         return;
@@ -864,6 +883,18 @@ export class ChangesView implements Component {
     if (data === "f") {
       this.focus = !this.focus;
       this.notice = { text: this.focus ? "focus on" : "focus off", error: false };
+      return;
+    }
+    if (matchesKey(data, "shift+down")) {
+      this.scroll(1);
+      return;
+    }
+    if (matchesKey(data, "shift+up")) {
+      this.scroll(-1);
+      return;
+    }
+    if (data === "t") {
+      this.chunkToTop();
       return;
     }
     if (this.item !== null) {
@@ -917,7 +948,7 @@ export class ChangesView implements Component {
       case "Z":
         this.foldFile();
         return;
-      case "t":
+      case "T":
         this.sidebar = !this.sidebar;
         return;
       case "\t":
@@ -1088,7 +1119,7 @@ export class ChangesView implements Component {
       this.wrapW = diffW;
       this.rebuild();
     }
-    this.offset = Math.max(0, Math.min(this.offset, Math.max(0, this.rows.length - bodyH)));
+    this.offset = Math.max(0, Math.min(this.offset, Math.max(this.rows.length - bodyH, this.pin)));
     const side = sideW > 0 ? this.renderSidebar(bodyH, sideW) : [];
     for (let r = 0; r < bodyH; r++) {
       const row = this.rows[this.offset + r];
@@ -1106,7 +1137,7 @@ export class ChangesView implements Component {
       ? ` ${C.text}j/k${C.dim} file  ${C.text}enter${C.dim} jump  ${C.text}C${C.dim} comments  ${C.text}tab/esc${C.dim} back to diff`
       : this.item !== null
       ? ` ${k("j/k", "line")}${k("V", this.anchor === null ? "range" : "end range")}${k("c", "comment")}${k("y", "copy loc")}${k("E/d", "edit/delete")}${k("e", "open")}${k("esc", this.anchor === null ? "chunks" : "clear range")}`
-      : ` ${C.text}j/k${C.dim} chunk  ${C.text}enter${C.dim} lines  ${C.text}c${C.dim} comment  ${C.text}y${C.dim} copy loc  ${C.text}C${C.dim} comments  ${C.text}^↑/^↓${C.dim} file  ${C.text}space${C.dim} fold  ${C.text}f${C.dim} ${this.focus ? "unfocus" : "focus"}  ${C.text}F${C.dim} fold file  ${this.opts.onRefresh === undefined ? "" : `${C.text}R${C.dim} refresh  `}${C.text}tab${C.dim} files  ${C.text}t${C.dim} hide  ${C.text}e${C.dim} open  ${C.text}q${C.dim} ${this.opts.quitLabel ?? "quit"}`;
+      : ` ${C.text}j/k${C.dim} chunk  ${C.text}enter${C.dim} lines  ${C.text}c${C.dim} comment  ${C.text}y${C.dim} copy loc  ${C.text}C${C.dim} comments  ${C.text}^↑/^↓${C.dim} file  ${C.text}space${C.dim} fold  ${C.text}f${C.dim} ${this.focus ? "unfocus" : "focus"}  ${C.text}F${C.dim} fold file  ${this.opts.onRefresh === undefined ? "" : `${C.text}R${C.dim} refresh  `}${C.text}t${C.dim} top  ${C.text}⇧↑/⇧↓${C.dim} scroll  ${C.text}tab${C.dim} files  ${C.text}T${C.dim} hide  ${C.text}e${C.dim} open  ${C.text}q${C.dim} ${this.opts.quitLabel ?? "quit"}`;
     const left = this.notice === null
       ? keys
       : truncateToWidth(` ${this.notice.error ? C.del : C.add}${this.notice.text}`, Math.max(1, width - pos.length - 2), "…");

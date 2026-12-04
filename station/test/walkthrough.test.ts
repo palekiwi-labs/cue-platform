@@ -141,7 +141,7 @@ test("the reading pane starts at the left edge with the outline on the right", (
     assert.ok(body.some((l) => l.slice(divider + 1).includes("Gamma")));
     assert.ok(body.every((l) => !l.slice(divider + 1).includes("Overall summary.")));
   }
-  v.handleInput("t");
+  v.handleInput("T");
   assert.ok(v.render(140).map((l) => stripTerminalSequences(l)).slice(2, -1).every((l) => !l.includes("│")));
 });
 

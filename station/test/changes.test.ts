@@ -126,7 +126,7 @@ test("the diff starts at the left edge with the file list on the right", () => {
     assert.ok(body.every((l) => !l.slice(0, divider).includes("│")));
   }
   assert.ok(v.render(79).map(stripTerminalSequences).slice(2, -1).every((l) => !l.includes("│")));
-  v.handleInput("t");
+  v.handleInput("T");
   assert.ok(v.render(100).map(stripTerminalSequences).slice(2, -1).every((l) => !l.includes("│")));
 });
 
@@ -473,6 +473,34 @@ test("tab-indented code keeps one width with focus on, off, and with highlights"
   plain.handleInput("f");
   plain.handleInput("j");
   assert.deepEqual(v.render(100).map(stripTerminalSequences), plain.render(100).map(stripTerminalSequences));
+});
+
+test("shift+up/down scroll a line; t lifts the chunk to the top, even the last", () => {
+  const hunks: string[] = [];
+  for (let i = 0; i < 8; i++) hunks.push(`@@ -${i * 10 + 1},2 +${i * 10 + 1},2 @@`, " ctx", `-old${i}`, `+new${i}`);
+  const big = ["diff --git a/z.ts b/z.ts", "index 1111111..2222222 100644", "--- a/z.ts", "+++ b/z.ts", ...hunks].join("\n");
+  const { v } = view(emptyComments(), { diff: big });
+  const rows = process.stdout.rows;
+  Object.defineProperty(process.stdout, "rows", { value: 15, configurable: true });
+  try {
+    const first = (): string => stripTerminalSequences(v.render(100)[2] ?? "");
+    assert.match(first(), /z\.ts/);
+    v.handleInput("\x1b[1;2B");
+    assert.match(first(), /line 1/);
+    v.handleInput("\x1b[1;2A");
+    assert.match(first(), /z\.ts/);
+    keys(v, "j", "j", "j", "t");
+    assert.match(first(), /line 31/);
+    keys(v, "G", "t");
+    assert.match(first(), /line 71/);
+    v.handleInput("\x1b[1;2B");
+    assert.match(first(), /line 71/);
+    v.handleInput("k");
+    assert.doesNotMatch(first(), /line 71/);
+    assert.match(stripTerminalSequences(v.render(260).at(-1) ?? ""), /t top .* T hide/);
+  } finally {
+    Object.defineProperty(process.stdout, "rows", { value: rows, configurable: true });
+  }
 });
 
 test("moving down scrolls minimally instead of jumping the chunk to the top", () => {

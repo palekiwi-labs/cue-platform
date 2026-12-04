@@ -451,7 +451,7 @@ export class WalkthroughView implements Component {
         this.sideMode = "outline";
         this.sideCursor = this.cursor;
         return;
-      case "t":
+      case "T":
         this.sideFocus = false;
         this.sidebar = false;
         return;
@@ -551,7 +551,7 @@ export class WalkthroughView implements Component {
       case "G":
         this.offset = Number.MAX_SAFE_INTEGER;
         return;
-      case "t":
+      case "T":
         this.sidebar = !this.sidebar;
         return;
       case "f":
@@ -816,7 +816,7 @@ export class WalkthroughView implements Component {
       ? ` ${k("j/k", "comment")}${k("enter", "jump")}${k("E/d", "edit/delete")}${k("S", "submit all")}${k("C", "outline")}${k("tab/esc", "back")}`
       : this.sideFocus
       ? ` ${k("j/k", "move")}${k("enter", "read")}${pane}${k("tab/esc", "back")}`
-      : ` ${k("↑/↓", "step")}${k("^↑/^↓", "section")}${k("j/k ⇧↑/⇧↓", "scroll")}${this.commentKeys(k)}${pane}${k("f", this.focus ? "unfocus" : "focus")}${k("tab", "outline")}${k("t", "hide")}${k("e", "open")}${k("q", "quit")}`);
+      : ` ${k("↑/↓", "step")}${k("^↑/^↓", "section")}${k("j/k ⇧↑/⇧↓", "scroll")}${this.commentKeys(k)}${pane}${k("f", this.focus ? "unfocus" : "focus")}${k("tab", "outline")}${k("T", "hide")}${k("e", "open")}${k("q", "quit")}`);
     const more = this.offset + bodyH < rows.length ? `${C.accent}more ↓  ` : "";
     const right = `${more}${this.stepStatus()}${C.dim}${this.cursor + 1}/${this.rows.length} `;
     const gap = Math.max(1, width - visibleWidth(keys) - visibleWidth(right));
