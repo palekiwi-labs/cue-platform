@@ -1,6 +1,7 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
 import { stripTerminalSequences } from "@earendil-works/pi-tui";
+import { C } from "../src/changes.js";
 import {
   checkWalkthroughV2,
   codeRefs,
@@ -272,12 +273,12 @@ test("focus is on by default; f toggles dimming outside the focused step", () =>
     press(v, CTRL_DOWN, CTRL_DOWN, CTRL_DOWN, CTRL_DOWN);
     v.render(140);
     press(v, DOWN, DOWN);
-    assert.ok(row("Now it is per person.") !== "" && !row("Now it is per person.").startsWith("  \x1b[2m"));
-    assert.ok(row("Before, rounding was here.").startsWith("  \x1b[2m"));
+    assert.ok(row("Now it is per person.") !== "" && !row("Now it is per person.").startsWith(`  ${C.faint}`));
+    assert.ok(row("Before, rounding was here.").startsWith(`  ${C.faint}`));
     press(v, "f");
-    assert.ok(!row("Before, rounding was here.").startsWith("  \x1b[2m"));
+    assert.ok(!row("Before, rounding was here.").startsWith(`  ${C.faint}`));
     press(v, "f");
-    assert.ok(row("Before, rounding was here.").startsWith("  \x1b[2m"));
+    assert.ok(row("Before, rounding was here.").startsWith(`  ${C.faint}`));
   } finally {
     Object.defineProperty(process.stdout, "rows", { value: rows, configurable: true });
   }
@@ -286,17 +287,17 @@ test("focus is on by default; f toggles dimming outside the focused step", () =>
 test("up/down step blocks on the overview and chunk pages", () => {
   const v = view(v1, []);
   const row = (needle: string): string => v.render(140).map((l) => (l.split("│")[0] ?? "")).find((l) => stripTerminalSequences(l).includes(needle)) ?? "";
-  assert.ok(!row("Chunk intro.").startsWith("  \x1b[2m"));
-  assert.ok(row("Second chunk").startsWith("  \x1b[2m"));
+  assert.ok(!row("Chunk intro.").startsWith(`  ${C.faint}`));
+  assert.ok(row("Second chunk").startsWith(`  ${C.faint}`));
   press(v, DOWN, DOWN);
-  assert.ok(!row("Second chunk").startsWith("  \x1b[2m"));
+  assert.ok(!row("Second chunk").startsWith(`  ${C.faint}`));
   press(v, CTRL_DOWN);
-  assert.ok(row("Alpha").startsWith("  \x1b[2m"));
+  assert.ok(row("Alpha").startsWith(`  ${C.faint}`));
   press(v, DOWN);
-  assert.ok(!row("Alpha").startsWith("  \x1b[2m"));
-  assert.ok(row("Beta").startsWith("  \x1b[2m") || row("Beta") === "");
+  assert.ok(!row("Alpha").startsWith(`  ${C.faint}`));
+  assert.ok(row("Beta").startsWith(`  ${C.faint}`) || row("Beta") === "");
   press(v, "f");
-  assert.ok(!row("Beta").startsWith("  \x1b[2m"));
+  assert.ok(!row("Beta").startsWith(`  ${C.faint}`));
 });
 
 function press(v: WalkthroughView, ...keys: string[]): void {

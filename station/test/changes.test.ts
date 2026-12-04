@@ -1,7 +1,7 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
 import { stripTerminalSequences, visibleWidth } from "@earendil-works/pi-tui";
-import { ChangesView, type ComposeRequest } from "../src/changes.js";
+import { C, ChangesView, type ComposeRequest } from "../src/changes.js";
 import { Drafts } from "../src/drafts.js";
 import { highlightFile, type Highlights } from "../src/highlight.js";
 import { buildPacketFromDiff } from "../src/gen.js";
@@ -407,16 +407,25 @@ test("the navigator lists walkthrough drafts under their own group", () => {
 test("f toggles focus, dimming chunks other than the active one", () => {
   const { v } = view();
   const line = (needle: string): string => v.render(100).find((l) => stripTerminalSequences(l).includes(needle)) ?? "";
-  assert.ok(!line("+ y").startsWith("\x1b[2m"));
+  assert.ok(!line("+ y").startsWith(C.faint));
   v.handleInput("f");
-  assert.ok(line("+ y").startsWith("\x1b[2m"));
-  assert.ok(!line("+ added").startsWith("\x1b[2m"));
+  assert.ok(line("+ y").startsWith(C.faint));
+  assert.ok(!line("+ added").startsWith(C.faint));
   assert.match(stripTerminalSequences(line("+ y")), /\+ y/);
   v.handleInput("j");
-  assert.ok(!line("+ y").startsWith("\x1b[2m"));
-  assert.ok(line("+ added").startsWith("\x1b[2m"));
+  assert.ok(!line("+ y").startsWith(C.faint));
+  assert.ok(line("+ added").startsWith(C.faint));
   v.handleInput("f");
-  assert.ok(!line("+ added").startsWith("\x1b[2m"));
+  assert.ok(!line("+ added").startsWith(C.faint));
+});
+
+test("dimmed chunks are one grey without diff backgrounds or syntax colours", () => {
+  const { v } = view();
+  v.handleInput("f");
+  const row = v.render(100).find((l) => stripTerminalSequences(l).includes("+ y")) ?? "";
+  const sgr = row.match(/\x1b\[[0-9;]*m/g) ?? [];
+  assert.ok(sgr.every((s) => s === C.faint || s === "\x1b[0m"));
+  assert.ok(!row.includes(C.addBg));
 });
 
 test("tab-indented code keeps one width with focus on, off, and with highlights", () => {
@@ -460,7 +469,7 @@ test("tab-indented code keeps one width with focus on, off, and with highlights"
   assert.equal(col("return y"), base + 8);
   v.handleInput("j");
   assert.equal(col("return y"), base + 8);
-  assert.ok((v.render(100).find((l) => stripTerminalSequences(l).includes("return y")) ?? "").startsWith("\x1b[2m"));
+  assert.ok((v.render(100).find((l) => stripTerminalSequences(l).includes("return y")) ?? "").startsWith(C.faint));
   plain.handleInput("f");
   plain.handleInput("j");
   assert.deepEqual(v.render(100).map(stripTerminalSequences), plain.render(100).map(stripTerminalSequences));

@@ -1,5 +1,5 @@
 import { randomUUID } from "node:crypto";
-import { type Component, matchesKey, truncateToWidth, visibleWidth, wrapTextWithAnsi } from "@earendil-works/pi-tui";
+import { type Component, matchesKey, stripTerminalSequences, truncateToWidth, visibleWidth, wrapTextWithAnsi } from "@earendil-works/pi-tui";
 import type { Packet, PacketChunk, PacketFile } from "./packet.js";
 import { type Highlights, untab } from "./highlight.js";
 import type { DiffRoundComment } from "./round.js";
@@ -33,12 +33,9 @@ export const C = {
   noteBg: bg(38, 34, 24),
 };
 
-const FAINT = "\x1b[2m";
-const NORMAL = "\x1b[22m";
-
-/** `line` in the faint attribute, kept faint across the styles it contains. */
+/** `line` greyed out: every colour and background it carries is replaced by one faint foreground. */
 export function faint(line: string): string {
-  return FAINT + line.replace(/\x1b\[[0-9;]*m/g, (sgr) => sgr + FAINT) + NORMAL;
+  return C.faint + stripTerminalSequences(line) + RESET;
 }
 
 const GUTTER = 12;
