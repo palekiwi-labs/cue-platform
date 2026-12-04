@@ -13,6 +13,8 @@ const CHROME_Y = 2
 export const ALL_KEY = "a"
 /** List key that toggles listing only the user messages. */
 export const USER_KEY = "u"
+/** List key that scrolls the selected message to the top of the view. */
+export const TOP_KEY = "t"
 
 interface ListTheme {
   fg(color: any, text: string): string
@@ -70,6 +72,7 @@ export class MessageList {
   private flash = ""
   private allAgent = false
   private userOnly = false
+  private pinTop = false
 
   constructor(
     private theme: ListTheme,
@@ -127,6 +130,11 @@ export class MessageList {
     this.selected = Math.max(0, this.messages.length - 1)
   }
 
+  /** Scroll the selected message to the top of the view. */
+  toTop(): void {
+    this.pinTop = true
+  }
+
   showFlash(text: string): void {
     this.flash = text
   }
@@ -161,8 +169,9 @@ export class MessageList {
       if (i === this.selected) end = body.length
     })
     if (body.length === 0) body.push(t.fg("dim", "no messages in this session"))
-    if (end - start > viewport || start < this.offset) this.offset = start
+    if (this.pinTop || end - start > viewport || start < this.offset) this.offset = start
     else if (end > this.offset + viewport) this.offset = end - viewport
+    this.pinTop = false
     this.offset = Math.max(0, Math.min(this.offset, body.length - viewport))
     const shown = body.slice(this.offset, this.offset + viewport)
 
@@ -171,7 +180,7 @@ export class MessageList {
     const shownKind = this.userOnly ? "your messages" : this.allAgent ? "all messages" : "messages"
     const head = ` ${shownKind} · ${position} `
     const scroll = body.length > viewport ? `${this.offset + 1}-${this.offset + shown.length}/${body.length} · ` : ""
-    const hints = `${scroll}↑↓ message · ${ALL_KEY} ${this.allAgent ? "last" : "all"} · ${USER_KEY} ${this.userOnly ? "both" : "you"} · enter read · q close`
+    const hints = `${scroll}↑↓ message · ${TOP_KEY} top · ${ALL_KEY} ${this.allAgent ? "last" : "all"} · ${USER_KEY} ${this.userOnly ? "both" : "you"} · enter read · q close`
     const foot = ` ${truncateToWidth(this.flash || hints, Math.max(1, width - 6), "…")} `
 
     const border = (s: string) => t.fg("borderMuted", s)
