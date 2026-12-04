@@ -73,6 +73,7 @@ export class MessageList {
   private allAgent = false
   private userOnly = false
   private pinTop = false
+  private pin = 0
 
   constructor(
     private theme: ListTheme,
@@ -169,17 +170,24 @@ export class MessageList {
       if (i === this.selected) end = body.length
     })
     if (body.length === 0) body.push(t.fg("dim", "no messages in this session"))
-    if (this.pinTop || end - start > viewport || start < this.offset) this.offset = start
+    const endOffset = Math.max(0, body.length - viewport)
+    if (this.pinTop) this.pin = this.offset = start
+    else if (end - start > viewport || start < this.offset) this.offset = start
     else if (end > this.offset + viewport) this.offset = end - viewport
     this.pinTop = false
-    this.offset = Math.max(0, Math.min(this.offset, body.length - viewport))
-    const shown = body.slice(this.offset, this.offset + viewport)
+    this.offset = Math.max(0, Math.min(this.offset, Math.max(endOffset, this.pin)))
+    if (this.offset <= endOffset) this.pin = 0
+    const height = this.pin > 0 ? viewport : Math.min(body.length, viewport)
+    const shown = body.slice(this.offset, this.offset + height)
+    while (shown.length < height) shown.push("")
 
     const n = this.messages.length
     const position = n > 0 ? `${this.selected + 1}/${n}` : "0"
     const shownKind = this.userOnly ? "your messages" : this.allAgent ? "all messages" : "messages"
     const head = ` ${shownKind} · ${position} `
-    const scroll = body.length > viewport ? `${this.offset + 1}-${this.offset + shown.length}/${body.length} · ` : ""
+    const scroll = body.length > viewport || this.offset > 0
+      ? `${this.offset + 1}-${Math.min(body.length, this.offset + height)}/${body.length} · `
+      : ""
     const hints = `${scroll}↑↓ message · ${TOP_KEY} top · ${ALL_KEY} ${this.allAgent ? "last" : "all"} · ${USER_KEY} ${this.userOnly ? "both" : "you"} · enter read · q close`
     const foot = ` ${truncateToWidth(this.flash || hints, Math.max(1, width - 6), "…")} `
 

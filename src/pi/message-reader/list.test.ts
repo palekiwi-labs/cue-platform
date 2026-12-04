@@ -112,6 +112,23 @@ describe("MessageList", () => {
     expect(list.render(60)[1]).toContain("you · turn 3")
   })
 
+  test("t lifts a message near the end to the top, padding below, until it scrolls back", () => {
+    const many = branchMessages(Array.from({ length: 10 }, (_, i) => turn(`k${i}`, `question ${i}`, [`answer ${i}`])))
+    const list = new MessageList(theme, () => 30, many)
+    const height = list.render(60).length
+    list.toTop()
+    const lines = list.render(60)
+    expect(lines).toHaveLength(height)
+    expect(lines[1]).toContain("agent · turn 10")
+    expect(lines.at(-2)!.slice(1, -1).trim()).toBe("")
+    list.move(-1)
+    expect(list.render(60)[1]).toContain("you · turn 10")
+    list.move(-1)
+    list.move(-1)
+    list.move(-1)
+    expect(list.render(60)[1]).not.toContain("turn 10")
+  })
+
   test("scrolls to keep the selected message visible", () => {
     const many = branchMessages(Array.from({ length: 10 }, (_, i) => turn(`k${i}`, `question ${i}`, [`answer ${i}`])))
     const list = new MessageList(theme, () => 20, many)
