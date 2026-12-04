@@ -1,7 +1,7 @@
 import type { ExtensionAPI, ExtensionContext } from "@earendil-works/pi-coding-agent"
 import { matchesKey } from "@earendil-works/pi-tui"
 import { dropBackdrop, releaseBackdrop, showBackdrop } from "../lib/backdrop"
-import { branchMessages, MessageList } from "../message-reader/list"
+import { ALL_KEY, branchMessages, MessageList, USER_KEY } from "../message-reader/list"
 import { branchTurns } from "../turn-reader/latest-turn"
 import { MARGIN_Y, readerWidth } from "../turn-reader/reader"
 import { openTurnReader, type TurnSpeaker } from "./turn-reader"
@@ -41,6 +41,8 @@ export async function openMessageReader(ctx: ExtensionContext): Promise<void> {
           else if (kb.matches(data, "tui.select.down") || data === "j") list.move(1)
           else if (matchesKey(data, "home") || data === "g") list.top()
           else if (matchesKey(data, "end") || data === "G") list.bottom()
+          else if (data === ALL_KEY) list.toggleAll()
+          else if (data === USER_KEY) list.toggleUser()
           else if (matchesKey(data, READ_TURN_KEY)) {
             const message = list.current()
             if (message?.role === "agent") {

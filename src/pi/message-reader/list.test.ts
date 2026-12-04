@@ -9,9 +9,9 @@ describe("branchMessages", () => {
     const messages = branchMessages([turn("a", "q1", ["r1", "r2"]), turn("b", "", ["r3"]), turn("c", "q3", [], true)])
     expect(messages).toEqual([
       { role: "user", turn: 1, key: "a", text: "q1" },
-      { role: "agent", turn: 1, key: "a", text: "r1" },
-      { role: "agent", turn: 1, key: "a", text: "r2" },
-      { role: "agent", turn: 2, key: "b", text: "r3" },
+      { role: "agent", turn: 1, key: "a", text: "r1", last: false },
+      { role: "agent", turn: 1, key: "a", text: "r2", last: true },
+      { role: "agent", turn: 2, key: "b", text: "r3", last: true },
       { role: "user", turn: 3, key: "c", text: "q3" },
     ])
   })
@@ -33,12 +33,43 @@ describe("previewLines", () => {
 describe("MessageList", () => {
   const messages = branchMessages([turn("a", "first question", ["first answer"]), turn("b", "second question", ["second answer"], true)])
 
-  test("opens on the latest message with a role marker and turn number", () => {
+  test("opens on the latest message, highlighted, with a role marker and turn number", () => {
     const lines = new MessageList(theme, () => 40, messages).render(60)
     expect(lines[0]).toContain("messages · 4/4")
-    const selected = lines.find((l) => l.includes("› "))!
-    expect(selected).toContain("agent · turn 2")
-    expect(lines.some((l) => l.includes("you · turn 1"))).toBe(true)
+    const selected = lines.find((l) => l.includes("agent · turn 2"))!
+    expect(selected).not.toContain("\x1b[2m")
+    expect(selected).not.toContain("›")
+    expect(lines.find((l) => l.includes("you · turn 1"))).toContain("\x1b[2m")
+  })
+
+  const multi = branchMessages([turn("a", "q1", ["r1a", "r1b"]), turn("b", "q2", ["r2a", "r2b"], true)])
+  const texts = (list: MessageList) => {
+    const lines = list.render(60).join("\n")
+    return ["q1", "r1a", "r1b", "q2", "r2a", "r2b"].filter((t) => lines.includes(t))
+  }
+
+  test("shows only each turn's last agent message until all are toggled on", () => {
+    const list = new MessageList(theme, () => 40, multi)
+    expect(texts(list)).toEqual(["q1", "r1b", "q2", "r2b"])
+    list.toggleAll()
+    expect(texts(list)).toEqual(["q1", "r1a", "r1b", "q2", "r2a", "r2b"])
+    expect(list.render(60)[0]).toContain("all messages · 6/6")
+    list.toggleAll()
+    expect(texts(list)).toEqual(["q1", "r1b", "q2", "r2b"])
+  })
+
+  test("toggles listing only the user messages, keeping the cursor near its message", () => {
+    const list = new MessageList(theme, () => 40, multi)
+    list.move(-2)
+    expect(list.current()!.text).toBe("r1b")
+    list.toggleUser()
+    expect(texts(list)).toEqual(["q1", "q2"])
+    expect(list.current()!.text).toBe("q1")
+    list.toggleUser()
+    expect(list.current()!.text).toBe("q1")
+    list.toggleUser()
+    list.toggleAll()
+    expect(texts(list)).toEqual(["q1", "r1a", "r1b", "q2", "r2a", "r2b"])
   })
 
   test("moves the cursor within bounds", () => {
