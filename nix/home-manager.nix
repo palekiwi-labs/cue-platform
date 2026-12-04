@@ -273,6 +273,15 @@ let
       isolated = true;
       extensions = [ natsExtension ];
     };
+    walkthrough-preparer = {
+      description = "Writes a station walkthrough of one pull request and saves it with the station save command. Run by station.";
+      models = [ "opus" ];
+      systemPromptFile = ./agents/walkthrough-preparer.md;
+      tools = readOnlyTools;
+      thinking = "medium";
+      isolated = true;
+      timeoutSec = 3600;
+    };
   };
   quoteEnvironment =
     name: value:
