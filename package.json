@@ -4,12 +4,13 @@
   "type": "module",
   "keywords": ["pi-package"],
   "pi": {
-    "extensions": ["./src/pi/index.ts", "./src/nats/index.ts", "./extensions/footer.ts", "./extensions/tmux-state.ts", "./extensions/session-describe.ts", "./extensions/usage.ts"],
+    "extensions": ["./src/pi/index.ts", "./src/nats/index.ts", "./extensions/tmux-state.ts", "./extensions/session-describe.ts", "./extensions/usage.ts", "./extensions/context-breakdown.ts"],
     "skills": ["./skills/"],
     "prompts": ["./prompts/pi/"]
   },
   "scripts": {
     "test": "bun test ./src",
+    "context": "bun src/pi/context-breakdown/cli.ts",
     "typecheck": "tsc --noEmit"
   },
   "peerDependencies": {
@@ -28,6 +29,7 @@
   "dependencies": {
     "@nats-io/jetstream": "3.4.0",
     "@nats-io/kv": "3.4.0",
-    "@nats-io/transport-node": "^3.4.0"
+    "@nats-io/transport-node": "^3.4.0",
+    "gpt-tokenizer": "^4.1.2"
   }
 }

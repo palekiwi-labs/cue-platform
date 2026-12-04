@@ -37,7 +37,10 @@ describe("linkContext", () => {
           ? new Promise((resolve) => releases.push(() => resolve(ok)))
           : Promise.resolve(ok),
     } as unknown as ExtensionAPI
-    const ctx = { cwd: "/w", sessionManager: { getSessionId: () => "s1" } }
+    const ctx = {
+      cwd: "/w",
+      sessionManager: { getSessionId: () => "s1", getBranch: () => [] },
+    }
     const first = linkContext(pi, ctx, "a/b/one")
     const second = linkContext(pi, ctx, "a/b/two")
     releases[1]!()
@@ -196,6 +199,7 @@ function setup(opts: {
   const pi = {
     events: { emit() {} },
     registerShortcut: () => {},
+    registerMessageRenderer: () => {},
     registerCommand: (_n: string, o: { handler: typeof handler }) => {
       handler = o.handler
     },
@@ -222,9 +226,10 @@ function setup(opts: {
     cwd: "/w",
     isIdle: () => opts.idle ?? true,
     hasUI: true,
-    sessionManager: { getSessionId: () => "s1" },
+    sessionManager: { getSessionId: () => "s1", getBranch: () => [] },
     ui: {
       notify: (m: string) => notes.push(m),
+      setStatus: () => {},
       custom: async () => {
         selectCalls++
         return opts.pick
@@ -257,7 +262,8 @@ describe("/cue:context:pins", () => {
     expect(options).toBeUndefined()
     expect(message.customType).toBe(CUE_CONTEXT_TYPE)
     expect(message.display).toBe(true)
-    expect(message.details).toEqual({ address: "a/b/two" })
+    expect(message.details.address).toBe("a/b/two")
+    expect(message.details.summary.total).toBeGreaterThan(0)
     expect(message.content).toContain("Active cue context for this session: two")
     expect(s.names).toEqual(["two"])
     expect(s.activity).toEqual([

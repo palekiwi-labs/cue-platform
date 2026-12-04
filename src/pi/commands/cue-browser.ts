@@ -1,8 +1,10 @@
+import { buildReport } from "../lib/context-usage"
+import { storedThresholds } from "../lib/session-thresholds"
 import { withViewSwitch } from "../lib/view-switch"
 import { defaultTarget } from "../lib/default-target"
 import { spawn, spawnSync } from "node:child_process"
 import { existsSync, mkdirSync, readFileSync, readdirSync, writeFileSync } from "node:fs"
-import { readFile, unlink } from "node:fs/promises"
+import { readFile, stat, unlink } from "node:fs/promises"
 import { homedir } from "node:os"
 import { dirname, join } from "node:path"
 import {
@@ -17,11 +19,16 @@ import { type BrowserDeps, type BrowserStart, CueBrowser, type Target } from "..
 import { parseActivity, sortActivity } from "../browser/activity"
 import { parseLog, sortLog } from "../browser/log"
 import { parseArtifacts, parseContextTree } from "../browser/model"
-import { inScopes, type SessionRow, scopeOfRemote, sessionMeta } from "../browser/sessions"
+import { fallbackDescription, inScopes, parseSession, type SessionRow, scopeOfRemote } from "../browser/sessions"
+import { loadSessionRows, sessionFiles, type SessionRowsProgress } from "../lib/session-files"
 import { currentContext, slugOf } from "../lib/current-context"
+import { storeRoot } from "../lib/store-root"
+
+export { storeRoot }
 import { cueBestEffort } from "./common"
 import { injectArgs } from "./context-inject"
 import { linkContext } from "./context-pins"
+import { currentTask, normalizeTaskAddress, setSessionTask, taskContextOf } from "../lib/session-task"
 
 /** Open the contexts view. Replaces the old pins picker on this key. */
 export const CONTEXTS_SHORTCUT = "ctrl+t"
@@ -92,8 +99,9 @@ export function newSession(
   target: Target,
   note?: string,
   handoff?: string,
+  task?: string,
 ): string | undefined {
-  const args = injectArgs(address, { handoff, note })
+  const args = injectArgs(address, { handoff, note, task })
   if (target === "tmux") {
     const inject = `/cue:context:inject ${args}`
     return tmuxWindow(slugOf(address) || "pi", ctx.cwd, `pi ${shellQuote(inject)}`)
@@ -170,47 +178,42 @@ export function saveRecencyDays(cwd: string, days: number): void {
   }
 }
 
-/** Every pi session in the scopes of this repository's context tree. */
+/**
+ * Every pi session in the scopes of this repository's context tree,
+ * newest first. Each session file is parsed once, in pi's order and
+ * concurrency; `onProgress` receives the in-scope rows loaded so far.
+ */
 export async function loadSessions(
   pi: ExtensionAPI,
   cwd: string,
   repoScope = false,
+  onProgress?: SessionRowsProgress,
 ): Promise<SessionRow[]> {
-  const [tree, infos] = await Promise.all([
+  const [tree, paths] = await Promise.all([
     cueBestEffort(pi, cwd, ["context", "tree", "--json", ...(repoScope ? ["--scope", "repo"] : [])]),
-    SessionManager.listAll(),
+    sessionFiles(join(getAgentDir(), "sessions")),
   ])
   const scopes = new Set(parseContextTree(tree).map((c) => c.scope))
-  const rows = await Promise.all(infos.map(async (info): Promise<SessionRow> => {
-    const meta = sessionMeta(await readFile(info.path, "utf8").catch(() => ""))
-    const fallback = (info.name?.trim() || info.firstMessage || "(empty)").replace(/\s+/g, " ").slice(0, 80)
-    return {
-      path: info.path,
-      cwd: info.cwd,
-      cwdScope: info.cwd ? cwdScope(info.cwd) : undefined,
-      address: meta.address,
-      description: meta.description ?? fallback,
-      label: meta.label,
-      tokens: meta.tokens,
-      modified: Math.floor(info.modified.getTime() / 1000),
-    }
-  }))
-  return inScopes(rows, scopes, cwdScope)
+  return loadSessionRows(paths, sessionRow, (rows) => inScopes(rows, scopes, cwdScope), onProgress)
 }
 
-/** Root of the cue store, as cue itself resolves it; cached. */
-let cachedStoreRoot: string | undefined
-export function storeRoot(cwd: string): string {
-  if (cachedStoreRoot) return cachedStoreRoot
-  const r = spawnSync("cue", ["status", "--json"], { cwd, encoding: "utf8" })
-  try {
-    const store = JSON.parse(r.stdout ?? "{}").store
-    if (typeof store === "string" && store !== "") cachedStoreRoot = store
-  } catch {
-    // fall through to the default
+async function sessionRow(path: string): Promise<SessionRow | null> {
+  const parsed = parseSession(await readFile(path, "utf8"))
+  if (!parsed) return null
+  const { cwd, meta } = parsed
+  const modified = parsed.modified ?? (await stat(path)).mtimeMs
+  return {
+    path,
+    cwd,
+    cwdScope: cwd ? cwdScope(cwd) : undefined,
+    address: meta.address,
+    description: meta.description ?? fallbackDescription(parsed.name, parsed.firstMessage),
+    label: meta.label,
+    task: meta.task,
+    tokens: meta.tokens,
+    level: meta.tokens === null ? undefined : buildReport(meta.tokens, storedThresholds(meta.thresholds, meta.address)).level,
+    modified: Math.floor(modified / 1000),
   }
-  cachedStoreRoot ??= process.env.CUE_STORE || join(homedir(), ".cue")
-  return cachedStoreRoot
 }
 
 /** `git show` for an activity commit; null when it fails. */
@@ -334,14 +337,27 @@ export async function openBrowser(
           return r.code === 0 ? undefined : r.stderr.trim() || `cue context ${cmd} failed`
         },
         link: (address) => linkContext(pi, ctx, address),
+        setTask: async (address) => {
+          const normalized = normalizeTaskAddress(address)
+          if (!normalized) return `not a task address: ${address}`
+          if (!existsSync(join(storeRoot(ctx.cwd), normalized))) return `no such task: ${normalized}`
+          const context = taskContextOf(normalized)!
+          if (sessionAddress() !== context) await linkContext(pi, ctx, context)
+          setSessionTask(pi, ctx, normalized)
+          return undefined
+        },
+        linkBlocker: (address) => {
+          const task = currentTask(ctx.sessionManager.getBranch())
+          return task && taskContextOf(task) !== address ? `active task ${slugOf(task)}` : undefined
+        },
         editFile: (path) => editInTerminal(tui, path),
         openInTmux,
         copy: copyToClipboard,
         create: (address, type, filename) =>
           createArtifact(pi, ctx.cwd, address, type, filename),
-        newSession: (address, target, handoff) =>
-          newSession(pi, ctx, address, target, undefined, handoff),
-        loadSessions: (repoScope) => loadSessions(pi, ctx.cwd, repoScope),
+        newSession: (address, target, handoff, task) =>
+          newSession(pi, ctx, address, target, undefined, handoff, task),
+        loadSessions: (repoScope, onProgress) => loadSessions(pi, ctx.cwd, repoScope, onProgress),
         currentSession: () => ctx.sessionManager.getSessionFile(),
         currentCwd: () => {
           const cwd = ctx.sessionManager.getCwd()

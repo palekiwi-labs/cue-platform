@@ -35,46 +35,28 @@ describe("supervisorRoster", () => {
 })
 
 describe("resolveRun", () => {
-  test("uses the default model and its profile thinking", () => {
+  test("names the agent and leaves the default model to the supervisor", () => {
     expect(resolveRun(task, roster, "o/r/ctx")).toEqual({
       cwd: "/repo",
       context: "o/r/ctx",
       prompt: "look",
-      model: "anthropic/claude-opus",
-      agent: { name: "reviewer", systemPrompt: "Review.", tools: ["read", "grep"], thinking: "medium" },
+      agent: "reviewer",
     })
   })
 
-  test("an override picks that alias, its thinking and keeps the worktree", () => {
+  test("an override names that alias and keeps the worktree", () => {
     const run = resolveRun({ ...task, model: "flash", worktree: { base: "abc" } }, roster, "c")
-    expect(run.model).toBe("google/flash")
-    expect(run.agent?.thinking).toBe("low")
+    expect(run.model).toBe("flash")
     expect(run.worktree).toEqual({ base: "abc" })
   })
 
-  test("an alias without thinking omits it", () => {
-    expect(resolveRun({ ...task, model: "bare" }, roster, "c").agent?.thinking).toBeUndefined()
-  })
-
-  test("task overrides replace system prompt and thinking", () => {
-    const run = resolveRun({ ...task, systemPrompt: "Other.", thinking: "high" }, roster, "c")
-    expect(run.agent?.systemPrompt).toBe("Other.")
-    expect(run.agent?.thinking).toBe("high")
-    expect(() => resolveRun({ ...task, thinking: "huge" }, roster, "c")).toThrow("thinking huge")
-  })
-
-  test("isolation, extensions and an empty tool list carry through", () => {
-    expect(resolveRun({ ...task, agent: "summarizer" }, roster, "c").agent).toEqual({
-      name: "summarizer",
-      tools: [],
-      thinking: "low",
-      extensions: ["/ext.ts"],
-      isolated: true,
-    })
+  test("rejects system prompt and thinking overrides", () => {
+    expect(() => resolveRun({ ...task, systemPrompt: "Other." }, roster, "c")).toThrow("system prompt")
+    expect(() => resolveRun({ ...task, thinking: "high" }, roster, "c")).toThrow("thinking")
   })
 
   test("the resolved spec passes supervisor validation", () => {
-    expect(() => parseBatchSpec({ runs: [resolveRun(task, roster, "c")] })).not.toThrow()
+    expect(() => parseBatchSpec({ runs: [resolveRun({ ...task, model: "flash" }, roster, "c")] })).not.toThrow()
   })
 
   test("rejects unknown agents, other harnesses and disallowed models", () => {

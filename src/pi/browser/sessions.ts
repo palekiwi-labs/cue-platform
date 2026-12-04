@@ -6,6 +6,9 @@
 
 import { calculateContextTokens, type Theme } from "@earendil-works/pi-coding-agent"
 import { truncateToWidth } from "@earendil-works/pi-tui"
+import type { SaturationLevel, Thresholds } from "../lib/context-usage"
+import { SESSION_TASK_TYPE, taskContextOf, taskSlug } from "../lib/session-task"
+import { ownThresholds } from "../lib/session-thresholds"
 import { ALL_TIME_DAYS, type ContextRow } from "./model"
 
 const CUE_CONTEXT_TYPE = "cue-context"
@@ -22,8 +25,12 @@ export interface SessionRow {
   description: string
   /** Newest active native label on the mainline. */
   label?: string
+  /** Active task address, valid only while its context is `address`. */
+  task?: string
   /** Context size from the last valid assistant usage. */
   tokens: number | null
+  /** Saturation level of `tokens` against the session's own thresholds. */
+  level?: SaturationLevel
   /** Unix seconds of the last modification. */
   modified: number
 }
@@ -32,24 +39,36 @@ export interface SessionMeta {
   address?: string
   description?: string
   label?: string
+  task?: string
   tokens: number | null
+  /** Thresholds set in the session with /thresholds, if any. */
+  thresholds?: Thresholds
 }
 
 type Entry = Record<string, any>
 
-/** Mainline of a session file, root first: the tip's parentId chain. */
-export function mainline(content: string): Entry[] {
-  const byId = new Map<string, Entry>()
-  let tip: Entry | undefined
+/** JSON object entries of a session file in file order; malformed lines are skipped. */
+export function parseEntries(content: string): Entry[] {
+  const entries: Entry[] = []
   for (const line of content.split("\n")) {
-    if (!line) continue
-    let entry: Entry
+    if (!line.trim()) continue
+    let entry: unknown
     try {
       entry = JSON.parse(line)
     } catch {
       continue
     }
-    if (!entry?.id) continue
+    if (entry && typeof entry === "object") entries.push(entry as Entry)
+  }
+  return entries
+}
+
+/** Mainline of a session file, root first: the tip's parentId chain. */
+export function mainline(content: string | Entry[]): Entry[] {
+  const byId = new Map<string, Entry>()
+  let tip: Entry | undefined
+  for (const entry of typeof content === "string" ? parseEntries(content) : content) {
+    if (!entry.id) continue
     byId.set(entry.id, entry)
     tip = entry
   }
@@ -61,10 +80,13 @@ export function mainline(content: string): Entry[] {
 }
 
 /** List metadata, newest entry winning for each field. */
-export function sessionMeta(content: string): SessionMeta {
+export function sessionMeta(content: string | Entry[]): SessionMeta {
   const meta: SessionMeta = { tokens: null }
   const labeled = new Set<string>()
+  let task: string | null | undefined
   const branch = mainline(content)
+  const own = ownThresholds(branch as never)
+  if (own) meta.thresholds = own
   for (let i = branch.length - 1; i >= 0; i--) {
     const e = branch[i]!
     if (meta.address === undefined && e.customType === CUE_CONTEXT_TYPE) {
@@ -76,6 +98,10 @@ export function sessionMeta(content: string): SessionMeta {
       typeof e.data?.text === "string" && e.data.text.trim() !== ""
     ) {
       meta.description = e.data.text.trim()
+    }
+    if (task === undefined && e.type === "custom" && e.customType === SESSION_TASK_TYPE) {
+      const address = e.data?.address
+      task = typeof address === "string" && address !== "" ? address : null
     }
     // For each target the newest label entry wins; one without a label clears it.
     if (e.type === "label" && !labeled.has(e.targetId)) {
@@ -91,16 +117,73 @@ export function sessionMeta(content: string): SessionMeta {
       if (tokens > 0) meta.tokens = tokens
     }
   }
+  if (task && meta.address !== undefined && taskContextOf(task) === meta.address) meta.task = task
   return meta
 }
 
-const textOf = (content: unknown): string => {
+const textOf = (content: unknown, sep = "\n\n"): string => {
   if (typeof content === "string") return content
   if (!Array.isArray(content)) return ""
   return content
     .filter((p) => p?.type === "text" && typeof p.text === "string")
     .map((p) => p.text)
-    .join("\n\n")
+    .join(sep)
+}
+
+/** What one parse of a session file gives the sessions list. */
+export interface ParsedSession {
+  cwd: string
+  /** Newest session_info name in the file; an empty name clears it. */
+  name?: string
+  /** Text of the first user message with text, or "". */
+  firstMessage: string
+  /**
+   * Epoch milliseconds of the newest user or assistant message, else of
+   * the header; undefined when neither is known (callers use the mtime).
+   */
+  modified?: number
+  meta: SessionMeta
+}
+
+/**
+ * Everything the sessions list needs from one session file, in a single
+ * parse. Name, first message and modified time follow pi's own session
+ * list; null when the file does not start with a session header.
+ */
+export function parseSession(content: string): ParsedSession | null {
+  const entries = parseEntries(content)
+  const header = entries[0]
+  if (header?.type !== "session") return null
+  let name: string | undefined
+  let firstMessage = ""
+  let lastActivity: number | undefined
+  for (let i = 1; i < entries.length; i++) {
+    const e = entries[i]!
+    if (e.type === "session_info") name = typeof e.name === "string" ? e.name.trim() || undefined : undefined
+    if (e.type !== "message") continue
+    const m = e.message
+    if (typeof m?.role !== "string" || !("content" in m)) continue
+    if (m.role !== "user" && m.role !== "assistant") continue
+    const time = typeof m.timestamp === "number" ? m.timestamp : new Date(e.timestamp).getTime()
+    if (!Number.isNaN(time)) lastActivity = Math.max(lastActivity ?? 0, time)
+    if (!firstMessage && m.role === "user") firstMessage = textOf(m.content, " ")
+  }
+  const headerTime = typeof header.timestamp === "string" ? new Date(header.timestamp).getTime() : NaN
+  const modified = lastActivity !== undefined && lastActivity > 0
+    ? lastActivity
+    : Number.isNaN(headerTime) ? undefined : headerTime
+  return {
+    cwd: typeof header.cwd === "string" ? header.cwd : "",
+    name,
+    firstMessage,
+    modified,
+    meta: sessionMeta(entries),
+  }
+}
+
+/** Description of a session without a session-description: its name, else first message. */
+export function fallbackDescription(name: string | undefined, firstMessage: string): string {
+  return (name || firstMessage || "(no messages)").replace(/\s+/g, " ").slice(0, 80)
 }
 
 /**
@@ -207,6 +290,30 @@ export function groupSessions(
 }
 
 /**
+ * Grouped rows flattened to one level: a heading per context that has
+ * sessions, its sessions beneath it. Groups are ordered by their newest
+ * session; sessions without a context come last.
+ */
+export function contextGroups(rows: SessionListRow[]): SessionListRow[] {
+  const groups = rows
+    .flatMap((r) => (r.kind === "context" && r.sessions.length > 0 ? [r] : []))
+    .map((r) => ({ ...r, context: { ...r.context, depth: 0, connectors: [] } }))
+    .sort((a, b) =>
+      Number(a.context.address === NO_CONTEXT) - Number(b.context.address === NO_CONTEXT) ||
+      b.sessions[0]!.modified - a.sessions[0]!.modified)
+  const shown = new Set(rows.flatMap((r) => (r.kind === "session" ? [r.session.path] : [])))
+  return groups.flatMap((g) => [
+    g as SessionListRow,
+    ...g.sessions.filter((s) => shown.has(s.path)).map((session) => ({ kind: "session" as const, session, context: g.context })),
+  ])
+}
+
+/** A session's task column: the active task slug, or `(no active task)`. */
+export function taskText(task: string | undefined): string {
+  return task ? taskSlug(task) : "(no active task)"
+}
+
+/**
  * The `(org/repo)` marker of a session in another project than the
  * current session (`here`: its cwd and that cwd's repo). Repos compare by
  * scope, so worktrees of one repo count as the same project; cwds without
@@ -267,8 +374,9 @@ export function recentSessions(
 }
 
 /**
- * A flat session row's text: `context | description [label]`; the
- * description is dropped when it repeats the context.
+ * A flat session row's text: `context / task | description [label]`;
+ * the task is left out when none is active, and the description is
+ * dropped when it repeats the context.
  */
 export function sessionHeadline(
   t: Theme,
@@ -276,9 +384,11 @@ export function sessionHeadline(
   description: string,
   label?: string,
   current = false,
+  task?: string,
 ): string {
   const tag = label ? " " + t.fg("error", `[${truncateToWidth(label, 12, "…")}]`) : ""
   const style = (s: string) => (current ? t.fg("accent", s) : s)
+  if (task) where = `${where} / ${taskSlug(task)}`
   if (description === where) return style(where) + tag
   return style(where) + t.fg("dim", ` | ${description}`) + tag
 }

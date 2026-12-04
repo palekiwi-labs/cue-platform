@@ -45,6 +45,8 @@ function makeCommandPi(handler: ExecHandler = () => ok()) {
     registerTool: () => {},
     on: () => {},
     registerShortcut: () => {},
+    registerFlag: () => {},
+    registerMessageRenderer: () => {},
     registerCommand: (name: string, options: CommandRegistration) => {
       commands[name] = options
     },
@@ -131,19 +133,24 @@ describe("command registration", () => {
       "cue:context:pins",
       "cue:idea",
       "cue:memory",
+      "cue:messages",
       "cue:new-session",
       "cue:prs",
       "cue:read",
       "cue:reload",
       "cue:sessions",
       "cue:summary",
+      "cue:tasks",
+      "cue:trail",
       "cue:views",
       "label",
       "mcp-cast",
       "resume-open",
       "review:miss",
       "review:run",
+      "session-task",
       "speech-stop",
+      "thresholds",
     ])
   })
 })

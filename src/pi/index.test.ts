@@ -11,6 +11,14 @@ interface ExecCall {
   command: string
   args: string[]
   cwd?: string
+  env?: Record<string, string>
+}
+
+function unwrapEnv(command: string, args: string[]): Pick<ExecCall, "command" | "args" | "env"> {
+  if (command !== "env") return { command, args }
+  const i = args.findIndex((a) => !a.includes("="))
+  const env = Object.fromEntries(args.slice(0, i).map((a) => a.split("=", 2) as [string, string]))
+  return { command: args[i]!, args: args.slice(i + 1), env }
 }
 
 interface ExecResult {
@@ -36,11 +44,13 @@ function makeMockPi(handler: ExecHandler = () => ok()) {
   const pi = {
     registerTool: (t: ToolDefinition<any>) => tools.push(t),
     registerShortcut: () => {},
+    registerFlag: () => {},
+    registerMessageRenderer: () => {},
     registerCommand: (name: string) => commands.push(name),
     sendUserMessage: (_content: string) => {},
     on: () => {},
     exec: async (command: string, args: string[], options?: { cwd?: string }) => {
-      const call = { command, args, cwd: options?.cwd }
+      const call = { ...unwrapEnv(command, args), cwd: options?.cwd }
       execCalls.push(call)
       return { ...handler(call), killed: false }
     },
@@ -96,15 +106,18 @@ describe("cuePlugins registration", () => {
     const { pi, tools } = makeMockPi()
     cuePlugins(pi)
     expect(tools.map((t) => t.name).sort()).toEqual([
+      "bash",
       "cue-add",
       "cue-context",
       "cue-context-explore",
       "cue-context-usage",
+      "cue-handover",
       "cue-log",
       "cue-plan",
       "cue-recall",
       "cue-review",
       "cue-session-link",
+      "cue-session-task",
       "cue-task",
       "delegate",
       "delegate-status",
@@ -122,9 +135,10 @@ describe("argv mapping", () => {
       context: "auth",
       frontmatter: { refs: ["a", "b"], status: "open" },
     })
-    const { command, args, cwd } = execCalls[0]!
+    const { command, args, cwd, env } = execCalls[0]!
     expect(command).toBe("cue")
     expect(cwd).toBe("/work")
+    expect(env).toEqual({ CUE_ACTOR: "agent", CUE_TOOL_CALL_ID: "id" })
     expect(args[0]).toBe("add")
     expect(args).toContain("--context")
     expect(args[args.indexOf("--context") + 1]).toBe("auth")
@@ -265,6 +279,18 @@ describe("argv mapping", () => {
     expect(args).not.toContain("--task")
     expect(args).not.toContain("--root")
     expect(args[args.indexOf("--type") + 1]).toBe("task")
+    expect(args.some((a: string) => a.startsWith("kind="))).toBe(false)
+  })
+
+  test("cue-task: passes kind as frontmatter", async () => {
+    const { execCalls } = await runTool("cue-task", {
+      filename: "spike.md",
+      content: "goal",
+      title: "Spike",
+      kind: "research",
+      context: "ctx",
+    })
+    expect(execCalls[0].args).toContain("kind=research")
   })
 
   test("cue-review: valid object posts add with review type and metadata flags", async () => {
@@ -360,9 +386,9 @@ describe("cue-context-usage", () => {
       {},
       fakeCtx({ tokens: 90_000 }),
     )
-    expect(result.content[0].text).toContain("Level: CAUTION")
+    expect(result.content[0].text).toContain("Level: NOMINAL")
     expect(result.details.tokens).toBe(90_000)
-    expect(result.details.can_proceed_large_task).toBe(false)
+    expect(result.details.soft_limit).toBe(100_000)
   })
 
   test("unknown tokens report unavailable", async () => {

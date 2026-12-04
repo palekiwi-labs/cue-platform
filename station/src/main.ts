@@ -27,13 +27,22 @@ import type { PacketFile } from "./packet.js";
 import { preparerRun, submitToSupervisor } from "./prepare.js";
 import { walkthroughSaveCommand } from "./walkthrough-save.js";
 import { fromDemo, fromPr, fromRange, resolvePr, type PrSummary, prRepo, repoSlug, type Review } from "./source.js";
-import { buildRound, osc52, reviewContext, type RoundComment, submitRound } from "./round.js";
-import { loadComments, loadFolds, loadWalkthroughComments, saveComments, saveFolds, saveWalkthroughComments } from "./state.js";
+import { buildRound, ensureContext, osc52, reviewContext, type RoundComment, submitRound } from "./round.js";
+import { openChat } from "./chat.js";
+import {
+  loadComments,
+  loadFolds,
+  loadWalkthroughComments,
+  moveReviewState,
+  saveComments,
+  saveFolds,
+  saveWalkthroughComments,
+} from "./state.js";
 import { currentWalkthrough, findingsTab, type PrTabHost, walkthroughTab } from "./pr-tabs.js";
 import { WalkthroughDrafts } from "./walkthrough-comments.js";
 import { githubTab } from "./feedback-view.js";
 import { Drafts } from "./drafts.js";
-import { prContext } from "./pr-review.js";
+import { linkContext, prContext, reviewSources } from "./pr-review.js";
 import { TabsScreen } from "./tabs.js";
 import { ActivityView } from "./activity-view.js";
 import { type ActivityFeed, followActivity } from "./activity-source.js";
@@ -46,14 +55,14 @@ function usage(code: number): never {
   const out = code === 0 ? console.log : console.error;
   out("usage: station                  open pull requests (in a GitHub repo), else branch changes");
   out("       station prs              open pull requests of this repository");
-  out("       station branch           changes on the current branch vs its base");
+  out("       station branch           changes on the current branch vs its base (branch.<name>.base, else origin/HEAD)");
   out("       station pr <number>      changes of a GitHub pull request");
   out("       station <base>..<head>   changes in a commit range");
   out("       station clean            remove review worktrees of closed PRs");
   out("       station findings <run>   verified findings of a review run (<ctx address>/review/runs/<run_id>)");
   out("       station walkthrough <w>  guided walkthrough (<ctx address>/review/walkthrough/<id>.json)");
   out("       station demo             built-in demo diff");
-  out("       station prepare-walkthrough <number> [--head <sha>] [--model <id>]");
+  out("       station prepare-walkthrough <number> [--head <sha>] [--model <alias>]");
   out("                                submit a walkthrough preparer run for a PR to the supervisor");
   out("       station walkthrough-save --repo <path> --pr <n> --base <sha> --head <sha> <file>");
   out("                                validate a walkthrough file and save it to review-pr-N");
@@ -99,8 +108,12 @@ function changesView(
   onQuit: () => void,
   quitLabel?: string,
   drafts = reviewDrafts(router, review),
+  onRefreshed?: () => void,
 ): ChangesView {
-  return new ChangesView({
+  const refresh = review.refresh === undefined
+    ? undefined
+    : refresher(router, review, () => view, onRefreshed);
+  const view: ChangesView = new ChangesView({
     title: review.title,
     subtitle: review.subtitle,
     packet: review.packet,
@@ -116,7 +129,42 @@ function changesView(
     onCompose: (request, done) => router.compose(request, done),
     onOpen: (file, line) => openEditor(router.tui, review.repoPath, file, line, review.packet.base_sha),
     drafts,
+    onRefresh: refresh,
   });
+  return view;
+}
+
+function refresher(router: Router, review: Review, view: () => ChangesView, onRefreshed?: () => void): () => void {
+  let busy = false;
+  return () => {
+    const load = review.refresh;
+    if (busy || load === undefined) return;
+    busy = true;
+    view().setNotice("refreshing…");
+    router.tui.requestRender(true);
+    void new Promise((resolve) => setImmediate(resolve))
+      .then(load)
+      .then((next) => {
+        const previous = review.key;
+        Object.assign(review, next);
+        const state = moveReviewState(previous, review.key);
+        view().update({
+          title: review.title,
+          subtitle: review.subtitle,
+          packet: review.packet,
+          highlights: review.highlights,
+          headMatches: currentHead(review.repoPath) === review.packet.head_sha,
+          comments: state.comments,
+          folds: state.folds,
+        });
+        onRefreshed?.();
+      })
+      .catch((e) => view().setNotice(`refresh failed: ${errText(e)}`, true))
+      .finally(() => {
+        busy = false;
+        router.tui.requestRender();
+      });
+  };
 }
 
 function reviewDrafts(router: Router, review: Review): Drafts {
@@ -160,7 +208,7 @@ interface Screen extends Component {
 }
 
 class Router {
-  readonly publisher = createNatsClient({ name: "review station operator events" });
+  readonly publisher = createNatsClient({ name: "review station" });
   readonly tui = new TuiAltScreen(new ProcessTerminal());
   private screen: Screen | null = null;
   private popup: { handles: OverlayHandle[]; dismissable: boolean; keys: Record<string, () => void> } | null = null;
@@ -259,7 +307,7 @@ function prTabs(
   const walkthroughDrafts = new WalkthroughDrafts(
     loadWalkthroughComments(review.key),
     (state) => saveWalkthroughComments(review.key, state),
-    () => currentWalkthrough(review.repo, pr, chosen),
+    () => currentWalkthrough(reviewSources(review.repo, pr, review.branch), pr, chosen),
     (request, done) => router.compose(request, done),
   );
   drafts.register("walkthrough", walkthroughDrafts);
@@ -267,6 +315,7 @@ function prTabs(
     repo,
     repoSlug: review.repo,
     pr,
+    branch: review.branch,
     prHead: review.packet.head_sha,
     prWorktree: review.repoPath,
     chosen,
@@ -275,17 +324,29 @@ function prTabs(
     openPath: (cwd, path, line, base) => openPath(router.tui, cwd, path, line, base),
     showPopup: (content, dismissable, keys) => router.showPopup(content, dismissable, keys),
     onCopy: (text) => process.stdout.write(osc52(text)),
+    compose: (request, done) => router.compose(request, done),
+    link: (context) => linkContext(repo, pr, context),
     walkthroughDrafts,
     drafts,
     publishFindingStatus: router.publisher.publish,
     requestRender: () => router.tui.requestRender(),
   };
   return new TabsScreen([
-    { label: "changes", screen: () => changesView(router, review, onQuit, quitLabel, drafts) },
+    { label: "changes", screen: () => changesView(router, review, onQuit, quitLabel, drafts, () => (host.prHead = review.packet.head_sha)) },
     { label: "findings", screen: () => findingsTab(host) },
     { label: "walkthrough", screen: () => walkthroughTab(host) },
     { label: "github", screen: () => githubTab(host) },
-  ]);
+  ], { p: () => void startChat(router, review, pr, repo) });
+}
+
+async function startChat(router: Router, review: Review, pr: number, repo: string): Promise<void> {
+  try {
+    const context = await ensureContext(repo, `review-pr-${pr}`, `Review PR #${pr}`);
+    await openChat({ repoSlug: review.repo, pr, cwd: review.repoPath, context });
+  } catch (e) {
+    router.showPopup({ title: "chat", text: e instanceof Error ? e.message : String(e), error: true, footer: "any key" }, true);
+    router.tui.requestRender();
+  }
 }
 
 function showReview(review: Review): void {
@@ -499,7 +560,7 @@ function showPrs(repo: string, home: HomeOptions): void {
   const statuses = new ReviewStatuses(list, repoSlug(repo), () => router.tui.requestRender());
   let listed = "";
   const live = new LivePrs(list, sourceFeed(source), () => {
-    const now = list.numbers().join(",");
+    const now = list.targets().map((t) => t.number).join(",");
     if (now !== listed) {
       listed = now;
       statuses.refresh();

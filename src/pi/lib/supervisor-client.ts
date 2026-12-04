@@ -4,7 +4,7 @@
  * into delegate receipts. No process, network or filesystem access here.
  */
 import type { RunResult } from "../../supervisor/result"
-import { type AgentSpec, type RunSpec, THINKING_LEVELS } from "../../supervisor/spec"
+import type { RunSpec } from "../../supervisor/spec"
 import type { BatchReceipt, Roster, RunReceipt } from "./delegate-helpers"
 
 export interface DelegateTask {
@@ -28,46 +28,28 @@ export function supervisorRoster(roster: Roster): Roster {
   return { ...roster, agents: roster.agents.filter((a) => (a.harness ?? "pi") === "pi") }
 }
 
-function thinkingLevel(value: string | null): AgentSpec["thinking"] | undefined {
-  return value !== null && (THINKING_LEVELS as readonly string[]).includes(value)
-    ? (value as AgentSpec["thinking"])
-    : undefined
-}
-
-/** Resolve one task's agent, model alias and allowlist into a run spec. */
+/**
+ * Check one task against the caller's roster and name its agent and model
+ * alias for the supervisor, which resolves both against its own roster.
+ */
 export function resolveRun(task: DelegateTask, roster: Roster, context: string): RunSpec {
   const agent = roster.agents.find((a) => a.name === task.agent)
   if (!agent) throw new Error(`unknown agent ${task.agent}`)
   if ((agent.harness ?? "pi") !== "pi") {
     throw new Error(`agent ${task.agent} uses harness ${agent.harness}; the supervisor runs pi only`)
   }
-  const alias = task.model ?? agent.models[0]
-  if (alias === undefined) throw new Error(`agent ${task.agent} has no default model`)
-  if (!agent.models.includes(alias)) {
-    throw new Error(`model ${alias} is not allowed for ${task.agent} (allowed: ${agent.models.join(", ")})`)
+  if (task.model !== undefined && !agent.models.includes(task.model)) {
+    throw new Error(`model ${task.model} is not allowed for ${task.agent} (allowed: ${agent.models.join(", ")})`)
   }
-  const profile = roster.models[alias]
-  if (!profile) throw new Error(`model alias ${alias} is not in the registry`)
-  if (task.thinking !== undefined && thinkingLevel(task.thinking) === undefined) {
-    throw new Error(`thinking ${task.thinking} is not one of ${THINKING_LEVELS.join(", ")}`)
-  }
-  const thinking = thinkingLevel(task.thinking ?? profile.thinking)
-  const systemPrompt = task.systemPrompt ?? agent.systemPrompt
-  const spec: AgentSpec = {
-    name: agent.name,
-    ...(systemPrompt ? { systemPrompt } : {}),
-    ...(agent.tools != null ? { tools: agent.tools } : {}),
-    ...(thinking !== undefined ? { thinking } : {}),
-    ...(agent.extensions && agent.extensions.length ? { extensions: agent.extensions } : {}),
-    ...(agent.isolated ? { isolated: true } : {}),
-  }
+  if (task.systemPrompt !== undefined) throw new Error("system prompt overrides are not supported by the supervisor")
+  if (task.thinking !== undefined) throw new Error("thinking overrides are not supported by the supervisor")
   return {
     cwd: task.cwd,
     context,
     prompt: task.prompt,
-    model: profile.id,
+    agent: agent.name,
+    ...(task.model !== undefined ? { model: task.model } : {}),
     ...(task.worktree ? { worktree: task.worktree } : {}),
-    agent: spec,
   }
 }
 

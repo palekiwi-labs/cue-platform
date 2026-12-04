@@ -1,0 +1,164 @@
+import type { ExtensionAPI, ExtensionContext } from "@earendil-works/pi-coding-agent"
+import { matchesKey } from "@earendil-works/pi-tui"
+import { releaseBackdrop, showBackdrop } from "../lib/backdrop"
+import { currentContext } from "../lib/current-context"
+import { currentTask } from "../lib/session-task"
+import { TaskReader } from "../task-reader/reader"
+import { contextTasks } from "../task-reader/tasks"
+import type { StoreArtifact } from "../task-graph/graph"
+import { loadArtifacts } from "../task-graph/load"
+import { applySessionTask } from "../tools/cue-session-task"
+import { describeResult, type MutationResult, updateStatus } from "../lib/mutations"
+import { MARGIN_Y, readerWidth } from "../turn-reader/reader"
+import { join } from "node:path"
+import { editInTerminal, storeRoot } from "./cue-browser"
+
+/** Reader key that switches between the task list and the task details. */
+export const VIEW_KEY = "tab"
+/** Reader key that sets the highlighted task as the session's active task. */
+export const LINK_KEY = "l"
+/** Reader key that opens the highlighted task or linked artifact in $EDITOR. */
+export const EDIT_KEY = "e"
+/** Reader key that opens the status picker for the highlighted task. */
+export const STATUS_KEY = "s"
+/** Open the task reader. */
+export const TASKS_SHORTCUT = "alt+t"
+
+/** Store-relative path of a link target: a context opens its context.md. */
+export function linkPath(address: string, type: string): string {
+  return type === "context" ? `${address}/context.md` : address
+}
+
+/** Loads the artifacts the reader builds task graphs from. */
+export type ArtifactLoader = (cwd: string, context: string) => Promise<StoreArtifact[]>
+
+/** Sets the session's active task; resolves to the message to flash. */
+export type TaskLinker = (ctx: ExtensionContext, address: string) => Promise<string>
+
+/** Sets a task's status; resolves to what cue applied or its error. */
+export type StatusSetter = (cwd: string, address: string, status: string) => Promise<MutationResult>
+
+interface ReaderDeps {
+  load: ArtifactLoader
+  link: TaskLinker
+  setStatus: StatusSetter
+}
+
+let deps: ReaderDeps | undefined
+
+/** Open the task reader on the session's linked context. */
+export async function openTaskReader(ctx: ExtensionContext): Promise<void> {
+  if (!ctx.hasUI || !deps) return
+  const { load, link, setStatus } = deps
+  const context = currentContext(ctx.sessionManager.getBranch())
+  if (!context) {
+    ctx.ui.notify("cue: link a context first", "warning")
+    return
+  }
+  const artifacts = await load(ctx.cwd, context)
+  const tasks = contextTasks(artifacts, context)
+  await ctx.ui.custom<void>(
+    (tui, theme, kb, done) => {
+      const back = showBackdrop(tui)
+      const active = () => currentTask(ctx.sessionManager.getBranch())
+      const reader = new TaskReader(theme, () => tui.terminal.rows, context, tasks, artifacts, active())
+      return {
+        render: (width: number) => reader.render(width),
+        invalidate: () => reader.invalidate(),
+        handleInput(data: string) {
+          reader.clearFlash()
+          const task = reader.current()
+          if (reader.isPicking()) {
+            if (kb.matches(data, "tui.select.up") || data === "k") reader.movePicker(-1)
+            else if (kb.matches(data, "tui.select.down") || data === "j") reader.movePicker(1)
+            else if (kb.matches(data, "tui.select.cancel") || data === "q") reader.closePicker(false)
+            else if (kb.matches(data, "tui.select.confirm") && task) {
+              const status = reader.closePicker(true)!
+              if (status === task.status) reader.showFlash("unchanged")
+              else {
+                void setStatus(ctx.cwd, task.address, status).then(async (r) => {
+                  if (!("error" in r)) {
+                    const fresh = await load(ctx.cwd, context)
+                    reader.reload(contextTasks(fresh, context), fresh)
+                  }
+                  reader.showFlash(describeResult(r))
+                  tui.requestRender()
+                })
+              }
+            }
+            tui.requestRender()
+            return
+          }
+          const details = reader.view() === "details"
+          const step = details ? (d: number) => reader.moveLink(d) : (d: number) => reader.move(d)
+          if (kb.matches(data, "tui.select.up") || data === "k") step(-1)
+          else if (kb.matches(data, "tui.select.down") || data === "j") step(1)
+          else if (details && matchesKey(data, "left")) reader.move(-1)
+          else if (details && matchesKey(data, "right")) reader.move(1)
+          else if (matchesKey(data, "home") || data === "g") details ? reader.moveLink(-Infinity) : reader.top()
+          else if (matchesKey(data, "end") || data === "G") details ? reader.moveLink(Infinity) : reader.bottom()
+          else if (matchesKey(data, VIEW_KEY)) reader.toggleView()
+          else if (data === STATUS_KEY) reader.openPicker()
+          else if (data === EDIT_KEY) {
+            const link = details ? reader.currentLink() : undefined
+            if (details && link && !link.known) reader.showFlash(`not found: ${link.name}`)
+            else {
+              const rel = link ? linkPath(link.address, link.type) : task?.address
+              if (rel) {
+                void editInTerminal(tui, join(storeRoot(ctx.cwd), rel))
+                return
+              }
+            }
+          }
+          else if (data === LINK_KEY && task) {
+            if (task.address === active()) reader.showFlash("already the active task")
+            else {
+              void link(ctx, task.address).then((flash) => {
+                reader.setActive(active())
+                reader.showFlash(flash)
+                tui.requestRender()
+              })
+            }
+          }
+          else if (kb.matches(data, "tui.select.cancel") || data === "q") {
+            releaseBackdrop(back, false)
+            return done()
+          }
+          tui.requestRender()
+        },
+      }
+    },
+    {
+      overlay: true,
+      overlayOptions: () => ({
+        anchor: "center",
+        width: readerWidth(process.stdout.columns || 80),
+        margin: { top: MARGIN_Y, bottom: MARGIN_Y },
+      }),
+    },
+  )
+}
+
+export function registerTaskReader(
+  pi: ExtensionAPI,
+  load: ArtifactLoader = (cwd, context) => loadArtifacts(cwd, storeRoot(cwd), context),
+  link: TaskLinker = async (ctx, address) => {
+    try {
+      await applySessionTask(pi, ctx, address)
+      return `active task: ${address.split("/").pop()!.replace(/\.md$/, "")}`
+    } catch (e) {
+      return `could not set the task: ${e instanceof Error ? e.message : String(e)}`
+    }
+  },
+  setStatus: StatusSetter = (cwd, address, status) => updateStatus(cwd, address, status),
+): void {
+  deps = { load, link, setStatus }
+  pi.registerCommand("cue:tasks", {
+    description: "Read the tasks of the linked context",
+    handler: async (_args, ctx) => openTaskReader(ctx),
+  })
+  pi.registerShortcut(TASKS_SHORTCUT, {
+    description: "Read the tasks of the linked context",
+    handler: (ctx) => openTaskReader(ctx),
+  })
+}

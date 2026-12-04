@@ -3,6 +3,7 @@ import { chmodSync, mkdtempSync, readFileSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { API_PREFIX } from "../src/supervisor/api";
+import { writeRoster } from "../src/supervisor/test-roster";
 import { connect } from "@nats-io/transport-node";
 
 const root = mkdtempSync(join(tmpdir(), "sup-nats-"));
@@ -17,7 +18,7 @@ case "$last" in
 esac
 `);
 chmodSync(fake, 0o755);
-const env = { ...process.env, CUE_SUPERVISOR_STATE: root, CUE_SUPERVISOR_PI: fake };
+const env = { ...process.env, CUE_SUPERVISOR_STATE: root, CUE_SUPERVISOR_PI: fake, CUE_SUPERVISOR_ROSTER: writeRoster() };
 const batches: string[] = [];
 let daemon: ReturnType<typeof Bun.spawn> | undefined;
 function start() {
@@ -59,8 +60,8 @@ try {
   const heartbeat = JSON.parse(nats(["kv", "get", "supervisors", "supervisor", "--raw"]));
   assert(Date.now() - heartbeat.updatedAt < 15_000);
   const input = { requestId: `cli-${Date.now()}`, spec: { runs: [
-    { cwd: root, context: "supervisor-design", prompt: "ok" },
-    { cwd: root, context: "supervisor-design", prompt: "hang" },
+    { cwd: root, context: "supervisor-design", agent: "test", prompt: "ok" },
+    { cwd: root, context: "supervisor-design", agent: "test", prompt: "hang" },
   ] } };
   const first = request("submit", input);
   assert.equal(first.ok, true);

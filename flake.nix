@@ -6,7 +6,7 @@
     flake-utils.url = "github:numtide/flake-utils";
     nvf.url = "github:NotAShelf/nvf";
     cue = {
-      url = "github:palekiwi-labs/cue/cue-agent-prototype";
+      url = "github:palekiwi-labs/cue/feat/cue-hooks";
       inputs.nixpkgs.follows = "nixpkgs";
     };
     cast = {
@@ -17,6 +17,7 @@
 
   outputs =
     {
+      self,
       nixpkgs,
       flake-utils,
       nvf,
@@ -24,7 +25,10 @@
       cast,
       ...
     }:
-    flake-utils.lib.eachDefaultSystem (
+    {
+      homeModules.cue-platform = import ./nix/home-manager.nix { inherit (self) packages; };
+    }
+    // flake-utils.lib.eachDefaultSystem (
       system:
       let
         pkgs = nixpkgs.legacyPackages.${system};
@@ -50,6 +54,7 @@
           // {
             inherit station;
             cue-github = import ./nix/cue-github.nix { inherit pkgs; };
+            pi-nats-extension = import ./nix/pi-nats-extension.nix { inherit pkgs; };
             host = pkgs.symlinkJoin {
               name = "cue-platform-host";
               paths = builtins.attrValues host;

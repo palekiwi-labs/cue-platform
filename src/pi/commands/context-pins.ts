@@ -10,6 +10,13 @@ import {
   slugOf,
 } from "../lib/current-context"
 import { applyContextName } from "../session-name"
+import {
+  clearTaskOutside,
+  type SessionStateCtx,
+  setSessionTask,
+  syncSessionState,
+} from "../lib/session-task"
+import { summarizeInjection } from "../injection-render"
 import { parseTree, treePrefix, type TreeEntry } from "../lib/context-tree"
 import { fuzzySelect, type PickItem } from "../lib/fuzzy-select"
 import { formatGitContext, gitContext } from "../lib/git-context"
@@ -42,29 +49,37 @@ export async function contextOrientation(
  * idle with no delivery options, pi persists it as a displayed
  * custom_message entry immediately (`deliverAs: "nextTurn"` would hold it
  * in memory, unseen and unpersisted, until the next prompt). A selected
- * hand-off (its address and rendered briefing) follows the orientation,
- * and an optional note comes last.
+ * hand-off (its address and rendered briefing) or task (its address and
+ * full body) follows the orientation, and an optional note comes last.
+ * A task also becomes the session's active task: the entry is appended
+ * after the orientation message, so the session is born with it.
  */
 export async function injectContext(
   pi: ExtensionAPI,
-  ctx: ActivityCtx,
+  ctx: ActivityCtx & SessionStateCtx,
   address: string,
   note?: string,
   handoff?: { address: string; briefing: string },
+  task?: { address: string; briefing: string },
 ): Promise<void> {
-  const details: CueContextDetails = { address }
   const orientation = await contextOrientation(pi, ctx.cwd, address)
+  clearTaskOutside(pi, ctx, address)
+  const content = [orientation, task?.briefing, handoff?.briefing, note].filter(Boolean).join("\n\n")
+  const details: CueContextDetails = { address, summary: summarizeInjection(content) }
   pi.sendMessage({
     customType: CUE_CONTEXT_TYPE,
-    content: [orientation, handoff?.briefing, note].filter(Boolean).join("\n\n"),
+    content,
     display: true,
     details,
   })
   pi.events.emit("cue:context-linked", { address })
+  if (task) setSessionTask(pi, ctx, task.address, "session_birth")
+  syncSessionState(ctx)
   const naming = applyContextName(pi, address)
   await recordActivity(pi, ctx, address, "session_associated", {
     method: "inject",
     ...(handoff ? { handoff: handoff.address } : {}),
+    ...(task ? { task: task.address } : {}),
   })
   await naming
 }
@@ -79,12 +94,14 @@ export async function injectContext(
  */
 export async function linkContext(
   pi: ExtensionAPI,
-  ctx: ActivityCtx,
+  ctx: ActivityCtx & SessionStateCtx,
   address: string,
 ): Promise<void> {
   const data: CueContextDetails = { address }
+  clearTaskOutside(pi, ctx, address)
   pi.appendEntry(CUE_CONTEXT_TYPE, data)
   pi.events.emit("cue:context-linked", { address })
+  syncSessionState(ctx)
   const naming = applyContextName(pi, address)
   await recordActivity(pi, ctx, address, "session_associated", {
     method: "link",

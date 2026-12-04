@@ -7,8 +7,8 @@ import {
   visibleWidth,
   wrapTextWithAnsi,
 } from "@earendil-works/pi-tui"
-import { type SourceChunk, sourceChunks } from "./chunks"
-import { chunkKey, TurnComments } from "./comments"
+import { anchorLinks, headingTitle, matchHeading, questionsSection, type SourceChunk, sourceChunks } from "./chunks"
+import { chunkKey, TURN_NOTE, TurnComments } from "./comments"
 
 /** Prose width the reader formats Markdown to, matching the editor's textwidth. */
 export const TEXT_WIDTH = 80
@@ -45,10 +45,9 @@ function trimBlank(lines: string[]): string[] {
   return lines.slice(a, b)
 }
 
-function sourceText(chunk: SourceChunk): string {
-  if (chunk.indent === 0) return chunk.text
-  const pad = " ".repeat(chunk.indent)
-  return chunk.text.split("\n").map((l) => (l.trim() === "" ? l : pad + l)).join("\n")
+/** `markdown` with the ` (#anchor)` suffix of in-page links dropped, keeping other link URLs. */
+export function anchorlessTheme(markdown: MarkdownTheme): MarkdownTheme {
+  return { ...markdown, linkUrl: (text) => (/^\s*\(#/.test(text) ? "" : markdown.linkUrl(text)) }
 }
 
 function renderChunk(chunk: SourceChunk, inner: number, markdown: MarkdownTheme): string[] {
@@ -59,6 +58,8 @@ function renderChunk(chunk: SourceChunk, inner: number, markdown: MarkdownTheme)
 
 /** Label above a comment in the reader. */
 export const COMMENT_LABEL = "comment"
+/** Label above the note on the whole turn in the reader. */
+export const NOTE_LABEL = "note"
 /** Gutter that marks comment rows. */
 export const COMMENT_GUTTER = "┃ "
 
@@ -69,6 +70,7 @@ function plainText(text: string): string {
     .replace(/[\x00-\x09\x0b-\x1f\x7f]/g, "")
 }
 
+const PASTE_START = "\x1b[200~"
 const FAINT = "\x1b[2m"
 const NORMAL = "\x1b[22m"
 
@@ -83,16 +85,43 @@ export const MODE_KEY = "a"
 export const FOCUS_KEY = "f"
 /** Reader key that composes or edits the comment on the focused chunk. */
 export const COMMENT_KEY = "c"
+/** Reader key that composes or edits the free-text note on the whole turn. */
+export const NOTE_KEY = "i"
 /** Reader key that deletes the comment on the focused chunk. */
 export const DELETE_KEY = "d"
-/** Reader key that puts the quoted chunks and their comments into the editor. */
-export const REPLY_KEY = "r"
+/** Reader key that puts the quoted chunks, their comments and the note into the editor. */
+export const REPLY_KEY = "enter"
 /** Reader key that copies the focused chunk's source to the clipboard. */
 export const COPY_KEY = "y"
+/** Reader key that scrolls the focused chunk to the top of the view. */
+export const TOP_KEY = "t"
 /** Reader key that focuses the previous commented chunk of the displayed messages. */
-export const PREV_COMMENT_KEY = "ctrl+up"
+export const PREV_COMMENT_KEY = "{"
 /** Reader key that focuses the next commented chunk of the displayed messages. */
-export const NEXT_COMMENT_KEY = "ctrl+down"
+export const NEXT_COMMENT_KEY = "}"
+/** Reader key that opens the displayed messages in the external editor. */
+export const EDITOR_KEY = "ctrl+e"
+/** Reader key that toggles the questions view of the last message. */
+export const QUESTIONS_KEY = "n"
+/** Reader key that follows a question's heading link from the questions view, and cycles its links after. */
+export const LINK_KEY = "l"
+/** Reader key that focuses the previous heading of the displayed messages. */
+export const PREV_HEADING_KEY = "ctrl+up"
+/** Reader key that focuses the next heading of the displayed messages. */
+export const NEXT_HEADING_KEY = "ctrl+down"
+/** Reader key that shows the previous turn of the session branch. */
+export const PREV_TURN_KEY = "left"
+/** Reader key that shows the next turn of the session branch. */
+export const NEXT_TURN_KEY = "right"
+
+/** Where the displayed turn sits among the turns the reader can show. */
+export interface TurnPosition {
+  /** 0-based index of the turn, oldest first. */
+  index: number
+  total: number
+  /** Whether the turn is the last turn of the session branch. */
+  latest: boolean
+}
 
 /** The text editor the reader composes comments in. */
 export interface CommentEditor {
@@ -112,36 +141,50 @@ interface Chunk {
   quote: string
   text: string
   note: number
+  heading: boolean
+}
+
+interface ViewSpot {
+  offset: number
+  pin: number
+  current: number
 }
 
 interface Composer {
   editor: CommentEditor
   key: string
+  pasted: boolean
 }
 
 interface Body {
   width: number
   all: boolean
+  questions: boolean
   version: number
   lines: string[]
   owner: number[]
   lead: string[]
   chunks: Chunk[]
+  /** Line of the note label, or -1 without a note. */
+  note: number
 }
 
 /**
- * Boxed, scrollable view of the latest turn's assistant messages, rendered as
+ * Boxed, scrollable view of one turn's assistant messages, rendered as
  * Markdown and separated by a rule. Shows the last message until toggled to
  * all messages. Grows with the content up to the rows `rows()` reports, then
  * scrolls. Opens in focus mode on the first chunk: the arrows step through
- * chunks (blank-line separated runs of source), wrapping at either end, and
+ * chunks (blank-line separated runs of source), stopping at either end, and
  * every chunk but the focused one is dimmed; ctrl+up and ctrl+down jump
- * between commented chunks. Each chunk
- * may carry one draft comment, shown under it and composed in an editor at
- * the bottom of the reader.
+ * between headings, { and } between commented chunks. Each chunk
+ * may carry one draft comment, shown under it, and the turn one free-text
+ * note, shown after the last message below a rule; both are composed in an editor at the
+ * bottom of the reader. `showTurn` swaps in another turn with its own
+ * comments; the header shows the turn's position when one is given.
  */
 export class TurnReader implements Component {
   private offset = 0
+  private pin = 0
   private all = false
   private focus = true
   private current = 0
@@ -149,17 +192,51 @@ export class TurnReader implements Component {
   private composer?: Composer
   private composeRows = 0
   private revealNext = false
+  private revealNote = false
   private flash = ""
+  private questions?: ViewSpot
+  private followed?: { spot: ViewSpot; links: string[]; at: number }
 
   constructor(
     private theme: ReaderTheme,
-    private markdown: MarkdownTheme,
+    markdown: MarkdownTheme,
     private messages: readonly string[],
     private rows: () => number,
     private running = false,
     private speakable = false,
     private comments = new TurnComments(),
-  ) {}
+    private position?: TurnPosition,
+  ) {
+    this.markdown = anchorlessTheme(markdown)
+  }
+
+  private markdown: MarkdownTheme
+
+  /**
+   * Show another turn with its own comments, keeping the last or all
+   * messages mode and whether focus is on. The view starts over at the top,
+   * on the first chunk. Ignored while composing.
+   */
+  showTurn(messages: readonly string[], comments: TurnComments, position: TurnPosition, running = false): boolean {
+    if (this.composer) return false
+    this.messages = messages
+    this.comments = comments
+    this.position = position
+    this.running = running
+    this.questions = undefined
+    this.followed = undefined
+    this.pin = 0
+    this.offset = 0
+    this.current = 0
+    this.flash = ""
+    this.cache = undefined
+    return true
+  }
+
+  /** Whether the displayed turn is the latest turn of the session branch. */
+  latest(): boolean {
+    return this.position?.latest ?? true
+  }
 
   invalidate(): void {
     this.cache = undefined
@@ -170,16 +247,148 @@ export class TurnReader implements Component {
     return this.all ? this.messages : this.messages.slice(-1)
   }
 
-  /** Switch between the last message and all messages, if there is more than one. */
+  /** Switch between the last message and all messages, if there is more than one; not in the questions view. */
   toggle(): void {
-    if (this.messages.length < 2) return
+    if (this.messages.length < 2 || this.questions) return
     this.all = !this.all
+    this.pin = 0
     this.offset = 0
     this.current = 0
   }
 
-  /** The texts to speak: the focused chunk's source in focus mode, else the messages displayed. */
+  private questionsStart(): number | undefined {
+    const last = this.messages.at(-1)
+    return last === undefined ? undefined : questionsSection(sourceChunks(last))?.first
+  }
+
+  /** The number of questions in the last message's questions section, or 0 without one. */
+  questionCount(): number {
+    const last = this.messages.at(-1)
+    return last === undefined ? 0 : (questionsSection(sourceChunks(last))?.count ?? 0)
+  }
+
+  /** Whether the questions view is shown. */
+  questionsShown(): boolean {
+    return this.questions !== undefined
+  }
+
+  /**
+   * Switch between the full view and the questions view, which shows only the
+   * questions section of the last message without its heading, on its first
+   * chunk at the top.
+   * Leaving it restores the full view where it was. After a link was
+   * followed from it, it reopens on the question the link was followed from.
+   * Flashes when the last message has no questions section; ignored while
+   * composing.
+   */
+  toggleQuestions(): boolean {
+    if (this.composer) return false
+    if (this.questions) {
+      ;({ offset: this.offset, pin: this.pin, current: this.current } = this.questions)
+      this.questions = undefined
+      return true
+    }
+    if (this.questionsStart() === undefined) {
+      this.showFlash("no questions")
+      return false
+    }
+    this.questions = { offset: this.offset, pin: this.pin, current: this.current }
+    const back = this.followed?.spot
+    this.followed = undefined
+    ;({ offset: this.offset, pin: this.pin, current: this.current } = back ?? { offset: 0, pin: 0, current: 0 })
+    return true
+  }
+
+  private questionLinks(): { links: string[]; index: number } | undefined {
+    const chunks = this.cache ? this.body(this.cache.width).chunks : []
+    if (this.focus) {
+      const links = anchorLinks(chunks[this.current]?.text ?? "")
+      return links.length > 0 ? { links, index: this.current } : undefined
+    }
+    const last = this.offset + this.viewport() - 1
+    for (const [index, c] of chunks.entries()) {
+      if (c.end < this.offset || c.start > last) continue
+      const links = anchorLinks(c.text)
+      if (links.length > 0) return { links, index }
+    }
+    return undefined
+  }
+
+  /** Whether `follow` has a link to follow or cycle to. */
+  linkable(): boolean {
+    if (this.questions) return this.questionLinks() !== undefined
+    return (this.followed?.links.length ?? 0) > 1
+  }
+
+  private showLink(link: string): boolean {
+    const resolve = () => {
+      const chunks = this.body(this.cache!.width).chunks
+      const heads = chunks.flatMap((c, i) => (c.heading ? [i] : []))
+      const at = matchHeading(link, heads.map((i) => headingTitle(chunks[i]!.text.split("\n")[0]!) ?? ""))
+      return at < 0 ? undefined : heads[at]
+    }
+    let target = resolve()
+    if (target === undefined && !this.all && this.messages.length > 1) {
+      this.all = true
+      target = resolve()
+      if (target === undefined) this.all = false
+    }
+    if (target === undefined) return false
+    if (!this.focus) this.focus = true
+    this.current = target
+    this.chunkToTop()
+    return true
+  }
+
+  /**
+   * In the questions view, follow the first heading link of the focused
+   * question (with focus off, of the first question in view holding one):
+   * leave the view and show the full view with the linked heading focused at
+   * the top, switching to all messages when only an earlier message has it.
+   * Pressed again in the full view, it cycles through the question's other
+   * links. Reports the outcome in the footer; returns whether it moved.
+   */
+  follow(): boolean {
+    if (!this.cache || this.composer) return false
+    if (!this.questions) {
+      const f = this.followed
+      if (!f || f.links.length < 2) {
+        this.showFlash(f ? "only one link" : `no link to follow (${QUESTIONS_KEY} questions)`)
+        return false
+      }
+      f.at = (f.at + 1) % f.links.length
+      const found = this.showLink(f.links[f.at]!)
+      this.showFlash(found ? `link ${f.at + 1}/${f.links.length}` : `no section #${f.links[f.at]}`)
+      return found
+    }
+    const found = this.questionLinks()
+    if (!found) {
+      this.showFlash("no link in this question")
+      return false
+    }
+    const spot = { offset: this.offset, pin: this.pin, current: found.index }
+    const full = this.questions
+    this.questions = undefined
+    ;({ offset: this.offset, pin: this.pin, current: this.current } = full)
+    const link = found.links[0]!
+    if (!this.showLink(link)) {
+      this.questions = full
+      ;({ offset: this.offset, pin: this.pin, current: this.current } = spot)
+      this.showFlash(`no section #${link}`)
+      return false
+    }
+    this.followed = { spot, links: found.links, at: 0 }
+    const more = found.links.length > 1 ? ` · link 1/${found.links.length} (${LINK_KEY} next)` : ""
+    this.showFlash(`${QUESTIONS_KEY} back to the question${more}`)
+    return true
+  }
+
+  /** The texts to speak: the focused chunk's source in focus mode, else the messages or questions displayed. */
   spoken(): readonly string[] {
+    if (!this.focus && this.questions) {
+      const last = sourceChunks(this.messages.at(-1) ?? "")
+      return [last.slice(this.questionsStart() ?? last.length).map((c) => c.text).join("\n\n")]
+    }
     if (!this.focus) return this.shown()
     const text = this.focusedSource()
     return text === undefined ? [] : [text]
@@ -218,10 +427,16 @@ export class TurnReader implements Component {
 
   private body(inner: number): Body {
     const version = this.comments.version
-    if (this.cache?.width === inner && this.cache.all === this.all && this.cache.version === version) return this.cache
+    const questions = this.questions !== undefined
+    const cached = this.cache
+    if (cached?.width === inner && cached.all === this.all && cached.questions === questions && cached.version === version) {
+      return cached
+    }
     const rule = this.theme.fg("dim", "---")
-    const body: Body = { width: inner, all: this.all, version, lines: [], owner: [], lead: [], chunks: [] }
-    const base = this.messages.length - this.shown().length
+    const body: Body = { width: inner, all: this.all, questions, version, lines: [], owner: [], lead: [], chunks: [], note: -1 }
+    const shown = questions ? this.messages.slice(-1) : this.shown()
+    const from = questions ? (this.questionsStart() ?? Infinity) : 0
+    const base = this.messages.length - shown.length
     const mark = inner >= 6 ? COMMENT_GUTTER : COMMENT_GUTTER.trimEnd()
     const gutter = this.theme.fg("border", mark)
     const label = gutter + this.theme.fg("border", COMMENT_LABEL)
@@ -231,18 +446,27 @@ export class TurnReader implements Component {
       body.owner.push(chunk)
       body.lead.push(lead)
     }
-    this.shown().forEach((text, i) => {
+    const pushText = (text: string, chunk = -1) => {
+      for (const line of plainText(text).split("\n")) {
+        for (const part of wrapTextWithAnsi(line, textWidth)) {
+          push(gutter + (part === "" ? "" : this.theme.fg("muted", part)), chunk, gutter)
+        }
+      }
+    }
+    shown.forEach((text, i) => {
       if (i > 0) {
         push("")
         push(rule)
         push("")
       }
       let n = 0
-      for (const chunk of sourceChunks(text)) {
+      let pushed = 0
+      for (const [j, chunk] of sourceChunks(text).entries()) {
         const lines = renderChunk(chunk, inner, this.markdown)
         if (lines.length === 0) continue
-        if (n > 0) push("")
         const key = chunkKey(base + i, n++)
+        if (j < from) continue
+        if (pushed++ > 0) push("")
         const index = body.chunks.length
         const start = body.lines.length
         for (const line of lines) push(line, index)
@@ -252,15 +476,23 @@ export class TurnReader implements Component {
           push("", index)
           note = body.lines.length
           push(label, index, label)
-          for (const line of plainText(comment.text).split("\n")) {
-            for (const part of wrapTextWithAnsi(line, textWidth)) {
-              push(gutter + (part === "" ? "" : this.theme.fg("muted", part)), index, gutter)
-            }
-          }
+          pushText(comment.text, index)
         }
-        body.chunks.push({ start, end: body.lines.length - 1, key, quote: sourceText(chunk), text: chunk.text, note })
+        body.chunks.push({ start, end: body.lines.length - 1, key, quote: chunk.text, text: chunk.text, note, heading: chunk.heading === true })
       }
     })
+    const note = this.comments.note()
+    if (note) {
+      if (body.lines.length > 0) {
+        push("")
+        push(rule)
+        push("")
+      }
+      body.note = body.lines.length
+      const noteLabel = gutter + this.theme.fg("border", NOTE_LABEL)
+      push(noteLabel, -1, noteLabel)
+      pushText(note.text)
+    }
     this.current = Math.min(this.current, Math.max(0, body.chunks.length - 1))
     this.cache = body
     return body
@@ -275,12 +507,17 @@ export class TurnReader implements Component {
     return Math.max(1, readerHeight(this.rows()) - BORDER_Y - 2 * this.padY() - this.composeRows)
   }
 
-  private maxOffset(): number {
+  private endOffset(): number {
     return Math.max(0, (this.cache?.lines.length ?? 0) - this.viewport())
+  }
+
+  private maxOffset(): number {
+    return Math.max(this.endOffset(), this.pin)
   }
 
   scroll(delta: number): void {
     this.offset = Math.min(this.maxOffset(), Math.max(0, this.offset + delta))
+    if (this.offset <= this.endOffset()) this.pin = 0
   }
 
   /** Step one chunk in focus mode when there are chunks, otherwise scroll one line. */
@@ -289,12 +526,23 @@ export class TurnReader implements Component {
     else this.scroll(direction)
   }
 
-  /** Focus the neighbouring chunk, wrapping past either end, and scroll it into view. */
+  /** Focus the neighbouring chunk and scroll it into view; flash at either end. */
   step(direction: 1 | -1): void {
     const n = this.cache?.chunks.length ?? 0
     if (n === 0) return
-    this.current = (this.current + direction + n) % n
+    const next = this.current + direction
+    if (next < 0) return this.showFlash("already at the first chunk")
+    if (next >= n) return this.showFlash("already at the last chunk")
+    this.current = next
     this.reveal()
+  }
+
+  /** Scroll the focused chunk's first line to the top of the view, in focus mode. */
+  chunkToTop(): void {
+    const chunk = this.focus ? this.cache?.chunks[this.current] : undefined
+    if (!chunk) return
+    this.pin = chunk.start
+    this.offset = chunk.start
   }
 
   /**
@@ -307,11 +555,12 @@ export class TurnReader implements Component {
     if (!this.cache || this.composer) return false
     const { chunks } = this.body(this.cache.width)
     const marked = chunks.flatMap((c, i) => (c.note >= 0 ? [i] : []))
-    const hidden = this.all ? 0 : this.comments.size - marked.length
+    const hidden = this.all && !this.questions ? 0 : this.comments.size - marked.length
+    const reveal = this.questions ? `${QUESTIONS_KEY} full` : `${MODE_KEY} all`
     if (marked.length === 0) {
       this.showFlash(
         hidden > 0
-          ? `no comments here · ${hidden} in earlier messages (${MODE_KEY} all)`
+          ? `no comments here · ${hidden} ${this.questions ? "outside the questions" : "in earlier messages"} (${reveal})`
           : `no comments (${COMMENT_KEY} comment)`,
       )
       return false
@@ -327,8 +576,38 @@ export class TurnReader implements Component {
     this.current = target
     this.revealComment()
     const where = only ? " · only comment" : ahead.length === 0 ? " · wrapped" : ""
-    const more = hidden > 0 ? ` · ${hidden} hidden (${MODE_KEY} all)` : ""
+    const more = hidden > 0 ? ` · ${hidden} hidden (${reveal})` : ""
     this.showFlash(`comment ${marked.indexOf(target) + 1}/${marked.length}${where}${more}`)
+    return true
+  }
+
+  /**
+   * Focus the previous or next ATX heading chunk of the displayed messages and
+   * scroll it to the top of the view, without wrapping. Turning focus on
+   * first if needed, the chunk it lands on counts when it is a heading.
+   * Reports the outcome in the footer; returns whether a chunk was focused.
+   */
+  jumpHeading(direction: 1 | -1): boolean {
+    if (!this.cache || this.composer) return false
+    const { chunks } = this.body(this.cache.width)
+    const marked = chunks.flatMap((c, i) => (c.heading ? [i] : []))
+    if (marked.length === 0) {
+      this.showFlash("no headings")
+      return false
+    }
+    let from = this.current
+    if (!this.focus) {
+      this.toggleFocus()
+      from = this.current - direction
+    }
+    const target = direction > 0 ? marked.find((i) => i > from) : marked.findLast((i) => i < from)
+    if (target === undefined) {
+      this.showFlash(direction > 0 ? "no next heading" : "no previous heading")
+      return false
+    }
+    this.current = target
+    this.chunkToTop()
+    this.showFlash(`heading ${marked.indexOf(target) + 1}/${marked.length}`)
     return true
   }
 
@@ -345,7 +624,15 @@ export class TurnReader implements Component {
     return this.cache?.chunks.some((c) => c.note >= 0) ?? false
   }
 
+  private headingsInView(): boolean {
+    return this.cache?.chunks.some((c) => c.heading) ?? false
+  }
+
   private reveal(): void {
+    if (this.composer?.key === TURN_NOTE || this.revealNote) {
+      this.offset = this.endOffset()
+      return this.scroll(0)
+    }
     const chunk = this.cache?.chunks[this.current]
     if (!chunk) return
     const { start, end } = chunk
@@ -355,7 +642,28 @@ export class TurnReader implements Component {
     this.scroll(0)
   }
 
-  /** Whether a comment is being composed. */
+  /**
+   * Compose the free-text note on the whole turn in `editor`. The editor
+   * starts from the last unsaved note, else the saved one. Submitting saves;
+   * empty text deletes. Focus is left as it is.
+   */
+  note(editor: CommentEditor): boolean {
+    if (this.composer) return false
+    editor.setText(this.comments.draft(TURN_NOTE))
+    editor.focused = true
+    editor.onSubmit = (text) => {
+      this.comments.save(TURN_NOTE, "", text, this.composer?.pasted)
+      editor.focused = false
+      this.composer = undefined
+      this.composeRows = 0
+      this.revealNext = true
+      this.revealNote = true
+    }
+    this.composer = { editor, key: TURN_NOTE, pasted: this.comments.note()?.pasted ?? false }
+    return true
+  }
+
+  /** Whether a comment or the note is being composed. */
   composing(): boolean {
     return this.composer !== undefined
   }
@@ -373,18 +681,22 @@ export class TurnReader implements Component {
     editor.setText(this.comments.draft(key))
     editor.focused = true
     editor.onSubmit = (text) => {
-      this.comments.save(key, quote, text)
+      this.comments.save(key, quote, text, this.composer?.pasted)
       editor.focused = false
       this.composer = undefined
       this.composeRows = 0
       this.revealNext = true
     }
-    this.composer = { editor, key }
+    this.composer = { editor, key, pasted: this.comments.get(key)?.pasted ?? false }
     return true
   }
 
-  /** Forward input to the comment editor; alt+enter inserts a newline in any key encoding. */
+  /**
+   * Forward input to the comment editor; alt+enter inserts a newline in any
+   * key encoding. A bracketed paste marks the comment as pasted.
+   */
   composeInput(data: string): void {
+    if (this.composer && data.includes(PASTE_START)) this.composer.pasted = true
     if (matchesKey(data, "alt+enter")) this.composer?.editor.insertTextAtCursor("\n")
     else this.composer?.editor.handleInput(data)
   }
@@ -410,38 +722,64 @@ export class TurnReader implements Component {
     return chunk !== undefined && this.comments.get(chunk.key) !== undefined
   }
 
+  /**
+   * Scroll a page; in focus mode, a focused chunk scrolled out of view hands
+   * focus to the first chunk in view (paging down) or the last (paging up).
+   */
   page(direction: 1 | -1): void {
     this.scroll(direction * Math.max(1, this.viewport() - 1))
+    const chunks = this.cache?.chunks ?? []
+    if (!this.focus || chunks.length === 0) return
+    const first = this.offset
+    const last = this.offset + this.viewport() - 1
+    const inView = (c: { start: number; end: number }) => c.end >= first && c.start <= last
+    const focused = chunks[this.current]
+    if (focused && inView(focused)) return
+    const index = direction > 0 ? chunks.findIndex(inView) : chunks.findLastIndex(inView)
+    if (index >= 0) this.current = index
   }
 
+  /** Scroll to the top, focusing the first chunk in focus mode. */
   top(): void {
+    this.pin = 0
     this.offset = 0
+    if (this.focus) this.current = 0
   }
 
+  /** Scroll to the bottom, focusing the last chunk in focus mode. */
   bottom(): void {
+    this.pin = 0
     this.offset = this.maxOffset()
+    if (this.focus) this.current = Math.max(0, (this.cache?.chunks.length ?? 0) - 1)
   }
 
   render(width: number): string[] {
     const t = this.theme
     const inner = Math.max(1, width - CHROME_X)
-    const { lines: body, owner, lead, chunks } = this.body(inner)
+    const { lines: body, owner, lead, chunks, note } = this.body(inner)
     const editor = this.composer?.editor.render(inner) ?? []
     this.composeRows = editor.length
     if (this.composer || this.revealNext) this.reveal()
     this.revealNext = false
-    const height = Math.min(body.length, this.viewport())
+    this.revealNote = false
+    const height = this.pin > 0 ? this.viewport() : Math.min(body.length, this.viewport())
     this.offset = Math.min(this.offset, this.maxOffset())
     const shown = body.slice(this.offset, this.offset + height)
+    while (shown.length < height) shown.push("")
 
     const n = this.messages.length
-    const mode = n === 1 ? "1 message" : this.all ? `all ${n} messages` : `last of ${n} messages`
+    const mode = this.questions
+      ? "QUESTIONS"
+      : n === 1 ? "1 message" : this.all ? `all ${n} messages` : `last of ${n} messages`
     const chunk = this.focus && chunks.length > 0 ? ` · chunk ${this.current + 1}/${chunks.length}` : ""
     const count = this.comments.size
-    const notes = count > 0 ? ` · ${count} comment${count === 1 ? "" : "s"}` : ""
-    const head = ` latest turn · ${mode}${chunk}${notes}${this.running ? " · snapshot" : ""} `
-    const scrolls = body.length > height
-    const foot = this.footer(width, scrolls ? `${this.offset + 1}-${this.offset + height}/${body.length}` : "")
+    const notes = (count > 0 ? ` · ${count} comment${count === 1 ? "" : "s"}` : "") +
+      (this.comments.note() ? " · note" : "")
+    const asked = this.questionCount()
+    const questions = asked > 0 ? ` · ${asked} question${asked === 1 ? "" : "s"}` : ""
+    const head = ` ${this.turnLabel()} · ${mode}${chunk}${questions}${notes}${this.running ? " · snapshot" : ""} `
+    const scrolls = body.length > height || this.offset > 0
+    const foot = this.footer(width, scrolls ? `${this.offset + 1}-${Math.min(body.length, this.offset + height)}/${body.length}` : "")
 
     const border = (s: string) => t.fg("borderMuted", s)
     const top = border("╭─") + t.fg("accent", t.bold(head)) +
@@ -457,15 +795,23 @@ export class TurnReader implements Component {
       return border("│") + pad + text + fill + pad + border("│")
     }
     const dimmed = (i: number) =>
-      this.focus && owner[i] !== this.current && body[i]!.trim() !== "" && body[i] !== lead[i]
+      this.focus && i < body.length && (note < 0 || i < note) && owner[i] !== this.current && body[i]!.trim() !== "" && body[i] !== lead[i]
     const rows = shown.map((line, i) => row(line, dimmed(this.offset + i), lead[this.offset + i]))
     const composed = editor.map((line) => border("│") + pad + line + pad + border("│"))
     const blank = Array(this.padY()).fill(row(""))
     return [top, ...blank, ...rows, ...composed, ...blank, bottom].map((l) => truncateToWidth(l, width))
   }
 
+  private turnLabel(): string {
+    const p = this.position
+    if (!p) return "latest turn"
+    if (p.total < 2) return p.latest ? "latest turn" : "turn"
+    return `${p.latest ? "latest turn" : "turn"} ${p.index + 1}/${p.total}`
+  }
+
   private footer(width: number, position: string): string {
     const n = this.messages.length
+    const turns = (this.position?.total ?? 1) > 1
     const scrolls = position !== ""
     if (this.flash !== "" && !this.composer) return ` ${truncateToWidth(this.flash, Math.max(1, width - 6), "…")} `
     const chunk = this.focus && (this.cache?.chunks.length ?? 0) > 0
@@ -473,20 +819,27 @@ export class TurnReader implements Component {
       ? [["enter save", 9], ["alt+enter newline", 1], ["esc cancel", 9]]
       : [
           [position, 2],
-          [n > 1 ? `${MODE_KEY} ${this.all ? "last" : "all"}` : "", 4],
+          [turns ? "←→ turn" : "", 7],
+          [n > 1 && !this.questions ? `${MODE_KEY} ${this.all ? "last" : "all"}` : "", 4],
+          [this.questions ? `${QUESTIONS_KEY} full` : this.followed ? `${QUESTIONS_KEY} back` : this.questionCount() > 0 ? `${QUESTIONS_KEY} questions` : "", 7],
+          [this.linkable() ? `${LINK_KEY} ${this.questions ? "link" : "next link"}` : "", 7],
           [this.speakable ? (this.focus ? "s speak chunk" : "s speak") : "", 3],
           [`${FOCUS_KEY} ${this.focus ? "unfocus" : "focus"}`, 9],
           [chunk ? `${COPY_KEY} copy` : "", 1],
           [chunk ? `${COMMENT_KEY} comment` : "", 9],
           [this.focusedComment() ? `${DELETE_KEY} delete` : "", 9],
-          [this.comments.size > 0 ? `${REPLY_KEY} reply` : "", 9],
+          [`${NOTE_KEY} note`, 0.75],
+          [this.comments.size > 0 || this.comments.note() ? `${REPLY_KEY} reply` : "", 9],
           [chunk ? "↑↓ chunk" : scrolls ? "↑↓" : "", 5],
-          [this.commentsInView() ? "ctrl+↑↓ comment" : "", 3],
+          [chunk ? `${TOP_KEY} top` : "", 1],
+          [this.headingsInView() ? "ctrl+↑↓ heading" : "", 3],
+          [this.commentsInView() ? `${PREV_COMMENT_KEY}${NEXT_COMMENT_KEY} comment` : "", 3],
           [scrolls ? "pgup pgdn g G" : "", 1],
+          [`${EDITOR_KEY} editor`, 0.5],
           [this.focus || scrolls ? "esc" : "esc close", 6],
         ]
     let foot = ""
-    for (let drop = 0; drop < 9; drop++) {
+    for (const drop of [0, 0.5, 0.75, 1, 2, 3, 4, 5, 6, 7, 8]) {
       foot = ` ${hints.filter(([h, keep]) => h !== "" && keep > drop).map(([h]) => h).join(" · ")} `
       if (visibleWidth(foot) <= width - 4) break
     }

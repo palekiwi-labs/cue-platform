@@ -26,15 +26,20 @@ export function cueFailureMessage(
  * Run `cue <argv>` in cwd via pi.exec and return trimmed stdout.
  *
  * pi.exec passes argv natively (no shell), so arguments containing spaces
- * or metacharacters are safe. Throws an Error whose message carries cue's
- * own diagnostic on any non-zero exit.
+ * or metacharacters are safe. pi.exec takes no environment, so `env`
+ * variables are set through env(1). Throws an Error whose message carries
+ * cue's own diagnostic on any non-zero exit.
  */
 export async function runCue(
   pi: ExtensionAPI,
   argv: string[],
   cwd: string,
+  env: Record<string, string> = {},
 ): Promise<string> {
-  const result = await pi.exec("cue", argv, { cwd })
+  const assignments = Object.entries(env).map(([key, value]) => `${key}=${value}`)
+  const result = assignments.length
+    ? await pi.exec("env", [...assignments, "cue", ...argv], { cwd })
+    : await pi.exec("cue", argv, { cwd })
   if (result.code !== 0) {
     throw new Error(
       cueFailureMessage(argv, cwd, result.code, result.stderr, result.stdout),

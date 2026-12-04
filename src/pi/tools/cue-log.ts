@@ -1,8 +1,10 @@
 import type { ExtensionAPI, ToolDefinition } from "@earendil-works/pi-coding-agent"
 import { Type } from "typebox"
+import type { HasSession } from "../lib/session-thresholds"
 import { contextFlag, dirFlag, storeFlag } from "../lib/cue-args"
+import { agentEnv } from "../agent-actor"
 import { runCue } from "../lib/cue-exec"
-import { buildReport, contextNote } from "../lib/context-usage"
+import { buildReport, contextNote, type Thresholds } from "../lib/context-usage"
 import { withTempFile } from "../lib/temp"
 
 const parameters = Type.Object({
@@ -72,19 +74,25 @@ const parameters = Type.Object({
  * Uses pi's native ctx.getContextUsage(); fails silent — a note is never
  * worth failing the log over (tokens can be null right after compaction).
  */
-function contextStateLine(ctx: { getContextUsage?: () => { tokens: number | null } | undefined }): string {
+function contextStateLine(
+  ctx: { getContextUsage?: () => { tokens: number | null } | undefined },
+  thresholds: Thresholds,
+): string {
   try {
     const usage = typeof ctx.getContextUsage === "function" ? ctx.getContextUsage() : undefined
     if (!usage || usage.tokens == null) {
       return ""
     }
-    return contextNote(buildReport(usage.tokens).level)
+    return contextNote(buildReport(usage.tokens, thresholds).level)
   } catch {
     return ""
   }
 }
 
-export function cueLogTool(pi: ExtensionAPI): ToolDefinition<typeof parameters> {
+export function cueLogTool(
+  pi: ExtensionAPI,
+  thresholds: (ctx: HasSession) => Thresholds,
+): ToolDefinition<typeof parameters> {
   return {
     name: "cue-log",
     label: "cue log",
@@ -92,7 +100,7 @@ export function cueLogTool(pi: ExtensionAPI): ToolDefinition<typeof parameters> 
       "Add a structured milestone, discovery, or post-commit log entry to " +
       "the cue memory system.",
     parameters,
-    async execute(_toolCallId, args, _signal, _onUpdate, ctx) {
+    async execute(toolCallId, args, _signal, _onUpdate, ctx) {
       // Absent fields are dropped by JSON.stringify rather than
       // serialised as null, which cue's entry reader rejects for the
       // array fields.
@@ -110,10 +118,10 @@ export function cueLogTool(pi: ExtensionAPI): ToolDefinition<typeof parameters> 
           ...storeFlag(args.store),
           ...contextFlag(args.context),
         ]
-        return runCue(pi, ["log", "add", ...flags, "--file", tempPath], ctx.cwd)
+        return runCue(pi, ["log", "add", ...flags, "--file", tempPath], ctx.cwd, agentEnv(toolCallId))
       })
 
-      const note = contextStateLine(ctx)
+      const note = contextStateLine(ctx, thresholds(ctx))
       const text = note
         ? `Logged milestone: ${args.title}\n${note}`
         : `Logged milestone: ${args.title}`

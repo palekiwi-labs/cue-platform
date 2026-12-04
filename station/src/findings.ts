@@ -201,6 +201,10 @@ export function severityCounts(r: FindingsRun): string {
   return verified + tail;
 }
 
+export function isApplied(f: Finding): boolean {
+  return f.status?.toLowerCase() === "applied";
+}
+
 export function isDismissed(f: Finding): boolean {
   return f.dismiss_reason !== null || f.status?.toLowerCase() === "dismissed";
 }
@@ -260,6 +264,14 @@ export class FindingsView implements Component {
       this.offset -= Math.floor(h / 2);
       return;
     }
+    if (matchesKey(data, "ctrl+down")) {
+      this.move(1);
+      return;
+    }
+    if (matchesKey(data, "ctrl+up")) {
+      this.move(-1);
+      return;
+    }
     if (matchesKey(data, "shift+down")) {
       this.offset += 3;
       return;
@@ -273,12 +285,16 @@ export class FindingsView implements Component {
       case "\x03":
         this.opts.onQuit();
         return;
-      case "j":
       case "\x1b[B":
+        this.offset += 1;
+        return;
+      case "\x1b[A":
+        this.offset -= 1;
+        return;
+      case "j":
         this.move(1);
         return;
       case "k":
-      case "\x1b[A":
         this.move(-1);
         return;
       case "g":
@@ -363,7 +379,7 @@ export class FindingsView implements Component {
         tag("confidence", f.confidence) +
         tag("category", f.category) +
         tag("verdict", f.verification?.verdict ?? null) +
-        tag("status", f.status),
+        tag("status", f.status, isApplied(f) ? C.add : C.text),
     );
     out.push(`${C.dim}${f.id}  ${C.text}${location(f)}`);
     if (f.dismiss_reason !== null) out.push(`${C.mod}dismissed: ${f.dismiss_reason}`);
@@ -385,7 +401,9 @@ export class FindingsView implements Component {
       const dismissed = isDismissed(f);
       const sub = dismissed
         ? `${C.faint}${f.severity.toUpperCase()}  dismissed  ${location(f)}`
-        : `${severityColor(f.severity)}${f.severity.toUpperCase()}  ${C.dim}${location(f)}`;
+        : isApplied(f)
+          ? `${severityColor(f.severity)}${f.severity.toUpperCase()}  ${C.add}applied  ${C.dim}${location(f)}`
+          : `${severityColor(f.severity)}${f.severity.toUpperCase()}  ${C.dim}${location(f)}`;
       return { dismissed, label: f.title, sub };
     });
     if (entries.length === 0) out.push(` ${C.faint}no findings`);
@@ -429,7 +447,7 @@ export class FindingsView implements Component {
     }
 
     const k = (key: string, what: string): string => `${C.text}${key}${C.dim} ${what}  `;
-    const keys = ` ${this.opts.refreshable ? k("R", "refresh") : ""}${k("↑/↓", "finding")}${k("shift-↑/↓ pgup/pgdn", "scroll")}${k("e", "open")}${k("s", "status")}${k("q", "quit")}`;
+    const keys = ` ${this.opts.refreshable ? k("R", "refresh") : ""}${k("^↑/^↓ j/k", "finding")}${k("↑/↓ shift-↑/↓ pgup/pgdn", "scroll")}${k("e", "open")}${k("s", "status")}${k("q", "quit")}`;
     const more = this.offset + bodyH < rows.length ? `${C.accent}more ↓  ` : "";
     const pos = r.findings.length === 0 ? "" : `finding ${this.cursor + 1}/${r.findings.length} `;
     const right = `${more}${C.dim}${pos}`;

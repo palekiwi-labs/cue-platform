@@ -12,7 +12,7 @@ import { excerpt, storeRoot } from "./findings.js";
 import { markdownRows } from "./markdown.js";
 import { catFiles } from "./git.js";
 import { highlightFile } from "./highlight.js";
-import { prContext } from "./pr-review.js";
+import type { ReviewSource } from "./pr-review.js";
 import type { StepRef, WalkthroughDrafts } from "./walkthrough-comments.js";
 import { CommentsPane, type Drafts } from "./drafts.js";
 
@@ -58,6 +58,7 @@ export interface WalkthroughEntry {
   id: string;
   title: string;
   head: string;
+  source: ReviewSource;
 }
 
 export function walkthroughPath(address: string, store = storeRoot()): string {
@@ -244,22 +245,24 @@ export function loadWalkthrough(address: string, store = storeRoot()): Walkthrou
   return parseWalkthrough(address, data);
 }
 
-export function listWalkthroughs(repoSlug: string, pr: number, store = storeRoot()): WalkthroughEntry[] {
-  const base = `${prContext(repoSlug, pr)}/review/walkthrough`;
-  const dir = join(store, base);
-  if (!existsSync(dir)) return [];
+export function listWalkthroughs(sources: ReviewSource[], store = storeRoot()): WalkthroughEntry[] {
   const out: WalkthroughEntry[] = [];
-  for (const name of readdirSync(dir)) {
-    if (!name.endsWith(".json")) continue;
-    let data: Record<string, unknown> = {};
-    try {
-      data = JSON.parse(readFileSync(join(dir, name), "utf8")) as Record<string, unknown>;
-    } catch {
-      continue;
+  for (const source of sources) {
+    const base = `${source.context}/review/walkthrough`;
+    const dir = join(store, base);
+    if (!existsSync(dir)) continue;
+    for (const name of readdirSync(dir).sort().reverse()) {
+      if (!name.endsWith(".json")) continue;
+      let data: Record<string, unknown> = {};
+      try {
+        data = JSON.parse(readFileSync(join(dir, name), "utf8")) as Record<string, unknown>;
+      } catch {
+        continue;
+      }
+      out.push({ address: `${base}/${name}`, id: name.slice(0, -5), title: str(data.title), head: str(data.head), source });
     }
-    out.push({ address: `${base}/${name}`, id: name.slice(0, -5), title: str(data.title), head: str(data.head) });
   }
-  return out.sort((a, b) => (a.id < b.id ? 1 : a.id > b.id ? -1 : 0));
+  return out;
 }
 
 export type WalkRow =

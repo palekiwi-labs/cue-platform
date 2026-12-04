@@ -55,6 +55,7 @@ describe("kindLabel", () => {
     expect(kindLabel("git_commit").label).toBe("COMMIT")
     expect(kindLabel("artifact_created").label).toBe("ARTIFACT")
     expect(kindLabel("session_associated").label).toBe("SESSION")
+    expect(kindLabel("session_handover").label).toBe("HANDOVER")
     expect(kindLabel("log_compaction_started").label).toBe("COMPACT")
     expect(kindLabel("log_compacted").label).toBe("COMPACT")
   })
@@ -87,6 +88,10 @@ describe("eventSummary", () => {
   test("method for session_associated", () => {
     const e = { ...event, kind: "session_associated", details: { method: "link" } } as any
     expect(eventSummary(e)).toBe("link")
+  })
+  test("both sessions for session_handover", () => {
+    const e = { ...event, kind: "session_handover", details: { from: "s-old", to: "s-new" } } as any
+    expect(eventSummary(e)).toBe("s-old -> s-new")
   })
   test("compaction started reports the head size", () => {
     const e = { ...event, kind: "log_compaction_started", details: { entries: 36, head: 31 } } as any
@@ -172,6 +177,11 @@ describe("eventValue", () => {
     const e = { ...event, kind: "session_associated", details: {} } as any
     expect(eventValue({ ...e, sessionId: "gone" }, sessionFile)).toEqual({ missing: "session file not found on this host" })
     expect(eventValue({ ...e, sessionId: null }, sessionFile)).toHaveProperty("missing")
+  })
+  test("hand-over: the hand-off trace address", () => {
+    const e = { ...event, kind: "session_handover", details: { handoff: "a/b/c/trace/handoff-x.md" } } as any
+    expect(eventValue(e, sessionFile)).toEqual({ text: "a/b/c/trace/handoff-x.md" })
+    expect(eventValue({ ...e, details: {} }, sessionFile)).toEqual({ missing: "hand-over event has no hand-off" })
   })
   test("artifact: its canonical address", () => {
     const e = { ...event, kind: "artifact_created", details: { address: "a/b/c/note/x.md", type: "note" } } as any

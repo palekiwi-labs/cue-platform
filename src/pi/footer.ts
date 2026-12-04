@@ -8,20 +8,23 @@
 import { spawnSync } from "node:child_process";
 import { existsSync } from "node:fs";
 import { isAbsolute, relative, resolve, sep } from "node:path";
-import { scopeOf, scopeOfRemote } from "../src/pi/browser/sessions";
-import { currentContext } from "../src/pi/lib/current-context";
-import { activeStyle, DEFAULT_STYLE } from "../src/pi/response-style";
-import { speechActive } from "../src/pi/speech/footer";
-import { SPEECH_STATUS_KEY } from "../src/pi/speech/settings";
+import { scopeOf, scopeOfRemote } from "./browser/sessions";
+import { currentContext } from "./lib/current-context";
+import { buildReport, type Thresholds } from "./lib/context-usage";
+import { saturationText } from "./lib/saturation-color";
+import type { HasSession } from "./lib/session-thresholds";
+import { activeStyle, DEFAULT_STYLE } from "./response-style";
+import { speechActive } from "./speech/footer";
+import { SPEECH_STATUS_KEY } from "./speech/settings";
 import type {
   ExtensionAPI,
   ExtensionContext,
 } from "@earendil-works/pi-coding-agent";
 import { truncateToWidth, visibleWidth } from "@earendil-works/pi-tui";
 
-// Mirrors src/pi/lib/context-usage.ts DEFAULT_THRESHOLDS.
-const THRESHOLDS = { caution: 80_000, soft: 100_000, hard: 140_000 };
 const RIGHT_STATUS_KEY = "plan-usage";
+// Session context and active task, shown right after the context tokens.
+const SESSION_KEY = "cue-session";
 
 function sanitizeStatusText(text: string): string {
   return text.replace(/[\r\n\t]/g, " ").replace(/ +/g, " ").trim();
@@ -131,7 +134,8 @@ function joinLR(left: string, right: string, width: number): string {
   return l + " ".repeat(Math.max(0, width - lw - visibleWidth(r))) + r;
 }
 
-export default function (pi: ExtensionAPI) {
+/** Custom two-line footer; context tokens are coloured by the session thresholds. */
+export function registerFooter(pi: ExtensionAPI, thresholds: (ctx: HasSession) => Thresholds): void {
   pi.on("session_start", (_event, ctx) => {
     if (!ctx.hasUI) return;
     ctx.ui.setFooter((tui, theme, footerData) => {
@@ -145,13 +149,11 @@ export default function (pi: ExtensionAPI) {
           const model = ctx.model;
           const dim = (s: string) => theme.fg("dim", s);
 
-          // Line 1: cwd (branch) • session    ...    (provider) model • level
+          // Line 1: cwd (branch)    ...    (provider) model • level
           const cwd = ctx.sessionManager.getCwd();
           let pwd = formatCwd(cwd, process.env.HOME);
           const branch = footerData.getGitBranch();
           if (branch) pwd = `${pwd} (${branch})`;
-          const name = ctx.sessionManager.getSessionName();
-          const nameSuffix = name ? ` • ${name}` : "";
 
           const modelName = model?.id || "no-model";
           let modelText = modelName;
@@ -173,9 +175,7 @@ export default function (pi: ExtensionAPI) {
           const repo = address ? cwdScope(cwd) : undefined;
           const drifted = repo !== undefined && repo !== scopeOf(address!);
           const speaking = speechActive(statuses.get(SPEECH_STATUS_KEY));
-          const left1 =
-            (drifted ? theme.fg("error", pwd) : dim(pwd)) +
-            (speaking && nameSuffix ? theme.fg("warning", nameSuffix) : dim(nameSuffix));
+          const left1 = drifted ? theme.fg("error", pwd) : dim(pwd);
           // Marker sits in front of the (provider) model part.
           const pre = mcp ? `${mcp} ` : "";
           const right1 = pre + dim(withProvider);
@@ -198,18 +198,15 @@ export default function (pi: ExtensionAPI) {
           if (tokens == null) {
             ctxStr = dim("?");
           } else {
-            const color =
-              tokens >= THRESHOLDS.soft
-                ? "error"
-                : tokens >= THRESHOLDS.caution
-                  ? "warning"
-                  : "success";
-            ctxStr = theme.fg(color, formatTokens(tokens));
-            if (tokens >= THRESHOLDS.hard) ctxStr = theme.bold(ctxStr);
+            const level = buildReport(tokens, thresholds(ctx)).level;
+            ctxStr = saturationText(theme, level, formatTokens(tokens));
           }
 
           const others = Array.from(statuses.entries())
-            .filter(([k]) => k !== RIGHT_STATUS_KEY && k !== MCP_KEY && k !== SPEECH_STATUS_KEY)
+            .filter(
+              ([k]) =>
+                k !== RIGHT_STATUS_KEY && k !== MCP_KEY && k !== SPEECH_STATUS_KEY && k !== SESSION_KEY,
+            )
             .sort(([a], [b]) => a.localeCompare(b))
             .map(([k, t]) => styleStatus(k, sanitizeStatusText(t), theme));
           const right = statuses.get(RIGHT_STATUS_KEY) ?? "";
@@ -219,6 +216,11 @@ export default function (pi: ExtensionAPI) {
               tokenParts.length ? dim(tokenParts.join(" ")) : "",
               withCost && cost ? dim(cost) : "",
               ctxStr,
+              statuses.has(SESSION_KEY)
+                ? speaking
+                  ? theme.fg("warning", sanitizeStatusText(statuses.get(SESSION_KEY)!))
+                  : sanitizeStatusText(statuses.get(SESSION_KEY)!)
+                : "",
               ...others,
             ]
               .filter(Boolean)

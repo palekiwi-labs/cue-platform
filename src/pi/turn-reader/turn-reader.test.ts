@@ -1,9 +1,9 @@
 import { afterEach, describe, expect, test } from "bun:test"
 import type { MarkdownTheme } from "@earendil-works/pi-tui"
-import { latestTurnTexts } from "./latest-turn"
+import { branchTurns, latestTurnTexts } from "./latest-turn"
 import { Editor, setKittyProtocolActive, visibleWidth } from "@earendil-works/pi-tui"
 import { TurnComments } from "./comments"
-import { COPY_KEY, faint, FOCUS_KEY, MODE_KEY, readerHeight, readerWidth, TEXT_WIDTH, TurnReader } from "./reader"
+import { anchorlessTheme, COPY_KEY, faint, FOCUS_KEY, MODE_KEY, readerHeight, readerWidth, TEXT_WIDTH, TOP_KEY, TurnReader } from "./reader"
 
 const user = (text: string) => ({ type: "message", message: { role: "user", content: text } })
 const assistant = (timestamp: number, ...parts: { type: string; text?: string }[]) => ({
@@ -38,6 +38,34 @@ describe("latestTurnTexts", () => {
     const live = { role: "assistant", content: [text("partial")], timestamp: 2 }
     expect(latestTurnTexts(branch, live)).toEqual(["done", "partial"])
     expect(latestTurnTexts(branch, { ...live, timestamp: 1 })).toEqual(["done"])
+  })
+})
+
+describe("branchTurns", () => {
+  test("splits the branch into user turns, oldest first, keyed by entry id, timestamp or position", () => {
+    const turns = branchTurns([
+      assistant(0, text("before any user")),
+      { ...user("a"), id: "u1" },
+      assistant(1, text("one")),
+      toolResult(),
+      assistant(2, text("two")),
+      { type: "message", message: { role: "user", content: "b", timestamp: 5 } },
+      assistant(3, { type: "toolCall" }),
+      user("c"),
+      assistant(4, text("three")),
+    ])
+    expect(turns).toEqual([
+      { key: "u1", prompt: "a", texts: ["one", "two"], latest: false },
+      { key: "t5", prompt: "b", texts: [], latest: false },
+      { key: "#7", prompt: "c", texts: ["three"], latest: true },
+    ])
+  })
+
+  test("adds the streaming message to the last turn only", () => {
+    const live = { role: "assistant", content: [text("partial")], timestamp: 9 }
+    const turns = branchTurns([user("a"), assistant(1, text("old")), user("b")], live)
+    expect(turns.map((t) => t.texts)).toEqual([["old"], ["partial"]])
+    expect(branchTurns([assistant(1, text("x"))], live)).toEqual([])
   })
 })
 
@@ -186,13 +214,13 @@ describe("TurnReader chunk focus", () => {
     expect(reader.focused()).toBe(false)
     expect(off.some(isFaint)).toBe(false)
     expect(off[0]).not.toContain("chunk")
-    expect(off.at(-1)).toContain(`${FOCUS_KEY} focus · esc close`)
+    expect(off.at(-1)).toContain(`${FOCUS_KEY} focus · i note · ctrl+↑↓ heading · esc close`)
     reader.toggleFocus()
     const lines = reader.render(60)
     expect(lines[0]).toContain("latest turn · 1 message · chunk 1/3")
     expect(focusedText(lines)).toEqual(["Title", "intro"])
     expect(body(lines).filter(isFaint).map(text)).toEqual(["second", "third"])
-    expect(lines.at(-1)).toContain(`${FOCUS_KEY} unfocus · ${COPY_KEY} copy · c comment · ↑↓ chunk · esc`)
+    expect(reader.render(80).at(-1)).toContain(`${FOCUS_KEY} unfocus · ${COPY_KEY} copy · c comment · ↑↓ chunk · ${TOP_KEY} top · ctrl+↑↓ heading · esc`)
     reader.toggleFocus()
     expect(reader.render(60).some(isFaint)).toBe(false)
   })
@@ -223,18 +251,74 @@ describe("TurnReader chunk focus", () => {
     expect(view().at(-1)).toContain("1-8/59")
   })
 
-  test("stepping wraps from the first chunk to the last and back", () => {
+  test("stepping stops at either end with a flash and keeps the view", () => {
     const reader = new TurnReader(plain, md, [paragraphs(30)], () => 16)
     const view = () => reader.render(60)
     view()
     reader.move(-1)
-    expect(view()[0]).toContain("chunk 30/30")
-    expect(focusedText(view())).toEqual(["line 30"])
-    expect(view().at(-1)).toContain("52-59/59")
-    reader.move(1)
     expect(view()[0]).toContain("chunk 1/30")
-    expect(focusedText(view())).toEqual(["line 1"])
+    expect(view().at(-1)).toContain("already at the first chunk")
+    reader.clearFlash()
     expect(view().at(-1)).toContain("1-8/59")
+    reader.bottom()
+    reader.move(1)
+    expect(view()[0]).toContain("chunk 30/30")
+    expect(view().at(-1)).toContain("already at the last chunk")
+    reader.clearFlash()
+    expect(view().at(-1)).toContain("52-59/59")
+  })
+
+  test("t scrolls the focused chunk to the top of the view", () => {
+    const reader = new TurnReader(plain, md, [paragraphs(30)], () => 16)
+    const view = () => reader.render(60)
+    view()
+    for (let i = 0; i < 5; i++) reader.move(1)
+    expect(text(body(view()).at(-1)!)).toBe("line 6")
+    reader.chunkToTop()
+    expect(text(body(view())[0]!)).toBe("line 6")
+    expect(view()[0]).toContain("chunk 6/30")
+    expect(view().at(-1)).toContain("11-18/59")
+    reader.move(1)
+    expect(text(body(view())[0]!)).toBe("line 6")
+    expect(view()[0]).toContain("chunk 7/30")
+  })
+
+  test("t near the end scrolls past the end, padding the view with blank rows", () => {
+    const reader = new TurnReader(plain, md, [paragraphs(30)], () => 16)
+    const view = () => reader.render(60)
+    view()
+    reader.bottom()
+    reader.move(-1)
+    reader.chunkToTop()
+    expect(text(body(view())[0]!)).toBe("line 29")
+    expect(view()).toHaveLength(12)
+    expect(view().at(-1)).toContain("57-59/59")
+    reader.scroll(-1)
+    expect(view().at(-1)).toContain("56-59/59")
+    reader.bottom()
+    expect(view().at(-1)).toContain("52-59/59")
+    expect(view()).toHaveLength(12)
+  })
+
+  test("t works when the whole turn fits and shows its hint", () => {
+    const reader = new TurnReader(plain, md, ["one\n\ntwo\n\nthree"], () => 40)
+    reader.render(80)
+    expect(reader.render(80).at(-1)).toContain("t top")
+    reader.move(1)
+    reader.chunkToTop()
+    const lines = reader.render(80)
+    expect(text(body(lines)[0]!)).toBe("two")
+    reader.top()
+    expect(text(body(reader.render(80))[0]!)).toBe("one")
+  })
+
+  test("t does nothing with focus off", () => {
+    const reader = new TurnReader(plain, md, [paragraphs(30)], () => 16)
+    reader.render(60)
+    reader.toggleFocus()
+    reader.scroll(3)
+    reader.chunkToTop()
+    expect(reader.render(60).at(-1)).toContain("4-11/59")
   })
 
   test("a single chunk stays focused when stepping either way", () => {
@@ -273,19 +357,71 @@ describe("TurnReader chunk focus", () => {
     expect(reader.render(60).at(-1)).toContain("3-10/59")
   })
 
-  test("manual scrolling holds until the next chunk step", () => {
+  test("paging hands focus to a chunk in view once the focused one leaves it", () => {
     const reader = new TurnReader(plain, md, [paragraphs(30)], () => 16)
-    reader.render(60)
+    const view = () => reader.render(60)
+    view()
     reader.page(1)
-    expect(reader.render(60).at(-1)).toContain("8-15/59")
-    expect(reader.render(60).at(-1)).toContain("8-15/59")
-    expect(reader.render(60)[0]).toContain("chunk 1/30")
-    reader.bottom()
-    expect(reader.render(60).at(-1)).toContain("52-59/59")
+    expect(view().at(-1)).toContain("8-15/59")
+    expect(view()[0]).toContain("chunk 5/30")
+    expect(focusedText(view())).toEqual(["line 5"])
+    reader.page(1)
+    expect(view().at(-1)).toContain("15-22/59")
+    expect(view()[0]).toContain("chunk 8/30")
+    reader.page(-1)
+    expect(view().at(-1)).toContain("8-15/59")
+    expect(view()[0]).toContain("chunk 8/30")
+    reader.page(-1)
+    expect(view().at(-1)).toContain("1-8/59")
+    expect(view()[0]).toContain("chunk 4/30")
     reader.move(1)
-    const lines = reader.render(60)
-    expect(lines[0]).toContain("chunk 2/30")
-    expect(text(body(lines)[0]!)).toBe("line 2")
+    expect(view()[0]).toContain("chunk 5/30")
+    expect(view().at(-1)).toContain("2-9/59")
+  })
+
+  test("paging keeps focus on a tall chunk while part of it is in view", () => {
+    const tall = Array.from({ length: 12 }, (_, i) => `row ${i}`).join("\n")
+    const reader = new TurnReader(plain, md, ["intro\n\n```\n" + tall + "\n```\n\nend"], () => 16)
+    reader.render(60)
+    reader.move(1)
+    expect(reader.render(60)[0]).toContain("chunk 2/3")
+    reader.page(1)
+    expect(reader.render(60)[0]).toContain("chunk 2/3")
+  })
+
+  test("g and G focus the first and last chunk", () => {
+    const reader = new TurnReader(plain, md, [paragraphs(30)], () => 16)
+    const view = () => reader.render(60)
+    view()
+    reader.bottom()
+    expect(view().at(-1)).toContain("52-59/59")
+    expect(view()[0]).toContain("chunk 30/30")
+    expect(focusedText(view())).toEqual(["line 30"])
+    reader.move(-1)
+    expect(view()[0]).toContain("chunk 29/30")
+    expect(view().at(-1)).toContain("52-59/59")
+    reader.top()
+    expect(view().at(-1)).toContain("1-8/59")
+    expect(view()[0]).toContain("chunk 1/30")
+    reader.move(1)
+    expect(view()[0]).toContain("chunk 2/30")
+    expect(view().at(-1)).toContain("1-8/59")
+  })
+
+  test("with focus off g, G and paging only scroll", () => {
+    const reader = new TurnReader(plain, md, [paragraphs(30)], () => 16)
+    const view = () => reader.render(60)
+    view()
+    reader.toggleFocus()
+    reader.bottom()
+    reader.page(-1)
+    expect(reader.focused()).toBe(false)
+    expect(view()[0]).not.toContain("chunk")
+    expect(view().some(isFaint)).toBe(false)
+    expect(view().at(-1)).toContain("45-52/59")
+    reader.top()
+    expect(reader.focused()).toBe(false)
+    expect(view().at(-1)).toContain("1-8/59")
   })
 
   test("turning focus on picks the first chunk in view", () => {
@@ -323,6 +459,29 @@ describe("TurnReader chunk focus", () => {
     expect(rows).toEqual(["1. Step", "", "   More", "", "2. Next"])
   })
 
+  test("each item of a tight ordered list is a chunk that keeps its number", () => {
+    const list = Array.from({ length: 10 }, (_, i) => `${i + 1}. item ${i + 1}`).join("\n")
+    const reader = new TurnReader(plain, md, [list], () => 40)
+    reader.render(60)
+    for (let i = 0; i < 6; i++) reader.move(1)
+    const lines = reader.render(60)
+    expect(lines[0]).toContain("chunk 7/10")
+    expect(focusedText(lines)).toEqual(["7. item 7"])
+    expect(reader.focusedSource()).toBe("7. item 7")
+  })
+
+  test("a fence inside a list item renders indented as list content", () => {
+    const reader = new TurnReader(plain, md, ["1. Run:\n   ```sh\n   ls\n   ```\n2. Next"], () => 40)
+    reader.render(60)
+    reader.move(1)
+    const lines = reader.render(60)
+    expect(lines[0]).toContain("chunk 2/3")
+    expect(body(lines).filter((l) => !isFaint(l) && text(l) !== "").map((l) => l.slice(3, -3).trimEnd())).toEqual([
+      "   ```sh", "     ls", "   ```",
+    ])
+    expect(reader.focusedSource()).toBe("```sh\nls\n```")
+  })
+
   test("chunks run across messages and the rule is dimmed", () => {
     const reader = new TurnReader(plain, md, ["a1\n\na2", "b1"], () => 40)
     reader.toggle()
@@ -341,13 +500,13 @@ describe("TurnReader chunk focus", () => {
     const reader = new TurnReader(plain, md, [paragraphs(20), paragraphs(3)], () => 16)
     reader.toggle()
     reader.render(60)
-    reader.move(-1)
+    reader.bottom()
     expect(reader.render(60)[0]).toContain("chunk 23/23")
     reader.toggle()
     const last = reader.render(60)
     expect(last[0]).toContain("last of 2 messages · chunk 1/3")
     expect(focusedText(last)).toEqual(["line 1"])
-    reader.move(-1)
+    reader.bottom()
     reader.toggle()
     const all = reader.render(86)
     expect(all[0]).toContain("all 2 messages · chunk 1/23")
@@ -396,6 +555,17 @@ describe("TurnReader chunk comments", () => {
     }
   })
 
+  test("a comment on a list item continuation quotes the dedented source", () => {
+    const comments = new TurnComments()
+    const reader = open(["1. Step\n\n   More about it.\n   Second line."], comments)
+    reader.move(1)
+    reader.render(60)
+    reader.comment(editor())
+    type(reader, "why?")
+    reader.composeInput("\r")
+    expect(comments.entries()).toEqual([["0:1", { quote: "More about it.\nSecond line.", text: "why?" }]])
+  })
+
   test("c composes on the focused chunk and enter saves it inline under the chunk", () => {
     const comments = new TurnComments()
     const reader = open(["one\n\ntwo"], comments)
@@ -420,7 +590,7 @@ describe("TurnReader chunk comments", () => {
       "│  ┃ comment" + " ".repeat(47) + "│",
       "│  ┃ why two?" + " ".repeat(46) + "│",
       "│" + " ".repeat(58) + "│",
-      "╰─────── f unfocus · c comment · d delete · r reply · esc ─╯",
+      "╰─── f unfocus · c comment · d delete · enter reply · esc ─╯",
     ])
   })
 
@@ -432,7 +602,7 @@ describe("TurnReader chunk comments", () => {
     const lines = reader.render(60)
     const row = lines.find((l) => strip(l).includes("note on one"))!
     expect(row).toContain("\x1b[2m")
-    expect(lines.at(-1)).toContain("f unfocus · c comment · r reply · ↑↓ chunk · esc")
+    expect(lines.at(-1)).toContain("f unfocus · c comment · enter reply · ↑↓ chunk · esc")
     expect(lines.at(-1)).not.toContain("d delete")
   })
 
@@ -507,6 +677,66 @@ describe("TurnReader chunk comments", () => {
     expect(last[0]).toContain("last of 2 messages · chunk 1/1 · 2 comments")
     expect(last.some((l) => l.includes("on a1"))).toBe(false)
     expect(last.some((l) => l.includes("on b1"))).toBe(true)
+  })
+
+  test("i composes a note on the whole turn, shown after the last chunk below a rule, never dimmed", () => {
+    const comments = new TurnComments()
+    const reader = open(["one\n\ntwo"], comments)
+    expect(reader.note(editor())).toBe(true)
+    expect(reader.composing()).toBe(true)
+    type(reader, "overall")
+    reader.composeInput("\r")
+    expect(reader.composing()).toBe(false)
+    expect(comments.note()).toEqual({ quote: "", text: "overall" })
+    expect(comments.size).toBe(0)
+    const lines = reader.render(60)
+    expect(lines.map(strip).slice(0, -1)).toEqual([
+      "╭─ latest turn · 1 message · chunk 1/2 · note ─────────────╮",
+      "│" + " ".repeat(58) + "│",
+      "│  one" + " ".repeat(53) + "│",
+      "│" + " ".repeat(58) + "│",
+      "│  two" + " ".repeat(53) + "│",
+      "│" + " ".repeat(58) + "│",
+      "│  ---" + " ".repeat(53) + "│",
+      "│" + " ".repeat(58) + "│",
+      "│  ┃ note" + " ".repeat(50) + "│",
+      "│  ┃ overall" + " ".repeat(47) + "│",
+      "│" + " ".repeat(58) + "│",
+    ])
+    expect(lines.find((l) => strip(l).includes("overall"))).not.toContain("\x1b[2m")
+    expect(strip(lines.at(-1)!)).toContain("enter reply")
+  })
+
+  test("esc keeps an unsaved note for the next compose; empty text deletes the note", () => {
+    const comments = new TurnComments()
+    const reader = open(["one"], comments)
+    reader.note(editor())
+    type(reader, "half")
+    reader.cancelComment()
+    expect(comments.note()).toBeUndefined()
+    const again = editor()
+    reader.note(again)
+    expect(again.getText()).toBe("half")
+    reader.composeInput("\r")
+    expect(comments.note()?.text).toBe("half")
+    const edit = editor()
+    reader.note(edit)
+    expect(edit.getText()).toBe("half")
+    for (let i = 0; i < 4; i++) reader.composeInput("\x7f")
+    reader.composeInput("\r")
+    expect(comments.note()).toBeUndefined()
+  })
+
+  test("the note does not turn focus on and stays with its turn across the all/last toggle", () => {
+    const comments = new TurnComments()
+    const reader = open(["a1", "b1"], comments)
+    reader.toggleFocus()
+    reader.note(editor())
+    type(reader, "n")
+    reader.composeInput("\r")
+    expect(reader.focused()).toBe(false)
+    reader.toggle()
+    expect(reader.render(60).some((l) => strip(l).includes("┃ n"))).toBe(true)
   })
 
   test("the composed chunk stays in view above the editor", () => {
@@ -604,11 +834,11 @@ describe("TurnReader chunk comments", () => {
     const paragraphs = Array.from({ length: 30 }, (_, i) => `line ${i + 1}`).join("\n\n")
     const reader = new TurnReader(plain, md, ["a", paragraphs], () => 16, false, true, comments)
     const wide = reader.render(86).at(-1)!
-    expect(wide).toContain("r reply")
+    expect(wide).toContain("enter reply")
     expect(wide).toContain("c comment")
-    const narrow = reader.render(50).at(-1)!
-    expect(narrow).toHaveLength(50)
-    expect(narrow).toContain(" f unfocus · c comment · d delete · r reply ")
+    const narrow = reader.render(54).at(-1)!
+    expect(narrow).toHaveLength(54)
+    expect(narrow).toContain(" f unfocus · c comment · d delete · enter reply ")
     expect(narrow).not.toContain("s speak")
   })
 })
@@ -705,6 +935,294 @@ describe("TurnReader copy", () => {
     expect(reader.render(40).at(-1)).not.toContain(`${COPY_KEY} copy`)
     reader.toggleFocus()
     expect(reader.render(80).at(-1)).not.toContain(`${COPY_KEY} copy`)
+  })
+})
+
+describe("TurnReader heading navigation", () => {
+  const SGR = /\x1b\[[0-9;]*m/g
+  const strip = (l: string) => l.replace(SGR, "")
+  const head = (lines: string[]) => /chunk \d+\/\d+/.exec(lines[0]!)?.[0]
+  const foot = (lines: string[]) => strip(lines.at(-1)!)
+  const first = (lines: string[]) => strip(lines[2]!).replace(/^│\s*|\s*│$/g, "")
+  const section = (title: string, n: number) =>
+    [`## ${title}`, ...Array.from({ length: n }, (_, i) => `${title} ${i + 1}`)].join("\n\n")
+  const doc = ["intro", section("A", 6), "```md\n# not a heading\n```", section("B", 6), section("C", 1)].join("\n\n")
+  const open = (messages: string[], rows = 16) => {
+    const reader = new TurnReader(plain, md, messages, () => rows)
+    reader.render(60)
+    return reader
+  }
+
+  test("steps through headings both ways, scrolling each to the top, without wrapping", () => {
+    const reader = open([doc])
+    const steps: [1 | -1, string, string, string][] = [
+      [1, "chunk 2/18", "A", "heading 1/3"],
+      [1, "chunk 10/18", "B", "heading 2/3"],
+      [1, "chunk 17/18", "C", "heading 3/3"],
+      [1, "chunk 17/18", "C", "no next heading"],
+      [-1, "chunk 10/18", "B", "heading 2/3"],
+      [-1, "chunk 2/18", "A", "heading 1/3"],
+      [-1, "chunk 2/18", "A", "no previous heading"],
+    ]
+    for (const [direction, chunk, title, flash] of steps) {
+      const moved = reader.jumpHeading(direction)
+      const lines = reader.render(60)
+      expect(moved).toBe(!flash.startsWith("no "))
+      expect(head(lines)).toBe(chunk)
+      expect(first(lines)).toContain(title)
+      expect(foot(lines)).toContain(` ${flash} `)
+    }
+  })
+
+  test("a heading in a fence is not a jump target", () => {
+    const reader = open([doc])
+    reader.jumpHeading(1)
+    reader.jumpHeading(1)
+    expect(first(reader.render(60))).not.toContain("not a heading")
+  })
+
+  test("the last heading near the end is still scrolled to the top", () => {
+    const reader = open([doc])
+    reader.bottom()
+    reader.jumpHeading(-1)
+    expect(first(reader.render(60))).toContain("C")
+  })
+
+  test("with focus off it turns focus on, counting the first chunk in view", () => {
+    const reader = open([doc])
+    reader.toggleFocus()
+    reader.jumpHeading(1)
+    expect(reader.focused()).toBe(true)
+    expect(head(reader.render(60))).toBe("chunk 2/18")
+  })
+
+  test("jumps across messages in the all-messages view", () => {
+    const reader = open(["# one\n\na", "b\n\n# two"], 40)
+    expect(reader.jumpHeading(1)).toBe(true)
+    expect(foot(reader.render(60))).toContain(" heading 1/1 ")
+    reader.toggle()
+    reader.render(60)
+    reader.jumpHeading(1)
+    expect(head(reader.render(60))).toBe("chunk 4/4")
+    reader.jumpHeading(-1)
+    const lines = reader.render(60)
+    expect(head(lines)).toBe("chunk 1/4")
+    expect(foot(lines)).toContain(" heading 1/2 ")
+  })
+
+  test("without headings reports so and hides the hint", () => {
+    const reader = open(["one\n\ntwo"], 40)
+    expect(foot(reader.render(86))).not.toContain("heading")
+    expect(reader.jumpHeading(1)).toBe(false)
+    expect(foot(reader.render(86))).toContain(" no headings ")
+    const headed = open(["# one\n\ntwo"], 40)
+    expect(foot(headed.render(120))).toContain("ctrl+↑↓ heading")
+  })
+})
+
+describe("TurnReader questions view", () => {
+  const SGR = /\x1b\[[0-9;]*m/g
+  const strip = (l: string) => l.replace(SGR, "")
+  const inner = (lines: string[]) =>
+    lines.slice(2, -2).map((l) => strip(l).replace(/^│\s*|\s*│$/g, "")).filter((l) => l !== "")
+  const foot = (lines: string[]) => strip(lines.at(-1)!)
+  const last = "plan\n\nmore\n\n## Questions\n\n1. first?\n2. second?"
+  const open = (messages: string[], comments = new TurnComments(), rows = 40) => {
+    const reader = new TurnReader(plain, md, messages, () => rows, false, false, comments)
+    reader.render(60)
+    return reader
+  }
+
+  test("the header counts the questions of the last message and the footer hints n", () => {
+    const reader = open(["## Questions\n\n1. old?", last])
+    const lines = reader.render(100)
+    expect(lines[0]).toContain(" · 2 questions ")
+    expect(foot(lines)).toContain("n questions")
+    const none = open(["## Questions\n\n1. old?", "no section"])
+    expect(none.render(100)[0]).not.toContain("question")
+    expect(foot(none.render(100))).not.toContain("n questions")
+  })
+
+  test("n shows only the questions section of the last message without its heading, n again restores the view", () => {
+    const reader = open(["earlier", last], new TurnComments(), 40)
+    reader.toggle()
+    reader.render(60)
+    reader.move(1)
+    reader.move(1)
+    expect(reader.toggleQuestions()).toBe(true)
+    const q = reader.render(60)
+    expect(inner(q)).toEqual(["1. first?", "2. second?"])
+    expect(reader.render(100)[0]).toContain("latest turn · QUESTIONS · chunk 1/2 · 2 questions")
+    expect(foot(q)).toContain("n full")
+    expect(foot(q)).not.toContain("a last")
+    reader.toggle()
+    expect(reader.render(100)[0]).toContain("chunk 1/2")
+    expect(reader.toggleQuestions()).toBe(true)
+    expect(reader.render(100)[0]).toContain("all 2 messages · chunk 3/6")
+  })
+
+  test("comments in the questions view are the comments of the full view", () => {
+    const comments = new TurnComments()
+    const reader = open([last], comments)
+    reader.toggleQuestions()
+    reader.render(60)
+    reader.comment(new Editor({ terminal: { rows: 40 }, requestRender: () => {} } as never, { borderColor: id, selectList: {} as never }))
+    reader.composeInput("x")
+    reader.composeInput("\r")
+    reader.toggleQuestions()
+    reader.render(60)
+    expect(comments.get("0:3")?.text).toBe("x")
+    expect(comments.get("0:3")?.quote).toBe("1. first?")
+  })
+
+  test("comment jumps in the questions view point at comments outside it", () => {
+    const comments = new TurnComments()
+    comments.save("0:0", "plan", "early")
+    const reader = open([last], comments)
+    reader.toggleQuestions()
+    reader.render(60)
+    expect(reader.jumpComment(1)).toBe(false)
+    expect(foot(reader.render(100))).toContain(" no comments here · 1 outside the questions (n full) ")
+  })
+
+  test("without a questions section n flashes and changes nothing", () => {
+    const reader = open(["plan\n\n**Questions**\n\n1. a?"])
+    expect(reader.toggleQuestions()).toBe(false)
+    expect(reader.questionsShown()).toBe(false)
+    expect(foot(reader.render(60))).toContain(" no questions ")
+  })
+
+  test("with focus off speaks the questions section only", () => {
+    const reader = open([last])
+    reader.toggleFocus()
+    reader.toggleQuestions()
+    expect(reader.spoken()).toEqual(["1. first?\n\n2. second?"])
+  })
+
+  test("a heading chunk with text of its own stays in the questions view", () => {
+    const reader = open(["plan\n\n## Questions\nOnly this?"])
+    reader.toggleQuestions()
+    expect(inner(reader.render(60))).toEqual(["Questions", "Only this?"])
+  })
+
+  test("switching turns leaves the questions view", () => {
+    const reader = open([last])
+    reader.toggleQuestions()
+    reader.showTurn(["other"], new TurnComments(), { index: 0, total: 2, latest: false })
+    expect(reader.questionsShown()).toBe(false)
+    expect(inner(reader.render(60))).toEqual(["other"])
+  })
+})
+
+describe("TurnReader question links", () => {
+  const SGR = /\x1b\[[0-9;]*m/g
+  const strip = (l: string) => l.replace(SGR, "")
+  const head = (lines: string[]) => strip(lines[0]!)
+  const foot = (lines: string[]) => strip(lines.at(-1)!)
+  const first = (lines: string[]) => strip(lines[2]!).replace(/^│\s*|\s*│$/g, "")
+  const filler = (n: number) => Array.from({ length: n }, (_, i) => `para ${i + 1}`).join("\n\n")
+  const last = [
+    "## Cache scope", filler(6), "## Naming", filler(6),
+    "## Questions",
+    "1. Per session or per context? See [Cache scope](#cache-scope).",
+    "2. Which name? See [Naming](#naming) and [cache](#cache-scope).",
+    "3. Ship it?",
+  ].join("\n\n")
+  const open = (messages: string[], rows = 16) => {
+    const reader = new TurnReader(plain, md, messages, () => rows)
+    reader.render(60)
+    return reader
+  }
+
+  test("l follows the focused question's link to its heading at the top, n returns to the question", () => {
+    const reader = open([last])
+    reader.toggleQuestions()
+    reader.render(60)
+    expect(foot(reader.render(120))).toContain("l link")
+    expect(reader.follow()).toBe(true)
+    let lines = reader.render(120)
+    expect(reader.questionsShown()).toBe(false)
+    expect(first(lines)).toBe("Cache scope")
+    expect(head(lines)).toContain("chunk 1/")
+    expect(foot(lines)).toContain(" n back to the question ")
+    reader.clearFlash()
+    expect(foot(reader.render(120))).toContain("n back")
+    reader.toggleQuestions()
+    lines = reader.render(120)
+    expect(reader.questionsShown()).toBe(true)
+    expect(head(lines)).toContain("chunk 1/3")
+    reader.toggleQuestions()
+    expect(foot(reader.render(120))).toContain("n questions")
+  })
+
+  test("l again cycles through the question's links", () => {
+    const reader = open([last])
+    reader.toggleQuestions()
+    reader.render(60)
+    reader.move(1)
+    reader.render(60)
+    reader.follow()
+    expect(first(reader.render(120))).toBe("Naming")
+    expect(foot(reader.render(120))).toContain("link 1/2 (l next)")
+    expect(reader.follow()).toBe(true)
+    expect(first(reader.render(120))).toBe("Cache scope")
+    reader.follow()
+    expect(first(reader.render(120))).toBe("Naming")
+    reader.toggleQuestions()
+    expect(head(reader.render(120))).toContain("chunk 2/3")
+  })
+
+  test("a question without links or with a dangling one flashes and stays", () => {
+    const reader = open([last + "\n\n4. Or [this](#nowhere)?"])
+    reader.toggleQuestions()
+    reader.render(60)
+    reader.move(1)
+    reader.move(1)
+    reader.render(60)
+    expect(reader.follow()).toBe(false)
+    expect(foot(reader.render(120))).toContain(" no link in this question ")
+    reader.move(1)
+    reader.render(60)
+    expect(reader.follow()).toBe(false)
+    expect(reader.questionsShown()).toBe(true)
+    expect(foot(reader.render(120))).toContain(" no section #nowhere ")
+  })
+
+  test("with focus off it follows the first linked question in view", () => {
+    const reader = open([last])
+    reader.toggleFocus()
+    reader.toggleQuestions()
+    reader.render(60)
+    expect(reader.follow()).toBe(true)
+    expect(reader.focused()).toBe(true)
+    expect(first(reader.render(120))).toBe("Cache scope")
+  })
+
+  test("a heading only in an earlier message switches to all messages", () => {
+    const reader = open(["## Background\n\nwhy", "plan\n\n## Questions\n\n1. See [why](#background)?"], 40)
+    reader.toggleQuestions()
+    reader.render(60)
+    expect(reader.follow()).toBe(true)
+    const lines = reader.render(120)
+    expect(head(lines)).toContain("all 2 messages")
+    expect(first(lines)).toBe("Background")
+  })
+
+  test("in-page links render as their text only, other links keep their URL", () => {
+    const theme = anchorlessTheme({ ...md, linkUrl: (s) => `<${s}>` })
+    expect(theme.linkUrl(" (#cache-scope)")).toBe("")
+    expect(theme.linkUrl(" (https://x.y/#a)")).toBe("< (https://x.y/#a)>")
+    const reader = open([last], 40)
+    reader.toggleQuestions()
+    const body = reader.render(100).map(strip).join("\n")
+    expect(body).toContain("See Cache scope.")
+    expect(body).not.toContain("(#")
+  })
+
+  test("outside the questions view without a followed link it flashes", () => {
+    const reader = open([last])
+    expect(reader.follow()).toBe(false)
+    expect(foot(reader.render(120))).toContain(" no link to follow (n questions) ")
   })
 })
 
@@ -849,14 +1367,14 @@ describe("TurnReader comment navigation", () => {
 
   test("hints the comment keys when a commented chunk is in view and there is room", () => {
     const reader = open(["one\n\ntwo"], new TurnComments(), 40)
-    expect(foot(reader.render(86))).not.toContain("ctrl+↑↓")
+    expect(foot(reader.render(86))).not.toContain("{} comment")
     const hidden = open(["a", "one"], withComments(["0:0", "x"]), 40)
-    expect(foot(hidden.render(86))).not.toContain("ctrl+↑↓")
+    expect(foot(hidden.render(86))).not.toContain("{} comment")
     const shown = open(["one\n\ntwo"], withComments(["0:1", "x"]), 40)
-    expect(foot(shown.render(86))).toContain("↑↓ chunk · ctrl+↑↓ comment · esc")
-    expect(foot(shown.render(60))).not.toContain("ctrl+↑↓")
+    expect(foot(shown.render(86))).toContain("↑↓ chunk · {} comment · esc")
+    expect(foot(shown.render(60))).not.toContain("{} comment")
     shown.toggleFocus()
-    expect(foot(shown.render(86))).toContain("ctrl+↑↓ comment")
+    expect(foot(shown.render(86))).toContain("{} comment")
   })
 
   test("does nothing while composing", () => {
@@ -865,5 +1383,55 @@ describe("TurnReader comment navigation", () => {
     reader.comment(new Editor({ terminal: { rows: 40 }, requestRender: () => {} } as never, { borderColor: id, selectList: {} as never }))
     expect(reader.jumpComment(1)).toBe(false)
     expect(head(reader.render(60))).toBe("chunk 1/2")
+  })
+})
+
+describe("TurnReader turn navigation", () => {
+  const head = (lines: string[]) => lines[0]!
+  const editor = () =>
+    new Editor({ terminal: { rows: 40 }, requestRender: () => {} } as never, { borderColor: id, selectList: {} as never })
+
+  test("the header shows the turn position, latest or earlier, and a single turn reads as before", () => {
+    const latest = new TurnReader(plain, md, ["x"], () => 40, false, false, new TurnComments(), { index: 2, total: 3, latest: true })
+    expect(head(latest.render(60))).toStartWith("╭─ latest turn 3/3 · 1 message ")
+    expect(latest.render(86).at(-1)).toContain("←→ turn")
+    const only = new TurnReader(plain, md, ["x"], () => 40, false, false, new TurnComments(), { index: 0, total: 1, latest: true })
+    expect(head(only.render(60))).toStartWith("╭─ latest turn · 1 message ")
+    expect(only.render(86).at(-1)).not.toContain("←→")
+  })
+
+  test("showTurn swaps messages and comments, keeps the mode and focus, and starts at the top", () => {
+    const newer = new TurnComments()
+    newer.save("1:0", "b1", "on newer")
+    const older = new TurnComments()
+    const reader = new TurnReader(plain, md, ["a1", "b1\n\nb2"], () => 40, true, false, newer, { index: 1, total: 2, latest: true })
+    reader.toggle()
+    reader.render(60)
+    reader.move(1)
+    reader.move(1)
+    expect(head(reader.render(60))).toContain("chunk 3/3")
+    reader.showFlash("x")
+    expect(reader.showTurn(["c1\n\nc2", "d1"], older, { index: 0, total: 2, latest: false })).toBe(true)
+    const lines = reader.render(60)
+    expect(head(lines)).toStartWith("╭─ turn 1/2 · all 2 messages · chunk 1/3 ")
+    expect(head(lines)).not.toContain("snapshot")
+    expect(head(lines)).not.toContain("comment")
+    expect(lines.some((l) => l.includes("on newer"))).toBe(false)
+    expect(lines.at(-1)).not.toContain(" x ")
+    expect(reader.latest()).toBe(false)
+    reader.render(60)
+    reader.comment(editor())
+    reader.composeInput("o")
+    reader.composeInput("\r")
+    expect(older.entries()).toEqual([["0:0", { quote: "c1", text: "o" }]])
+    expect(newer.entries()).toEqual([["1:0", { quote: "b1", text: "on newer" }]])
+  })
+
+  test("showTurn is ignored while composing", () => {
+    const reader = new TurnReader(plain, md, ["a"], () => 40, false, false, new TurnComments(), { index: 1, total: 2, latest: true })
+    reader.render(60)
+    reader.comment(editor())
+    expect(reader.showTurn(["b"], new TurnComments(), { index: 0, total: 2, latest: false })).toBe(false)
+    expect(head(reader.render(60))).toContain("latest turn 2/2")
   })
 })

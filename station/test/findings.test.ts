@@ -4,9 +4,11 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { test } from "node:test";
 import { stripTerminalSequences } from "@earendil-works/pi-tui";
+import { C } from "../src/changes.js";
 import {
   excerpt,
   FindingsView,
+  isApplied,
   isDismissed,
   loadRun,
   parseFinding,
@@ -138,6 +140,77 @@ test("view navigates findings and renders code from the head source", () => {
   assert.deepEqual(opened, [["a.rb", 2]]);
   view.handleInput("q");
   assert.equal(quit, true);
+});
+
+test("ctrl+up/down move between findings like the other tabs' sidebars", () => {
+  const root = store({
+    "run.json": RUN,
+    "verifiers-opus.json": {
+      summary: {},
+      analysis: {},
+      findings: [
+        { id: "finding-1", severity: "low", title: "Title one", message: "Msg" },
+        { id: "finding-2", severity: "low", title: "Title two", message: "Msg" },
+      ],
+    },
+  });
+  const view = new FindingsView({ run: loadRun(ADDRESS, root), sources: new Map(), onQuit: () => {}, onOpen: () => {} });
+  const text = (): string => view.render(120).map(stripTerminalSequences).join("\n");
+  assert.match(text(), /finding 1\/2/);
+  view.handleInput("\x1b[1;5B");
+  assert.match(text(), /finding 2\/2/);
+  view.handleInput("\x1b[1;5A");
+  assert.match(text(), /finding 1\/2/);
+  assert.match(text(), /\^↑\/\^↓/);
+});
+
+test("up/down scroll the finding pane without changing the finding", () => {
+  const message = Array.from({ length: 80 }, (_, i) => `para ${i}`).join("\n\n");
+  const root = store({
+    "run.json": RUN,
+    "verifiers-opus.json": {
+      summary: {},
+      analysis: {},
+      findings: [
+        { id: "finding-1", severity: "low", title: "Title one", message },
+        { id: "finding-2", severity: "low", title: "Title two", message: "Msg" },
+      ],
+    },
+  });
+  const view = new FindingsView({ run: loadRun(ADDRESS, root), sources: new Map(), onQuit: () => {}, onOpen: () => {} });
+  const firstRow = (): string => (stripTerminalSequences(view.render(120)[2] ?? "").split("│")[0] ?? "").trim();
+  const top = firstRow();
+  view.handleInput("\x1b[B");
+  view.handleInput("\x1b[B");
+  const scrolled = firstRow();
+  assert.notEqual(scrolled, top);
+  assert.match(view.render(120).map(stripTerminalSequences).join("\n"), /finding 1\/2/);
+  view.handleInput("\x1b[A");
+  view.handleInput("\x1b[A");
+  assert.equal(firstRow(), top);
+});
+
+test("applied findings show a green status and an applied label in the list", () => {
+  assert.equal(isApplied(parseFinding({ status: "Applied" }, 0)), true);
+  assert.equal(isApplied(parseFinding({ status: "open" }, 0)), false);
+  const root = store({
+    "run.json": RUN,
+    "verifiers-opus.json": {
+      summary: {},
+      analysis: {},
+      findings: [
+        { id: "finding-1", severity: "low", title: "Title one", file: "a.rb", line_start: 2, message: "Msg", status: "applied" },
+        { id: "finding-2", severity: "low", title: "Title two", file: "b.rb", line_start: 3, message: "Msg" },
+      ],
+    },
+  });
+  const view = new FindingsView({ run: loadRun(ADDRESS, root), sources: new Map(), onQuit: () => {}, onOpen: () => {} });
+  const raw = view.render(120);
+  assert.ok(raw.some((l) => l.includes(`${C.add}applied`)), "status applied rendered in green");
+  const plain = raw.map(stripTerminalSequences);
+  const side = plain.map((l) => l.split("│")[1] ?? "");
+  assert.ok(side.some((l) => /LOW\s+applied\s+a\.rb:2/.test(l)));
+  assert.ok(side.some((l) => /LOW\s+b\.rb:3/.test(l) && !l.includes("applied")));
 });
 
 test("dismissed findings are marked in the list", () => {

@@ -1,6 +1,7 @@
 import type { ExtensionAPI, ToolDefinition } from "@earendil-works/pi-coding-agent"
 import { Type } from "typebox"
 import { contextFlag, dirFlag, provenanceFlags, storeFlag } from "../lib/cue-args"
+import { agentEnv } from "../agent-actor"
 import { runCue } from "../lib/cue-exec"
 import { frontmatterFlags } from "../lib/frontmatter"
 import { withTempFile } from "../lib/temp"
@@ -73,7 +74,7 @@ export function cueReviewTool(pi: ExtensionAPI): ToolDefinition<typeof parameter
       "object; cue adds no timestamps or revision stamps, and existing " +
       "files are never overwritten.",
     parameters,
-    async execute(_toolCallId, args, _signal, _onUpdate, ctx) {
+    async execute(toolCallId, args, _signal, _onUpdate, ctx) {
       // Bridge-level control: reject a non-object payload before cue runs,
       // so the producer gets this tool's diagnostic rather than a cue
       // round-trip.
@@ -103,6 +104,7 @@ export function cueReviewTool(pi: ExtensionAPI): ToolDefinition<typeof parameter
           pi,
           ["add", ...flags, "--type", "review", "--file", tempPath, args.filename],
           ctx.cwd,
+          agentEnv(toolCallId),
         )
         return { content: [{ type: "text", text: output }], details: {} }
       })

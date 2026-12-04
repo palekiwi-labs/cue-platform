@@ -2,6 +2,7 @@ import type { ExtensionAPI, ToolDefinition } from "@earendil-works/pi-coding-age
 import { Type } from "typebox"
 import { dirFlag, storeFlag } from "../lib/cue-args"
 import { contextCreateFlags } from "../lib/cue-context-helpers"
+import { agentEnv } from "../agent-actor"
 import { runCue } from "../lib/cue-exec"
 
 const parameters = Type.Object({
@@ -93,13 +94,13 @@ export function cueContextTool(pi: ExtensionAPI): ToolDefinition<typeof paramete
       "work by creating its context first. List existing slugs with " +
       "`cue context list`.",
     parameters,
-    async execute(_toolCallId, args, _signal, _onUpdate, ctx) {
+    async execute(toolCallId, args, _signal, _onUpdate, ctx) {
       const flags = [
         ...dirFlag(args.dir, ctx.cwd),
         ...storeFlag(args.store),
         ...contextCreateFlags(args),
       ]
-      const output = await runCue(pi, ["context", "create", ...flags, args.name], ctx.cwd)
+      const output = await runCue(pi, ["context", "create", ...flags, args.name], ctx.cwd, agentEnv(toolCallId))
       return { content: [{ type: "text", text: output }], details: {} }
     },
   }

@@ -21,7 +21,7 @@ const reviewSpec = {
   },
   tasks: [
     { agent: "reviewer", prompt: "look", label: "reviewers-opus", model: "opus" },
-    { agent: "reviewer", prompt: "look", label: "reviewers-flash", model: "flash", thinking: "high", system_prompt: "S." },
+    { agent: "reviewer", prompt: "look", label: "reviewers-flash", model: "flash" },
   ],
 }
 
@@ -34,11 +34,11 @@ describe("fromCueAgentSpec", () => {
       cwd: "/repo",
       context: "o/r/ctx",
       prompt: "look",
-      model: "anthropic/claude-opus",
       worktree: { base: "abc123" },
-      agent: { name: "reviewer", systemPrompt: "Review.", tools: ["read"], thinking: "medium" },
+      agent: "reviewer",
+      model: "opus",
     })
-    expect(batch.runs[1].agent).toMatchObject({ systemPrompt: "S.", thinking: "high" })
+    expect(batch.runs[1]).toMatchObject({ agent: "reviewer", model: "flash" })
   })
 
   test("rejects what the supervisor cannot honour", () => {
@@ -48,6 +48,8 @@ describe("fromCueAgentSpec", () => {
     expect(bad({ tasks: [{ agent: "reviewer", prompt: "x", model: "sol" }] })).toThrow("tasks[0]: model sol")
     expect(bad({ defaults: { cwd: "/repo" }, tasks: [{ agent: "reviewer", prompt: "x" }] })).toThrow("missing context")
     expect(bad({ timeout: 5 })).toThrow("unsupported fields: timeout")
+    expect(bad({ tasks: [{ agent: "reviewer", prompt: "x", thinking: "high" }] })).toThrow("tasks[0]: thinking")
+    expect(bad({ tasks: [{ agent: "reviewer", prompt: "x", system_prompt: "S." }] })).toThrow("tasks[0]: system prompt")
   })
 })
 

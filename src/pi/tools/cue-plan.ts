@@ -1,6 +1,7 @@
 import type { ExtensionAPI, ToolDefinition } from "@earendil-works/pi-coding-agent"
 import { Type } from "typebox"
 import { contextFlag, dirFlag, provenanceFlags, storeFlag } from "../lib/cue-args"
+import { agentEnv } from "../agent-actor"
 import { runCue } from "../lib/cue-exec"
 import { frontmatterFlags } from "../lib/frontmatter"
 import { withTempFile } from "../lib/temp"
@@ -65,7 +66,7 @@ export function cuePlanTool(pi: ExtensionAPI): ToolDefinition<typeof parameters>
     label: "cue plan",
     description: "Create a new plan artifact.",
     parameters,
-    async execute(_toolCallId, args, _signal, _onUpdate, ctx) {
+    async execute(toolCallId, args, _signal, _onUpdate, ctx) {
       return withTempFile(args.content, "cue-plan", "md", async (tempPath) => {
         const frontmatter: Record<string, string | string[]> = {
           status: args.status ?? "open",
@@ -85,6 +86,7 @@ export function cuePlanTool(pi: ExtensionAPI): ToolDefinition<typeof parameters>
           pi,
           ["add", ...flags, "--type", "plan", "--file", tempPath, args.filename],
           ctx.cwd,
+          agentEnv(toolCallId),
         )
         return { content: [{ type: "text", text: output }], details: {} }
       })

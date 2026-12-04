@@ -1,6 +1,7 @@
 import type { ExtensionAPI, ToolDefinition } from "@earendil-works/pi-coding-agent"
 import { Type } from "typebox"
 import { contextFlag, dirFlag, provenanceFlags, storeFlag } from "../lib/cue-args"
+import { agentEnv } from "../agent-actor"
 import { runCue } from "../lib/cue-exec"
 import { frontmatterFlags } from "../lib/frontmatter"
 import { withTempFile } from "../lib/temp"
@@ -78,7 +79,7 @@ export function cueAddTool(pi: ExtensionAPI): ToolDefinition<typeof parameters> 
       "Create a new cue artifact (spec, plan, note, task, trace, bin, tmp). " +
       "Review artifacts are not created here; use the cue-review tool.",
     parameters,
-    async execute(_toolCallId, args, _signal, _onUpdate, ctx) {
+    async execute(toolCallId, args, _signal, _onUpdate, ctx) {
       return withTempFile(args.content, "cue-add", "md", async (tempPath) => {
         const flags = [
           ...dirFlag(args.dir, ctx.cwd),
@@ -91,6 +92,7 @@ export function cueAddTool(pi: ExtensionAPI): ToolDefinition<typeof parameters> 
           pi,
           ["add", ...flags, "--type", args.type ?? "spec", "--file", tempPath, args.filename],
           ctx.cwd,
+          agentEnv(toolCallId),
         )
         return { content: [{ type: "text", text: output }], details: {} }
       })

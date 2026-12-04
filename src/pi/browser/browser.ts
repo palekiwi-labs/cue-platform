@@ -10,6 +10,8 @@ import type { Target } from "../lib/default-target"
  */
 
 import { readFileSync } from "node:fs"
+import type { SessionRowsProgress } from "../lib/session-files"
+import { saturationText } from "../lib/saturation-color"
 import type { KeybindingsManager, Theme } from "@earendil-works/pi-coding-agent"
 import { getMarkdownTheme } from "@earendil-works/pi-coding-agent"
 import {
@@ -66,9 +68,11 @@ import {
 import {
   fmtTokens,
   cwdMark,
+  contextGroups,
   groupSessions,
   NO_CONTEXT,
   sessionHeadline,
+  taskText,
   type SessionListRow,
   type SessionRow,
   syntheticContext,
@@ -99,6 +103,10 @@ export interface BrowserDeps {
   setArchived(address: string, archived: boolean): Promise<string | undefined>
   /** Link a context to the session without telling the model. */
   link(address: string): Promise<void>
+  /** Why linking needs confirmation (an active task elsewhere), or undefined. */
+  linkBlocker(address: string): string | undefined
+  /** Set the session's active task; returns an error message on failure. */
+  setTask(address: string): Promise<string | undefined>
   /** Suspend pi and edit a file in $EDITOR; resolves when it exits. */
   editFile(path: string): Promise<void>
   /** Open a file in a new tmux window; returns an error message on failure. */
@@ -114,11 +122,16 @@ export interface BrowserDeps {
   /**
    * Start a fresh pi session with the context injected, here or in a
    * new tmux window, with the selected hand-off (if any) injected in
-   * full; returns an error message on failure.
+   * full, or focused on the selected task; returns an error message on
+   * failure.
    */
-  newSession(address: string, target: Target, handoff?: string): string | undefined
-  /** Sessions in the browser's scopes (only the repository's when `repoScope`). */
-  loadSessions(repoScope: boolean): Promise<SessionRow[]>
+  newSession(address: string, target: Target, handoff?: string, task?: string): string | undefined
+  /**
+   * Sessions in the browser's scopes (only the repository's when
+   * `repoScope`), newest first. `onProgress` receives the rows loaded
+   * so far while the load runs.
+   */
+  loadSessions(repoScope: boolean, onProgress?: SessionRowsProgress): Promise<SessionRow[]>
   /** Path of this pi's active session file. */
   currentSession(): string | undefined
   /** Working directory of this pi's active session and its repo scope. */
@@ -278,7 +291,14 @@ export class CueBrowser implements Component {
   private sessionFolds: Set<string> | undefined
   /** Sessions loaded once per browser; deletes edit this copy. */
   private sessionsCache: Promise<SessionRow[]> | undefined
+  /** Rows and progress of the running sessions load, for views waiting on it. */
+  private sessionsPartial: { rows: SessionRow[]; loaded: number; total: number } | undefined
+  /** Sessions views waiting on the load, with their loaded context trees. */
+  private sessionsWaiting = new Map<SessionsView, ContextRow[]>()
+  private sessionsRun: object | undefined
   private confirmDelete: SessionRow | undefined
+  /** Context awaiting confirmation to clear the active task and link. */
+  private confirmLink: { address: string; reason: string } | undefined
   /** Session being described, with its own prompt on the bottom line. */
   private describing: { session: SessionRow; input: Input } | undefined
   /** Creating a child of this context, with its own prompt on the bottom line. */
@@ -401,22 +421,20 @@ export class CueBrowser implements Component {
   private async loadSessions(v: SessionsView, focus = false): Promise<void> {
     v.loading = true
     v.repoScope = this.repoScope
-    this.sessionsCache ??= this.deps.loadSessions(this.repoScope)
-    const [contexts, sessions] = await Promise.all([
-      this.deps.loadContexts(false, this.repoScope).then(pinnedFirst),
-      this.sessionsCache,
-    ])
-    v.contexts = contexts
-    v.sessions = sessions
-    if (v.context) {
-      // The context's subtree: its row and every deeper row after it.
-      const i = contexts.findIndex((c) => c.address === v.context!.address)
-      let j = i + 1
-      while (i >= 0 && j < contexts.length && contexts[j]!.depth > contexts[i]!.depth) j++
-      v.contexts = i >= 0 ? contexts.slice(i, j) : []
-      const keep = new Set(v.contexts.map((c) => c.address))
-      v.sessions = sessions.filter((s) => s.address !== undefined && keep.has(s.address))
+    const cache = this.sessionsLoad()
+    const contexts = await this.deps.loadContexts(false, this.repoScope).then(pinnedFirst)
+    if (this.sessionsPartial) {
+      this.setSessions(v, contexts, this.sessionsPartial.rows)
+      this.refresh()
     }
+    this.sessionsWaiting.set(v, contexts)
+    let sessions: SessionRow[]
+    try {
+      sessions = await cache
+    } finally {
+      if (this.sessionsWaiting.get(v) === contexts) this.sessionsWaiting.delete(v)
+    }
+    this.setSessions(v, contexts, sessions)
     v.loading = false
     const here = this.deps.sessionAddress()
     if (!this.sessionFolds) {
@@ -499,6 +517,39 @@ export class CueBrowser implements Component {
     this.refresh()
   }
 
+  /** The cached sessions, starting a load that feeds waiting views when there is none. */
+  private sessionsLoad(): Promise<SessionRow[]> {
+    if (this.sessionsCache) return this.sessionsCache
+    const run = {}
+    this.sessionsRun = run
+    this.sessionsPartial = undefined
+    const load = this.deps.loadSessions(this.repoScope, (loaded, total, partial) => {
+      if (this.sessionsRun !== run) return
+      this.sessionsPartial = { rows: partial ?? this.sessionsPartial?.rows ?? [], loaded, total }
+      if (partial) for (const [w, contexts] of this.sessionsWaiting) this.setSessions(w, contexts, partial)
+      this.refresh()
+    })
+    this.sessionsCache = load
+    void load.finally(() => {
+      if (this.sessionsRun === run) this.sessionsPartial = undefined
+    }).catch(() => {})
+    return load
+  }
+
+  /** Show `sessions` in `v`, limited to the view's context subtree. */
+  private setSessions(v: SessionsView, contexts: ContextRow[], sessions: SessionRow[]): void {
+    v.contexts = contexts
+    v.sessions = sessions
+    if (!v.context) return
+    // The context's subtree: its row and every deeper row after it.
+    const i = contexts.findIndex((c) => c.address === v.context!.address)
+    let j = i + 1
+    while (i >= 0 && j < contexts.length && contexts[j]!.depth > contexts[i]!.depth) j++
+    v.contexts = i >= 0 ? contexts.slice(i, j) : []
+    const keep = new Set(v.contexts.map((c) => c.address))
+    v.sessions = sessions.filter((s) => s.address !== undefined && keep.has(s.address))
+  }
+
   private refresh(): void {
     this.previewCache = undefined
     this.tui.requestRender()
@@ -546,7 +597,7 @@ export class CueBrowser implements Component {
       return flat(v.subset === "recent" ? pool.filter((s) => s.modified >= since) : pool)
     }
     if (v.query.trim() === "") {
-      return groupSessions(this.sessionContexts(v), v.sessions, this.sessionFolds ?? new Set(), orphans)
+      return contextGroups(groupSessions(this.sessionContexts(v), v.sessions, this.sessionFolds ?? new Set(), orphans))
     }
     // A query searches every session of the grouping, folded or not, and lists them flat.
     const pool = groupSessions(v.contexts, v.sessions, new Set(), !v.context)
@@ -556,7 +607,7 @@ export class CueBrowser implements Component {
 
   private matchSessions(v: SessionsView, list: SessionRow[]): SessionRow[] {
     return fuzzyFilter(list, v.query, (s) =>
-      `${this.contextOf(v, s).slug} ${s.description} ${s.label ?? ""}`)
+      `${this.contextOf(v, s).slug} ${s.task ? taskText(s.task) : ""} ${s.description} ${s.label ?? ""}`)
   }
 
   private contextOf(v: SessionsView, s: SessionRow): ContextRow {
@@ -800,7 +851,8 @@ export class CueBrowser implements Component {
     }
     if (k === "contexts") add("ctrl+n", "new context", "act", () => this.startCreateContext(), m("act"))
     else add("ctrl+n", "new artifact", "act", () => this.startWizard(), m("act"))
-    add("ctrl+s", "new session", "act", () => this.onNewSession(), m("act"))
+    const onTask = v.kind === "artifacts" && this.selectedArtifact()?.type === "task"
+    add("ctrl+s", onTask ? "new session on task" : "new session", "act", () => this.onNewSession(), m("act"))
     add("alt+r", "reload", "view", () => this.reload(), m("view"))
     if (k !== "artifacts") {
       add("ctrl+up", "recency up", "view", () => this.stepRecency(1))
@@ -834,6 +886,7 @@ export class CueBrowser implements Component {
       add("ctrl+a", "activity", "navigate", pushContext((c) => this.pushActivity(c)), m("open"))
       add("ctrl+g", "log", "navigate", pushContext((c) => this.pushLog(c)), m("open"))
     } else if (v.kind === "artifacts") {
+      add("ctrl+l", "set active task", "act", () => this.onSetTask(), m("act"))
       add("alt+t", "tree/flat", "view", () => this.relayoutArtifacts(v, () => { v.tree = !v.tree }))
       if (v.tree) {
         add("alt+z", "fold", "view", () => this.onFoldArtifacts(v), m("view"))
@@ -1020,6 +1073,7 @@ export class CueBrowser implements Component {
     if (this.busy) return
     if (this.wizard) return this.wizardInput(this.wizard, data)
     if (this.confirmDelete) return this.confirmInput(this.confirmDelete, data)
+    if (this.confirmLink) return this.confirmLinkInput(this.confirmLink.address, data)
     if (this.describing) return this.describeInput(this.describing, data)
     if (this.creating) return this.creatingInput(this.creating, data)
     const v = this.view
@@ -1164,6 +1218,11 @@ export class CueBrowser implements Component {
   private async onNewSession(): Promise<void> {
     const c = this.actionContext()
     if (!c) return
+    if (this.view.kind === "artifacts") {
+      const a = this.selectedArtifact()
+      const address = a?.type === "task" ? this.selectedAddress() : undefined
+      if (address) return this.startSession(c, undefined, address)
+    }
     this.busy = true
     let rows: ArtifactRow[]
     try {
@@ -1192,8 +1251,8 @@ export class CueBrowser implements Component {
     this.tui.requestRender()
   }
 
-  private startSession(c: ContextRef, handoff?: string): void {
-    const err = this.deps.newSession(c.address, this.target, handoff)
+  private startSession(c: ContextRef, handoff?: string, task?: string): void {
+    const err = this.deps.newSession(c.address, this.target, handoff, task)
     if (err) return this.notify(err)
     if (this.target === "here") return this.done()
     this.notify(`started a session for ${c.slug} in tmux`)
@@ -1355,8 +1414,7 @@ export class CueBrowser implements Component {
   private async onResumeContext(): Promise<void> {
     const c = this.selectedContext()
     if (!c) return
-    this.sessionsCache ??= this.deps.loadSessions(this.repoScope)
-    const sessions = await this.sessionsCache
+    const sessions = await this.sessionsLoad()
     const newest = sessions
       .filter((s) => s.address === c.address)
       .reduce<SessionRow | undefined>((a, s) => (a && a.modified >= s.modified ? a : s), undefined)
@@ -1536,8 +1594,41 @@ export class CueBrowser implements Component {
   private async onLink(): Promise<void> {
     const c = this.actionContext()
     if (!c) return
+    const reason = this.deps.linkBlocker(c.address)
+    if (reason) {
+      this.confirmLink = { address: c.address, reason }
+      this.tui.requestRender()
+      return
+    }
     await this.deps.link(c.address)
     this.done()
+  }
+
+  private async onSetTask(): Promise<void> {
+    const a = this.selectedArtifact()
+    if (!a || a.type !== "task") {
+      this.notify("the selected artifact is not a task")
+      return
+    }
+    const address = this.selectedAddress()
+    if (!address) return
+    const err = await this.deps.setTask(address)
+    if (err) {
+      this.notify(`set task failed: ${err}`)
+      return
+    }
+    this.done()
+  }
+
+  private confirmLinkInput(address: string, data: string): void {
+    if (matchesKey(data, "enter") || data === "y" || data === "Y") {
+      this.confirmLink = undefined
+      void this.deps.link(address).then(() => this.done())
+    } else if (matchesKey(data, "escape") || data === "n" || data === "N") {
+      this.confirmLink = undefined
+      this.status = ""
+    }
+    this.tui.requestRender()
   }
 
   // ---- rendering -------------------------------------------------------
@@ -1574,7 +1665,9 @@ export class CueBrowser implements Component {
     while (lines.length < height - 1) lines.push("")
     const confirm = this.confirmDelete
       ? t.fg("error", `delete session "${this.confirmDelete.description}"? y/enter confirm, n/esc cancel`)
-      : ""
+      : this.confirmLink
+        ? t.fg("warning", `${this.confirmLink.reason}: clear it and link? y/enter confirm, n/esc cancel`)
+        : ""
     const prompt = this.describing
       ? t.fg("accent", "description: ") + (this.describing.input.render(Math.max(1, width - 13))[0] ?? "").replace(/^> /, "")
       : this.creating
@@ -1654,7 +1747,7 @@ export class CueBrowser implements Component {
     const title = v.kind === "contexts"
       ? `Cue contexts ${t.fg("muted", `(${recencyLabel(this.recencyDays)})`)}${t.fg("muted", this.contextsFlat ? " flat" : " tree")}${this.showArchived ? t.fg("muted", " +archived") : ""}`
       : v.kind === "sessions"
-        ? `Cue sessions ${t.fg("muted", `(${v.subset === "recent" ? recencyLabel(this.recencyDays) : v.subset}) ${!this.sessionsFlat && v.subset !== "labeled" ? "tree" : "flat"}${v.context ? ` ${v.context.address}` : ""}`)}`
+        ? `Cue sessions ${t.fg("muted", `(${v.subset === "recent" ? recencyLabel(this.recencyDays) : v.subset}) ${!this.sessionsFlat && v.subset !== "labeled" ? "tree" : "flat"}${v.context ? ` ${v.context.address}` : ""}`)}${this.sessionsProgressTag(v)}`
         : v.kind === "activity"
           ? `Cue activity ${t.fg("muted", `${recencyLabel(this.recencyDays)} ${v.context.address}`)}`
           : v.kind === "log"
@@ -1665,6 +1758,12 @@ export class CueBrowser implements Component {
     const left = t.fg("accent", t.bold(title)) + "  " + target + this.scopeTag()
     const gap = Math.max(1, width - visibleWidth(left) - visibleWidth(right))
     return left + " ".repeat(gap) + right
+  }
+
+  private sessionsProgressTag(v: SessionsView): string {
+    if (!v.loading) return ""
+    const p = this.sessionsPartial
+    return this.theme.fg("accent", ` loading ${p ? `${p.loaded}/${p.total}` : "…"}`)
   }
 
   private helpLine(width: number): string {
@@ -1713,23 +1812,18 @@ export class CueBrowser implements Component {
     const t = this.theme
     if (v.loading && v.sessions.length === 0) return [t.fg("dim", "loading…")]
     const rows = this.shownSessions(v)
+    if (rows.length === 0 && v.loading) return [t.fg("dim", "loading…")]
     if (rows.length === 0) return [t.fg("warning", v.subset === "labeled" ? "no labeled sessions (tab: window)" : "no sessions (ctrl+up: widen, tab: labeled)")]
     v.selected = Math.min(v.selected, rows.length - 1)
     const now = Math.floor(Date.now() / 1000)
     const here = this.deps.sessionAddress()
     const current = this.deps.currentSession()
     const flat = v.subset === "labeled" || this.sessionsFlat || v.query.trim() !== ""
-    // Same thresholds as the footer (extensions/footer.ts).
-    const tokColor = (tokens: number | null) =>
-      tokens == null ? "muted"
-        : tokens >= 100_000 ? "error"
-          : tokens >= 80_000 ? "warning"
-            : "success"
     const right = (s: SessionRow | undefined) => {
       if (!s) return t.fg("muted", " ".repeat(11))
-      let tok = t.fg(tokColor(s.tokens), fmtTokens(s.tokens))
-      if (s.tokens != null && s.tokens >= 140_000) tok = t.bold(tok)
-      tok = " ".repeat(Math.max(0, 6 - visibleWidth(fmtTokens(s.tokens)))) + tok
+      const shown = fmtTokens(s.tokens)
+      let tok = s.tokens == null ? t.fg("muted", shown) : saturationText(t, s.level ?? "nominal", shown)
+      tok = " ".repeat(Math.max(0, 6 - visibleWidth(shown))) + tok
       return tok + " " + t.fg("muted", relativeAge(s.modified, now).padStart(4))
     }
     const label = (s: SessionRow) => (s.label ? " " + t.fg("error", `[${truncateToWidth(s.label, 12, "…")}]`) : "")
@@ -1756,10 +1850,11 @@ export class CueBrowser implements Component {
         tail = r.sessions[0]
       } else {
         const s = r.session
-        const indent = flat ? "  " : `  ${"  ".repeat(r.context.depth + 1)}`
-        const desc = s.path === current ? t.fg("accent", s.description) : s.description
-        // Flat rows lead with the context, as the tmux window picker does.
-        name = indent + (flat ? sessionHeadline(t, r.context.slug, s.description, s.label, s.path === current) : desc + label(s)) + cwdTag(s)
+        const task = taskText(s.task)
+        const lead = s.path === current ? t.fg("accent", task) : s.task ? task : t.fg("dim", task)
+        name = flat
+          ? "  " + sessionHeadline(t, r.context.slug, s.description, s.label, s.path === current, s.task) + cwdTag(s)
+          : "    " + lead + t.fg("dim", ` | ${s.description}`) + label(s) + cwdTag(s)
         tail = s
       }
       const line = pad(`${pad(name, nameWidth)} ${right(tail)}`, width)

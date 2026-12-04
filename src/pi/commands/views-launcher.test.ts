@@ -8,6 +8,7 @@ describe("views launcher", () => {
     expect(VIEWS.map((v) => v.label)).toEqual([
       "contexts",
       "artifacts",
+      "tasks",
       "sessions",
       "activity",
       "GitHub PRs",
@@ -20,7 +21,7 @@ describe("views launcher", () => {
     const lines = menu.render(menuWidth(VIEWS))
     expect(lines[0]).toStartWith("╭─ views ")
     expect(lines[1]).toMatch(/^│ > contexts +│$/)
-    expect(lines[5]).toMatch(/^│   GitHub PRs +│$/)
+    expect(lines[6]).toMatch(/^│   GitHub PRs +│$/)
     expect(lines.at(-1)).toContain("esc close")
   })
 
