@@ -158,6 +158,7 @@ export class ChangesView implements Component {
   private sidebarOffset = 0;
   private sidebar = true;
   private focus = false;
+  private openChunk: number | null = null;
   private sideFocus = false;
   private sideMode: "files" | "comments" = "files";
   private readonly pane: CommentsPane;
@@ -225,6 +226,7 @@ export class ChangesView implements Component {
       ? this.stops.findIndex((s) => s.chunk === chunk)
       : this.stops.findIndex((s) => this.packet.files[s.file]?.path === path);
     this.cursor = Math.max(0, stop);
+    this.refold();
     this.fileCursor = this.current().file;
     this.reveal();
     const range = `${next.packet.base_sha.slice(0, 7)}..${next.packet.head_sha.slice(0, 7)}`;
@@ -249,7 +251,36 @@ export class ChangesView implements Component {
   }
 
   private chunkFolded(i: number): boolean {
+    if (this.focus) return i !== this.openChunk;
     return this.folds.chunks.includes(this.fingerprints[i] ?? "");
+  }
+
+  private fileOf(row: Row | undefined): number | null {
+    if (row === undefined) return null;
+    if ("file" in row) return row.file;
+    if ("chunk" in row) return this.chunkFile[row.chunk] ?? null;
+    return null;
+  }
+
+  private stickyFile(): number | null {
+    const top = this.rows[this.offset];
+    if (top === undefined || top.kind === "file") return null;
+    return this.fileOf(top);
+  }
+
+  private refold(): void {
+    if (this.focus) this.rebuild();
+  }
+
+  private toggleFocus(): void {
+    this.focus = !this.focus;
+    this.notice = { text: this.focus ? "focus on" : "focus off", error: false };
+    this.rebuild();
+    if (this.focus) this.chunkToTop();
+    else {
+      this.pin = 0;
+      this.reveal();
+    }
   }
 
   private current(): Stop {
@@ -258,6 +289,7 @@ export class ChangesView implements Component {
 
   private rebuild(): void {
     const prev = this.stops[this.cursor];
+    this.openChunk = prev?.chunk ?? null;
     this.rows = [];
     this.stops = [];
     this.rowOfStop = [];
@@ -365,8 +397,8 @@ export class ChangesView implements Component {
     const start = this.rowOfStop[this.cursor] ?? 0;
     const end = this.stopEndRow(this.cursor);
     const h = this.lastHeight;
-    if (start >= this.offset && end < this.offset + h) return;
-    if (start >= this.offset && start < this.offset + h && end - start >= h) return;
+    if (start > this.offset && end < this.offset + h) return;
+    if (start > this.offset && start < this.offset + h && end - start >= h) return;
     const before = this.rows[start - 1]?.kind === "file" ? 2 : 1;
     const top = Math.max(0, start - before);
     if (top < this.offset) this.offset = top;
@@ -385,14 +417,17 @@ export class ChangesView implements Component {
   private chunkToTop(): void {
     const start = this.rowOfStop[this.cursor];
     if (start === undefined) return;
-    this.pin = start;
-    this.offset = start;
+    const top = Math.max(0, start - 1);
+    this.pin = top;
+    this.offset = top;
   }
 
   private moveTo(i: number): void {
     this.pin = 0;
     this.cursor = Math.min(Math.max(i, 0), this.stops.length - 1);
-    this.reveal();
+    this.refold();
+    if (this.focus) this.chunkToTop();
+    else this.reveal();
   }
 
   private moveFile(delta: number): void {
@@ -404,6 +439,7 @@ export class ChangesView implements Component {
     if (i === -1) return;
     this.pin = 0;
     this.cursor = i;
+    this.refold();
     const start = this.rowOfStop[i] ?? 0;
     this.offset = this.rows[start]?.kind === "file" ? start : Math.max(0, start - 1);
   }
@@ -472,6 +508,7 @@ export class ChangesView implements Component {
     this.item = item;
     const stop = this.stops.findIndex((s) => s.chunk === item.chunk);
     if (stop !== -1) this.cursor = stop;
+    this.refold();
     const r = this.rowOf(item);
     if (r === -1) return;
     const top = r - 2;
@@ -881,8 +918,7 @@ export class ChangesView implements Component {
       return;
     }
     if (data === "f") {
-      this.focus = !this.focus;
-      this.notice = { text: this.focus ? "focus on" : "focus off", error: false };
+      this.toggleFocus();
       return;
     }
     if (matchesKey(data, "shift+down")) {
@@ -985,7 +1021,7 @@ export class ChangesView implements Component {
   private renderRow(row: Row, w: number): string {
     const activeChunk = this.current().chunk;
     const plain = this.renderActive(row, w, activeChunk);
-    if (this.focus && "chunk" in row && row.chunk !== activeChunk) return faint(plain);
+    if (this.focus && row.kind === "folded") return faint(plain);
     return plain;
   }
 
@@ -1121,8 +1157,9 @@ export class ChangesView implements Component {
     }
     this.offset = Math.max(0, Math.min(this.offset, Math.max(this.rows.length - bodyH, this.pin)));
     const side = sideW > 0 ? this.renderSidebar(bodyH, sideW) : [];
+    const sticky = this.stickyFile();
     for (let r = 0; r < bodyH; r++) {
-      const row = this.rows[this.offset + r];
+      const row: Row | undefined = r === 0 && sticky !== null ? { kind: "file", file: sticky } : this.rows[this.offset + r];
       const diff = row === undefined ? "" : this.renderRow(row, diffW);
       const diffCell = fit(diff, diffW);
       out.push(sideW > 0 ? `${diffCell}${C.faint}│${RESET}${side[r] ?? ""}` : diffCell);

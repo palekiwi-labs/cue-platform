@@ -404,28 +404,49 @@ test("the navigator lists walkthrough drafts under their own group", () => {
   assert.doesNotMatch(screen(v), /Walkthrough 1/);
 });
 
-test("f toggles focus, dimming chunks other than the active one", () => {
-  const { v } = view();
-  const line = (needle: string): string => v.render(100).find((l) => stripTerminalSequences(l).includes(needle)) ?? "";
-  assert.ok(!line("+ y").startsWith(C.faint));
+test("f folds every chunk but the current one, following j/k, without saving folds", () => {
+  const { v, saved } = view();
+  const text = (): string => screen(v);
+  assert.doesNotMatch(text(), /folded/);
   v.handleInput("f");
-  assert.ok(line("+ y").startsWith(C.faint));
-  assert.ok(!line("+ added").startsWith(C.faint));
-  assert.match(stripTerminalSequences(line("+ y")), /\+ y/);
+  assert.match(text(), /\+ added/);
+  assert.match(text(), /▸ line 21 .*function bar\(\).*\(3 lines folded\)/);
+  assert.match(text(), /▸ line 1 .*\(2 lines folded\)/);
   v.handleInput("j");
-  assert.ok(!line("+ y").startsWith(C.faint));
-  assert.ok(line("+ added").startsWith(C.faint));
+  assert.doesNotMatch(text(), /\+ added/);
+  assert.match(text(), /\+ y/);
   v.handleInput("f");
-  assert.ok(!line("+ added").startsWith(C.faint));
+  assert.match(text(), /\+ added/);
+  assert.match(text(), /\+ y/);
+  assert.deepEqual(saved, []);
 });
 
-test("dimmed chunks are one grey without diff backgrounds or syntax colours", () => {
+test("focus folds draw in one grey without diff backgrounds", () => {
   const { v } = view();
   v.handleInput("f");
-  const row = v.render(100).find((l) => stripTerminalSequences(l).includes("+ y")) ?? "";
+  const row = v.render(100).find((l) => stripTerminalSequences(l).includes("function bar()")) ?? "";
   const sgr = row.match(/\x1b\[[0-9;]*m/g) ?? [];
   assert.ok(sgr.every((s) => s === C.faint || s === "\x1b[0m"));
-  assert.ok(!row.includes(C.addBg));
+});
+
+test("line mode and comments work in the open chunk while focused", () => {
+  const { v, comments } = view();
+  keys(v, "f", "j", "\r", "j", "c");
+  assert.equal(comments.at(-1)?.comments.length, 1);
+  assert.match(screen(v), /looks odd/);
+  assert.match(screen(v), /▸ line 1 /);
+});
+
+test("focus off brings back the manual folds", () => {
+  const { v } = view();
+  keys(v, "j", " ");
+  assert.match(screen(v), /▸ line 21/);
+  keys(v, "f", "k");
+  assert.match(screen(v), /▸ line 21/);
+  keys(v, "j");
+  assert.match(screen(v), /\+ y/);
+  keys(v, "f");
+  assert.doesNotMatch(screen(v), /\+ y/);
 });
 
 test("tab-indented code keeps one width with focus on, off, and with highlights", () => {
@@ -467,11 +488,7 @@ test("tab-indented code keeps one width with focus on, off, and with highlights"
   assert.equal(col("return y"), base + 8);
   v.handleInput("f");
   assert.equal(col("return y"), base + 8);
-  v.handleInput("j");
-  assert.equal(col("return y"), base + 8);
-  assert.ok((v.render(100).find((l) => stripTerminalSequences(l).includes("return y")) ?? "").startsWith(C.faint));
   plain.handleInput("f");
-  plain.handleInput("j");
   assert.deepEqual(v.render(100).map(stripTerminalSequences), plain.render(100).map(stripTerminalSequences));
 });
 
@@ -485,19 +502,38 @@ test("shift+up/down scroll a line; t lifts the chunk to the top, even the last",
   try {
     const first = (): string => stripTerminalSequences(v.render(100)[2] ?? "");
     assert.match(first(), /z\.ts/);
+    const second = (): string => stripTerminalSequences(v.render(100)[3] ?? "");
+    assert.match(second(), /line 1/);
     v.handleInput("\x1b[1;2B");
-    assert.match(first(), /line 1/);
-    v.handleInput("\x1b[1;2A");
     assert.match(first(), /z\.ts/);
+    assert.match(second(), /ctx/);
+    v.handleInput("\x1b[1;2A");
+    assert.match(second(), /line 1/);
     keys(v, "j", "j", "j", "t");
-    assert.match(first(), /line 31/);
+    assert.match(first(), /z\.ts/);
+    assert.match(second(), /line 31/);
     keys(v, "G", "t");
-    assert.match(first(), /line 71/);
+    assert.match(second(), /line 71/);
     v.handleInput("\x1b[1;2B");
-    assert.match(first(), /line 71/);
+    assert.match(second(), /line 71/);
     v.handleInput("k");
-    assert.doesNotMatch(first(), /line 71/);
+    assert.doesNotMatch(second(), /line 71/);
     assert.match(stripTerminalSequences(v.render(260).at(-1) ?? ""), /t top .* T hide/);
+  } finally {
+    Object.defineProperty(process.stdout, "rows", { value: rows, configurable: true });
+  }
+});
+
+test("the file header sticks to the top while its rows scroll past", () => {
+  const { v } = view();
+  const rows = process.stdout.rows;
+  Object.defineProperty(process.stdout, "rows", { value: 8, configurable: true });
+  try {
+    const first = (): string => stripTerminalSequences(v.render(100)[2] ?? "");
+    v.render(100);
+    keys(v, "\x1b[1;2B", "\x1b[1;2B", "\x1b[1;2B");
+    assert.match(first(), /src\/a\.ts/);
+    assert.doesNotMatch(screen(v), /function foo\(\)/);
   } finally {
     Object.defineProperty(process.stdout, "rows", { value: rows, configurable: true });
   }
