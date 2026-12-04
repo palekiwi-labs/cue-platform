@@ -1,0 +1,70 @@
+import { describe, expect, test } from "bun:test"
+import { branchMessages, MAX_LINES, MessageList, previewLines } from "./list"
+
+const theme = { fg: (_: unknown, s: string) => s, bold: (s: string) => s }
+const turn = (key: string, prompt: string, texts: string[], latest = false) => ({ key, prompt, texts, latest })
+
+describe("branchMessages", () => {
+  test("lists each turn's prompt then its agent texts, numbered by turn, skipping empty prompts", () => {
+    const messages = branchMessages([turn("a", "q1", ["r1", "r2"]), turn("b", "", ["r3"]), turn("c", "q3", [], true)])
+    expect(messages).toEqual([
+      { role: "user", turn: 1, key: "a", text: "q1" },
+      { role: "agent", turn: 1, key: "a", text: "r1" },
+      { role: "agent", turn: 1, key: "a", text: "r2" },
+      { role: "agent", turn: 2, key: "b", text: "r3" },
+      { role: "user", turn: 3, key: "c", text: "q3" },
+    ])
+  })
+})
+
+describe("previewLines", () => {
+  test("keeps short text whole and collapses blank runs", () => {
+    expect(previewLines("one\n\n\n\ntwo", 40)).toEqual({ lines: ["one", "", "two"], cut: 0 })
+  })
+
+  test("cuts after the line limit and counts the rest", () => {
+    const text = Array.from({ length: MAX_LINES + 3 }, (_, i) => `line ${i}`).join("\n")
+    const { lines, cut } = previewLines(text, 40)
+    expect(lines).toHaveLength(MAX_LINES)
+    expect(cut).toBe(3)
+  })
+})
+
+describe("MessageList", () => {
+  const messages = branchMessages([turn("a", "first question", ["first answer"]), turn("b", "second question", ["second answer"], true)])
+
+  test("opens on the latest message with a role marker and turn number", () => {
+    const lines = new MessageList(theme, () => 40, messages).render(60)
+    expect(lines[0]).toContain("messages · 4/4")
+    const selected = lines.find((l) => l.includes("› "))!
+    expect(selected).toContain("agent · turn 2")
+    expect(lines.some((l) => l.includes("you · turn 1"))).toBe(true)
+  })
+
+  test("moves the cursor within bounds", () => {
+    const list = new MessageList(theme, () => 40, messages)
+    list.move(1)
+    expect(list.current()!.text).toBe("second answer")
+    list.top()
+    list.move(-1)
+    expect(list.current()!.text).toBe("first question")
+    list.bottom()
+    expect(list.current()!.text).toBe("second answer")
+  })
+
+  test("marks cut messages", () => {
+    const long = Array.from({ length: MAX_LINES + 2 }, (_, i) => `l${i}`).join("\n")
+    const lines = new MessageList(theme, () => 40, branchMessages([turn("a", long, [])])).render(60)
+    expect(lines.some((l) => l.includes("… 2 more lines"))).toBe(true)
+  })
+
+  test("scrolls to keep the selected message visible", () => {
+    const many = branchMessages(Array.from({ length: 10 }, (_, i) => turn(`k${i}`, `question ${i}`, [`answer ${i}`])))
+    const list = new MessageList(theme, () => 20, many)
+    expect(list.render(60).some((l) => l.includes("answer 9"))).toBe(true)
+    list.top()
+    const lines = list.render(60)
+    expect(lines.some((l) => l.includes("question 0"))).toBe(true)
+    expect(lines.some((l) => l.includes("answer 9"))).toBe(false)
+  })
+})

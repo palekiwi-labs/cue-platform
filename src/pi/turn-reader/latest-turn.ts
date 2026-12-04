@@ -20,13 +20,15 @@ interface BranchEntry {
 export interface BranchTurn {
   /** The entry id of the user message, else its timestamp or branch position. */
   key: string
+  /** Text of the user message that opens the turn. */
+  prompt: string
   /** Text of each assistant message of the turn, oldest first. */
   texts: string[]
   /** Whether this is the last turn of the branch. */
   latest: boolean
 }
 
-function assistantText(message: ReaderMessage): string {
+function messageText(message: ReaderMessage): string {
   const { content } = message
   if (typeof content === "string") return content.trim()
   return (content ?? [])
@@ -44,12 +46,12 @@ function assistantText(message: ReaderMessage): string {
  * turn unless the branch already holds it.
  */
 export function branchTurns(branch: readonly BranchEntry[], live?: ReaderMessage): BranchTurn[] {
-  const turns: { key: string; messages: ReaderMessage[] }[] = []
+  const turns: { key: string; prompt: string; messages: ReaderMessage[] }[] = []
   branch.forEach((entry, at) => {
     const message = entry.type === "message" ? entry.message : undefined
     if (message?.role === "user") {
       const key = entry.id ?? (message.timestamp !== undefined ? `t${message.timestamp}` : `#${at}`)
-      turns.push({ key, messages: [] })
+      turns.push({ key, prompt: messageText(message), messages: [] })
     } else if (message?.role === "assistant") turns.at(-1)?.messages.push(message)
   })
   const last = turns.at(-1)
@@ -61,7 +63,8 @@ export function branchTurns(branch: readonly BranchEntry[], live?: ReaderMessage
   }
   return turns.map((turn, i) => ({
     key: turn.key,
-    texts: turn.messages.map(assistantText).filter((t) => t !== ""),
+    prompt: turn.prompt,
+    texts: turn.messages.map(messageText).filter((t) => t !== ""),
     latest: i === turns.length - 1,
   }))
 }
