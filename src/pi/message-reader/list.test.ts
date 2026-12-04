@@ -98,6 +98,20 @@ describe("MessageList", () => {
     expect(lines.some((l) => l.includes("… 2 more lines"))).toBe(true)
   })
 
+  test("t scrolls the selected message to the top of the view and keeps it there", () => {
+    const many = branchMessages(Array.from({ length: 10 }, (_, i) => turn(`k${i}`, `question ${i}`, [`answer ${i}`])))
+    const list = new MessageList(theme, () => 30, many)
+    list.top()
+    list.move(4)
+    expect(list.current()!.text).toBe("question 2")
+    list.render(60)
+    list.toTop()
+    expect(list.render(60)[1]).toContain("you · turn 3")
+    expect(list.render(60)[1]).toContain("you · turn 3")
+    list.move(1)
+    expect(list.render(60)[1]).toContain("you · turn 3")
+  })
+
   test("scrolls to keep the selected message visible", () => {
     const many = branchMessages(Array.from({ length: 10 }, (_, i) => turn(`k${i}`, `question ${i}`, [`answer ${i}`])))
     const list = new MessageList(theme, () => 20, many)
