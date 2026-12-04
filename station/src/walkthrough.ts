@@ -11,7 +11,7 @@ import { BOLD, C, faint, fit, RESET } from "./changes.js";
 import { excerpt, storeRoot } from "./findings.js";
 import { markdownRows } from "./markdown.js";
 import { catFiles } from "./git.js";
-import { highlightFile } from "./highlight.js";
+import { highlightFile, untab } from "./highlight.js";
 import type { ReviewSource } from "./pr-review.js";
 import type { StepRef, WalkthroughDrafts } from "./walkthrough-comments.js";
 import { CommentsPane, type Drafts } from "./drafts.js";
@@ -611,7 +611,7 @@ export class WalkthroughView implements Component {
     ex.lines.forEach((text, i) => {
       const n = ex.start + i;
       const inRange = n >= start && n <= end;
-      const code = (hl?.[n - 1] ?? text).replaceAll("\x1b[39m", C.text);
+      const code = (hl?.[n - 1] ?? untab(text)).replaceAll("\x1b[39m", C.text);
       const gutter = inRange ? `${C.selBg}${C.accent}${String(n).padStart(5)} ▎` : `${C.faint}${String(n).padStart(5)}  `;
       out.push(gutter + RESET + (inRange ? C.selBg : "") + fit(`${C.text}${code}`, w - 7) + RESET);
     });

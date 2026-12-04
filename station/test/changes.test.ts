@@ -3,6 +3,7 @@ import { test } from "node:test";
 import { stripTerminalSequences, visibleWidth } from "@earendil-works/pi-tui";
 import { ChangesView, type ComposeRequest } from "../src/changes.js";
 import { Drafts } from "../src/drafts.js";
+import { highlightFile, type Highlights } from "../src/highlight.js";
 import { buildPacketFromDiff } from "../src/gen.js";
 import { type DiffRoundComment, reviewContext, type RoundComment, slugify } from "../src/round.js";
 import {
@@ -50,8 +51,8 @@ interface Harness {
   hub: Drafts;
 }
 
-function view(initial: CommentState = emptyComments()): Harness {
-  const packet = buildPacketFromDiff(diff, {
+function view(initial: CommentState = emptyComments(), source: { diff?: string; highlights?: Highlights } = {}): Harness {
+  const packet = buildPacketFromDiff(source.diff ?? diff, {
     repoPath: "/tmp/r",
     branch: "b",
     baseSha: "a".repeat(40),
@@ -88,6 +89,7 @@ function view(initial: CommentState = emptyComments()): Harness {
     onOpen: (f, line) => opened.push([f.path, line]),
     drafts: hub,
     onCopy: (text) => copied.push(text),
+    highlights: source.highlights,
   });
   return { v, saved, opened, comments, composed, reply, submitted, submitOk, copied, hub };
 }
@@ -415,6 +417,53 @@ test("f toggles focus, dimming chunks other than the active one", () => {
   assert.ok(line("+ added").startsWith("\x1b[2m"));
   v.handleInput("f");
   assert.ok(!line("+ added").startsWith("\x1b[2m"));
+});
+
+test("tab-indented code keeps one width with focus on, off, and with highlights", () => {
+  const filler = Array.from({ length: 12 }, (_, i) => `// ${i}`);
+  const src = ["func a() int {", "\tx := 2", "\tif x > 1 {", "\t\treturn y", "\t}", "\treturn x", "}", ...filler, "func b() int {", "\tz := 3", "\treturn z", "}"];
+  const goDiff = [
+    "diff --git a/m.go b/m.go",
+    "index 1111111..2222222 100644",
+    "--- a/m.go",
+    "+++ b/m.go",
+    "@@ -1,4 +1,7 @@",
+    " func a() int {",
+    "-\tx := 1",
+    "+\tx := 2",
+    "+\tif x > 1 {",
+    "+\t\treturn y",
+    "+\t}",
+    " \treturn x",
+    " }",
+    "@@ -17,4 +20,4 @@",
+    " func b() int {",
+    "-\tz := 1",
+    "+\tz := 3",
+    " \treturn z",
+    " }",
+  ].join("\n");
+  const hl = highlightFile("m.go", { old: null, new: src.join("\n") });
+  assert.ok(hl !== null);
+  const highlights: Highlights = new Map([["m.go", hl]]);
+  const { v } = view(emptyComments(), { diff: goDiff, highlights });
+  const plain = view(emptyComments(), { diff: goDiff }).v;
+  const col = (needle: string): number => {
+    const rows = v.render(100);
+    assert.ok(rows.every((l) => !l.includes("\t")));
+    const row = rows.map(stripTerminalSequences).find((l) => l.includes(needle)) ?? "";
+    return row.indexOf(needle);
+  };
+  const base = col("func a()");
+  assert.equal(col("return y"), base + 8);
+  v.handleInput("f");
+  assert.equal(col("return y"), base + 8);
+  v.handleInput("j");
+  assert.equal(col("return y"), base + 8);
+  assert.ok((v.render(100).find((l) => stripTerminalSequences(l).includes("return y")) ?? "").startsWith("\x1b[2m"));
+  plain.handleInput("f");
+  plain.handleInput("j");
+  assert.deepEqual(v.render(100).map(stripTerminalSequences), plain.render(100).map(stripTerminalSequences));
 });
 
 test("moving down scrolls minimally instead of jumping the chunk to the top", () => {

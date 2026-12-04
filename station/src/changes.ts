@@ -1,7 +1,7 @@
 import { randomUUID } from "node:crypto";
 import { type Component, matchesKey, truncateToWidth, visibleWidth, wrapTextWithAnsi } from "@earendil-works/pi-tui";
 import type { Packet, PacketChunk, PacketFile } from "./packet.js";
-import type { Highlights } from "./highlight.js";
+import { type Highlights, untab } from "./highlight.js";
 import type { DiffRoundComment } from "./round.js";
 import { CommentsPane, type Drafts } from "./drafts.js";
 import { chunkFingerprint, type CommentState, type DraftComment, type FoldState } from "./state.js";
@@ -351,7 +351,7 @@ export class ChangesView implements Component {
     body.forEach((raw, index) => {
       const first = raw.slice(0, 1);
       const sign = first === "+" || first === "-" || first === "\\" ? first : " ";
-      const text = sign === "\\" ? raw : raw.slice(1).replace(/\t/g, "    ");
+      const text = sign === "\\" ? raw : untab(raw.slice(1));
       const n = nums[index] ?? { oldNo: null, newNo: null, pos: c.new_start };
       this.rows.push({ kind: "line", chunk: ci, index, sign, ...n, text });
       for (const cm of comments) if (cm.from !== null && cm.to === index) this.pushComment(ci, cm);

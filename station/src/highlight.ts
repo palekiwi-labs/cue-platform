@@ -4,6 +4,12 @@ import hljs from "highlight.js";
 const fg = (r: number, g: number, b: number): string => `\x1b[38;2;${r};${g};${b}m`;
 const DEFAULT_FG = "\x1b[39m";
 const MAX_BYTES = 512 * 1024;
+const TAB = "    ";
+
+/** Expands tabs to a fixed four columns so code rows have one width whether highlighted or plain. */
+export function untab(s: string): string {
+  return s.replace(/\t/g, TAB);
+}
 
 const SCOPES: Record<string, string> = {
   keyword: fg(255, 123, 114),
@@ -102,14 +108,14 @@ export function highlightLines(code: string, lang: string): string[] {
       const pieces = decode(part).split("\n");
       pieces.forEach((p, i) => {
         if (i > 0) {
-          lines.push(line + DEFAULT_FG);
+          lines.push(untab(line) + DEFAULT_FG);
           line = active();
         }
         line += p;
       });
     }
   }
-  lines.push(line + DEFAULT_FG);
+  lines.push(untab(line) + DEFAULT_FG);
   return lines;
 }
 

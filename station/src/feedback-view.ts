@@ -10,6 +10,7 @@ import type {
 import { BOLD, C, fit, RESET, tailPath } from "./changes.js";
 import { commentHunk, localGit, parseHunk, requiredCommits, resolveThread, type Located } from "./feedback-location.js";
 import { runAsync } from "./git.js";
+import { untab } from "./highlight.js";
 import { markdownRows } from "./markdown.js";
 import { findingsWorktree, prContext } from "./pr-review.js";
 import type { PrTabHost } from "./pr-tabs.js";
@@ -303,7 +304,7 @@ export class FeedbackView implements Component {
       const bg = on ? C.selBg : l.kind === "+" ? C.addBg : l.kind === "-" ? C.delBg : "";
       const num = (v: number | null): string => (v === null ? "     " : String(v).padStart(5));
       const gutter = `${on ? C.accent : C.faint}${num(l.old)} ${num(l.new)} ${on ? "▎" : " "}`;
-      out.push(gutter + RESET + bg + fit(`${color}${l.kind}${l.text.replace(/\t/g, "    ")}`, w - 14) + RESET);
+      out.push(gutter + RESET + bg + fit(`${color}${l.kind}${untab(l.text)}`, w - 14) + RESET);
     }
     return out;
   }
