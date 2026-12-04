@@ -155,7 +155,7 @@ export class MessageList {
     let start = 0
     let end = 0
     this.messages.forEach((m, i) => {
-      if (i > 0) body.push("")
+      if (i > 0) body.push(m.turn !== this.messages[i - 1]!.turn ? t.fg("borderMuted", "─".repeat(inner)) : "")
       if (i === this.selected) start = body.length
       body.push(...this.block(m, i, inner))
       if (i === this.selected) end = body.length
