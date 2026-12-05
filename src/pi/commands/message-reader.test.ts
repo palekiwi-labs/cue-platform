@@ -5,6 +5,8 @@ import { MESSAGES_SHORTCUT, openMessageReader, registerMessageReader } from "./m
 initTheme("dark", false)
 
 const ENTER = "\r"
+const LEFT = "\x1b[D"
+const RIGHT = "\x1b[C"
 const KEYS: Record<string, string> = { "tui.select.cancel": "\x1b" }
 
 function fakeCtx(branch: unknown[]) {
@@ -64,49 +66,55 @@ describe("openMessageReader", () => {
     expect(log).toEqual([])
   })
 
-  test("lists the messages and q closes", async () => {
+  test("shows the latest turn and q closes", async () => {
     const { ctx, keys, frames, log } = fakeCtx(branch)
     keys.push("q")
     await openMessageReader(ctx)
-    expect(frames[0]![0]).toContain("messages · 4/4")
-    expect(frames[0]!.join("\n")).not.toContain("›")
-    expect(has(frames[0]!, "first question")).toBe(true)
+    expect(frames[0]![0]).toContain("messages · latest turn 2/2")
+    expect(has(frames[0]!, "second question")).toBe(true)
     expect(has(frames[0]!, "second answer")).toBe(true)
+    expect(has(frames[0]!, "first question")).toBe(false)
     expect(log).toEqual(["backdrop 1 shown", "backdrop 1 hidden"])
   })
 
-  test("enter on a user message does nothing", async () => {
+  test("left and right page between turns", async () => {
     const { ctx, keys, frames } = fakeCtx(branch)
-    keys.push("k", ENTER, "q")
+    keys.push(LEFT, RIGHT, "q")
     await openMessageReader(ctx)
-    expect(frames).toHaveLength(4)
-    expect(frames[2]![0]).toContain("messages · 3/4")
+    expect(frames[1]![0]).toContain("messages · turn 1/2")
+    expect(has(frames[1]!, "first answer")).toBe(true)
+    expect(frames[2]![0]).toContain("latest turn 2/2")
   })
 
-  test("enter on an agent message opens the turn reader on its turn", async () => {
+  test("a shows every agent message of the turn", async () => {
+    const two = [
+      ...branch.slice(0, 1),
+      { type: "message", message: { role: "assistant", content: [{ type: "text", text: "early note" }] } },
+      ...branch.slice(1),
+    ]
+    const { ctx, keys, frames } = fakeCtx(two)
+    keys.push(LEFT, "a", "q")
+    await openMessageReader(ctx)
+    expect(has(frames[1]!, "early note")).toBe(false)
+    expect(has(frames[2]!, "early note")).toBe(true)
+  })
+
+  test("enter opens the turn reader on the shown turn", async () => {
     const { ctx, keys, frames, log } = fakeCtx(branch)
-    keys.push("g", "j", ENTER, "q")
+    keys.push(LEFT, ENTER, "q")
     await openMessageReader(ctx)
     const reader = frames.at(-1)!
     expect(reader[0]).toContain("turn 1/2")
     expect(has(reader, "first answer")).toBe(true)
     expect(log).toEqual(["backdrop 1 shown", "backdrop 2 shown", "backdrop 1 hidden", "backdrop 2 hidden"])
   })
-})
 
-test("a shows every agent message and u only the user messages", async () => {
-  const two = [
-    ...branch.slice(0, 1),
-    { type: "message", message: { role: "assistant", content: [{ type: "text", text: "early note" }] } },
-    ...branch.slice(1),
-  ]
-  const { ctx, keys, frames } = fakeCtx(two)
-  keys.push("a", "u", "q")
-  await openMessageReader(ctx)
-  expect(has(frames[0]!, "early note")).toBe(false)
-  expect(has(frames[1]!, "early note")).toBe(true)
-  expect(frames[2]![0]).toContain("your messages · 2/2")
-  expect(has(frames[2]!, "second answer")).toBe(false)
+  test("enter on a turn without reply text stays open", async () => {
+    const { ctx, keys, frames } = fakeCtx([...branch, { type: "message", id: "u3", message: { role: "user", content: "third" } }])
+    keys.push(ENTER, "q")
+    await openMessageReader(ctx)
+    expect(has(frames[1]!, "no reply text to read in this turn")).toBe(true)
+  })
 })
 
 describe("registerMessageReader", () => {
