@@ -5,7 +5,7 @@ import type {
 import { parseArtifacts, isFinished } from "../browser/model"
 import { currentContext } from "../lib/current-context"
 import { fuzzySelect, type PickItem } from "../lib/fuzzy-select"
-import { syncSessionState } from "../lib/session-task"
+import { publishTmuxSession, syncSessionState } from "../lib/session-task"
 import { applySessionTask } from "../tools/cue-session-task"
 import { cueBestEffort } from "./common"
 
@@ -72,4 +72,5 @@ export function registerSessionTask(pi: ExtensionAPI): void {
   })
   pi.on("session_start", async (_e, ctx) => syncSessionState(ctx))
   pi.on("session_tree", async (_e, ctx) => syncSessionState(ctx))
+  pi.on("session_shutdown", async () => publishTmuxSession(undefined, undefined))
 }

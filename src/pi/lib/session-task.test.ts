@@ -5,7 +5,7 @@ import {
   SESSION_TASK_TYPE,
   currentTask,
   linkGuardError,
-  publishTmuxTask,
+  publishTmuxSession,
   normalizeTaskAddress,
   sessionStatusText,
   syncSessionState,
@@ -98,13 +98,17 @@ describe("footer and env", () => {
   })
 })
 
-describe("publishTmuxTask", () => {
+describe("publishTmuxSession", () => {
   const tty = process.stdout.isTTY
-  const run = (task: string | undefined, env: NodeJS.ProcessEnv) => {
+  const run = (
+    task: string | undefined,
+    env: NodeJS.ProcessEnv,
+    context: string | null = "o/r/c",
+  ) => {
     const calls: string[][] = []
     Object.defineProperty(process.stdout, "isTTY", { value: true, configurable: true })
     try {
-      publishTmuxTask(task, env, (args) => calls.push(args))
+      publishTmuxSession(context ?? undefined, task, env, (args) => calls.push(args))
     } finally {
       Object.defineProperty(process.stdout, "isTTY", { value: tty, configurable: true })
     }
@@ -112,14 +116,25 @@ describe("publishTmuxTask", () => {
   }
   const tmux = { TMUX: "/tmp/t", TMUX_PANE: "%1" }
 
-  test("sets the task slug on the window", () => {
+  test("sets the context address and task slug on the window", () => {
     expect(run("o/r/c/task/a.md", tmux)).toEqual([
+      ["set-option", "-wq", "-t", "%1", "@pi_context", "o/r/c"],
       ["set-option", "-wq", "-t", "%1", "@pi_task", "a"],
     ])
   })
 
-  test("unsets it without a task", () => {
-    expect(run(undefined, tmux)).toEqual([["set-option", "-wqu", "-t", "%1", "@pi_task"]])
+  test("unsets the task without one", () => {
+    expect(run(undefined, tmux)).toEqual([
+      ["set-option", "-wq", "-t", "%1", "@pi_context", "o/r/c"],
+      ["set-option", "-wqu", "-t", "%1", "@pi_task"],
+    ])
+  })
+
+  test("unsets both without a context", () => {
+    expect(run(undefined, tmux, null)).toEqual([
+      ["set-option", "-wqu", "-t", "%1", "@pi_context"],
+      ["set-option", "-wqu", "-t", "%1", "@pi_task"],
+    ])
   })
 
   test("does nothing outside tmux", () => {
