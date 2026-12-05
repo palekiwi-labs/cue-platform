@@ -1,6 +1,7 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
 import { stripTerminalSequences } from "@earendil-works/pi-tui";
+import { C } from "../src/changes.js";
 import {
   checkWalkthroughV2,
   codeRefs,
@@ -140,7 +141,7 @@ test("the reading pane starts at the left edge with the outline on the right", (
     assert.ok(body.some((l) => l.slice(divider + 1).includes("Gamma")));
     assert.ok(body.every((l) => !l.slice(divider + 1).includes("Overall summary.")));
   }
-  v.handleInput("t");
+  v.handleInput("T");
   assert.ok(v.render(140).map((l) => stripTerminalSequences(l)).slice(2, -1).every((l) => !l.includes("│")));
 });
 
@@ -262,3 +263,43 @@ test("scrolling the focused step off screen moves focus to the first visible ste
     Object.defineProperty(process.stdout, "rows", { value: rows, configurable: true });
   }
 });
+
+test("focus is on by default; f toggles dimming outside the focused step", () => {
+  const rows = process.stdout.rows;
+  Object.defineProperty(process.stdout, "rows", { value: 60, configurable: true });
+  try {
+    const v = view(v2, [[`${HEAD}:p.rb`, lines(6, "new")], [`${BASE}:p.rb`, lines(6, "old")], [`${BASE}:q.rb`, lines(2, "q")], [`${OTHER}:p.rb`, lines(1, "mid")]]);
+    const row = (needle: string): string => v.render(140).map((l) => (l.split("│")[0] ?? "")).find((l) => stripTerminalSequences(l).includes(needle)) ?? "";
+    press(v, CTRL_DOWN, CTRL_DOWN, CTRL_DOWN, CTRL_DOWN);
+    v.render(140);
+    press(v, DOWN, DOWN);
+    assert.ok(row("Now it is per person.") !== "" && !row("Now it is per person.").startsWith(`  ${C.faint}`));
+    assert.ok(row("Before, rounding was here.").startsWith(`  ${C.faint}`));
+    press(v, "f");
+    assert.ok(!row("Before, rounding was here.").startsWith(`  ${C.faint}`));
+    press(v, "f");
+    assert.ok(row("Before, rounding was here.").startsWith(`  ${C.faint}`));
+  } finally {
+    Object.defineProperty(process.stdout, "rows", { value: rows, configurable: true });
+  }
+});
+
+test("up/down step blocks on the overview and chunk pages", () => {
+  const v = view(v1, []);
+  const row = (needle: string): string => v.render(140).map((l) => (l.split("│")[0] ?? "")).find((l) => stripTerminalSequences(l).includes(needle)) ?? "";
+  assert.ok(!row("Chunk intro.").startsWith(`  ${C.faint}`));
+  assert.ok(row("Second chunk").startsWith(`  ${C.faint}`));
+  press(v, DOWN, DOWN);
+  assert.ok(!row("Second chunk").startsWith(`  ${C.faint}`));
+  press(v, CTRL_DOWN);
+  assert.ok(row("Alpha").startsWith(`  ${C.faint}`));
+  press(v, DOWN);
+  assert.ok(!row("Alpha").startsWith(`  ${C.faint}`));
+  assert.ok(row("Beta").startsWith(`  ${C.faint}`) || row("Beta") === "");
+  press(v, "f");
+  assert.ok(!row("Beta").startsWith(`  ${C.faint}`));
+});
+
+function press(v: WalkthroughView, ...keys: string[]): void {
+  for (const k of keys) v.handleInput(k);
+}

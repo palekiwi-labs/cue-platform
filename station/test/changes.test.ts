@@ -1,8 +1,9 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
 import { stripTerminalSequences, visibleWidth } from "@earendil-works/pi-tui";
-import { ChangesView, type ComposeRequest } from "../src/changes.js";
+import { C, ChangesView, type ComposeRequest } from "../src/changes.js";
 import { Drafts } from "../src/drafts.js";
+import { highlightFile, type Highlights } from "../src/highlight.js";
 import { buildPacketFromDiff } from "../src/gen.js";
 import { type DiffRoundComment, reviewContext, type RoundComment, slugify } from "../src/round.js";
 import {
@@ -50,8 +51,8 @@ interface Harness {
   hub: Drafts;
 }
 
-function view(initial: CommentState = emptyComments()): Harness {
-  const packet = buildPacketFromDiff(diff, {
+function view(initial: CommentState = emptyComments(), source: { diff?: string; highlights?: Highlights } = {}): Harness {
+  const packet = buildPacketFromDiff(source.diff ?? diff, {
     repoPath: "/tmp/r",
     branch: "b",
     baseSha: "a".repeat(40),
@@ -88,6 +89,7 @@ function view(initial: CommentState = emptyComments()): Harness {
     onOpen: (f, line) => opened.push([f.path, line]),
     drafts: hub,
     onCopy: (text) => copied.push(text),
+    highlights: source.highlights,
   });
   return { v, saved, opened, comments, composed, reply, submitted, submitOk, copied, hub };
 }
@@ -124,7 +126,7 @@ test("the diff starts at the left edge with the file list on the right", () => {
     assert.ok(body.every((l) => !l.slice(0, divider).includes("│")));
   }
   assert.ok(v.render(79).map(stripTerminalSequences).slice(2, -1).every((l) => !l.includes("│")));
-  v.handleInput("t");
+  v.handleInput("T");
   assert.ok(v.render(100).map(stripTerminalSequences).slice(2, -1).every((l) => !l.includes("│")));
 });
 
@@ -402,20 +404,146 @@ test("the navigator lists walkthrough drafts under their own group", () => {
   assert.doesNotMatch(screen(v), /Walkthrough 1/);
 });
 
-test("F toggles focus, dimming chunks other than the active one", () => {
-  const { v } = view();
-  const line = (needle: string): string => v.render(100).find((l) => stripTerminalSequences(l).includes(needle)) ?? "";
-  const addBg = "\x1b[48;2;18;52;32m";
-  assert.ok(line("+ y").includes(addBg));
-  v.handleInput("F");
-  assert.ok(line("+ added").includes(addBg));
-  assert.ok(!line("+ y").includes(addBg));
-  assert.match(stripTerminalSequences(line("+ y")), /\+ y/);
+test("f folds every chunk but the current one, following j/k, without saving folds", () => {
+  const { v, saved } = view();
+  const text = (): string => screen(v);
+  assert.doesNotMatch(text(), /folded/);
+  v.handleInput("f");
+  assert.match(text(), /\+ added/);
+  assert.match(text(), /▸ line 21 .*function bar\(\).*\(3 lines folded\)/);
+  assert.match(text(), /▸ line 1 .*\(2 lines folded\)/);
   v.handleInput("j");
-  assert.ok(!line("+ added").includes(addBg));
-  assert.ok(line("+ y").includes(addBg));
-  v.handleInput("F");
-  assert.ok(line("+ added").includes(addBg));
+  assert.doesNotMatch(text(), /\+ added/);
+  assert.match(text(), /\+ y/);
+  v.handleInput("f");
+  assert.match(text(), /\+ added/);
+  assert.match(text(), /\+ y/);
+  assert.deepEqual(saved, []);
+});
+
+test("focus folds draw in one grey without diff backgrounds", () => {
+  const { v } = view();
+  v.handleInput("f");
+  const row = v.render(100).find((l) => stripTerminalSequences(l).includes("function bar()")) ?? "";
+  const sgr = row.match(/\x1b\[[0-9;]*m/g) ?? [];
+  assert.ok(sgr.every((s) => s === C.faint || s === "\x1b[0m"));
+});
+
+test("line mode and comments work in the open chunk while focused", () => {
+  const { v, comments } = view();
+  keys(v, "f", "j", "\r", "j", "c");
+  assert.equal(comments.at(-1)?.comments.length, 1);
+  assert.match(screen(v), /looks odd/);
+  assert.match(screen(v), /▸ line 1 /);
+});
+
+test("space does not fold while focused", () => {
+  const { v, saved } = view();
+  keys(v, "f", " ", "z");
+  assert.deepEqual(saved, []);
+  assert.match(screen(v), /\+ added/);
+});
+
+test("focus off brings back the manual folds", () => {
+  const { v } = view();
+  keys(v, "j", " ");
+  assert.match(screen(v), /▸ line 21/);
+  keys(v, "f", "k");
+  assert.match(screen(v), /▸ line 21/);
+  keys(v, "j");
+  assert.match(screen(v), /\+ y/);
+  keys(v, "f");
+  assert.doesNotMatch(screen(v), /\+ y/);
+});
+
+test("tab-indented code keeps one width with focus on, off, and with highlights", () => {
+  const filler = Array.from({ length: 12 }, (_, i) => `// ${i}`);
+  const src = ["func a() int {", "\tx := 2", "\tif x > 1 {", "\t\treturn y", "\t}", "\treturn x", "}", ...filler, "func b() int {", "\tz := 3", "\treturn z", "}"];
+  const goDiff = [
+    "diff --git a/m.go b/m.go",
+    "index 1111111..2222222 100644",
+    "--- a/m.go",
+    "+++ b/m.go",
+    "@@ -1,4 +1,7 @@",
+    " func a() int {",
+    "-\tx := 1",
+    "+\tx := 2",
+    "+\tif x > 1 {",
+    "+\t\treturn y",
+    "+\t}",
+    " \treturn x",
+    " }",
+    "@@ -17,4 +20,4 @@",
+    " func b() int {",
+    "-\tz := 1",
+    "+\tz := 3",
+    " \treturn z",
+    " }",
+  ].join("\n");
+  const hl = highlightFile("m.go", { old: null, new: src.join("\n") });
+  assert.ok(hl !== null);
+  const highlights: Highlights = new Map([["m.go", hl]]);
+  const { v } = view(emptyComments(), { diff: goDiff, highlights });
+  const plain = view(emptyComments(), { diff: goDiff }).v;
+  const col = (needle: string): number => {
+    const rows = v.render(100);
+    assert.ok(rows.every((l) => !l.includes("\t")));
+    const row = rows.map(stripTerminalSequences).find((l) => l.includes(needle)) ?? "";
+    return row.indexOf(needle);
+  };
+  const base = col("func a()");
+  assert.equal(col("return y"), base + 8);
+  v.handleInput("f");
+  assert.equal(col("return y"), base + 8);
+  plain.handleInput("f");
+  assert.deepEqual(v.render(100).map(stripTerminalSequences), plain.render(100).map(stripTerminalSequences));
+});
+
+test("shift+up/down scroll a line; t lifts the chunk to the top, even the last", () => {
+  const hunks: string[] = [];
+  for (let i = 0; i < 8; i++) hunks.push(`@@ -${i * 10 + 1},2 +${i * 10 + 1},2 @@`, " ctx", `-old${i}`, `+new${i}`);
+  const big = ["diff --git a/z.ts b/z.ts", "index 1111111..2222222 100644", "--- a/z.ts", "+++ b/z.ts", ...hunks].join("\n");
+  const { v } = view(emptyComments(), { diff: big });
+  const rows = process.stdout.rows;
+  Object.defineProperty(process.stdout, "rows", { value: 15, configurable: true });
+  try {
+    const first = (): string => stripTerminalSequences(v.render(100)[2] ?? "");
+    assert.match(first(), /z\.ts/);
+    const second = (): string => stripTerminalSequences(v.render(100)[3] ?? "");
+    assert.match(second(), /line 1/);
+    v.handleInput("\x1b[1;2B");
+    assert.match(first(), /z\.ts/);
+    assert.match(second(), /ctx/);
+    v.handleInput("\x1b[1;2A");
+    assert.match(second(), /line 1/);
+    keys(v, "j", "j", "j", "t");
+    assert.match(first(), /z\.ts/);
+    assert.match(second(), /line 31/);
+    keys(v, "G", "t");
+    assert.match(second(), /line 71/);
+    v.handleInput("\x1b[1;2B");
+    assert.match(second(), /line 71/);
+    v.handleInput("k");
+    assert.doesNotMatch(second(), /line 71/);
+    assert.match(stripTerminalSequences(v.render(260).at(-1) ?? ""), /t top .* T hide/);
+  } finally {
+    Object.defineProperty(process.stdout, "rows", { value: rows, configurable: true });
+  }
+});
+
+test("the file header sticks to the top while its rows scroll past", () => {
+  const { v } = view();
+  const rows = process.stdout.rows;
+  Object.defineProperty(process.stdout, "rows", { value: 8, configurable: true });
+  try {
+    const first = (): string => stripTerminalSequences(v.render(100)[2] ?? "");
+    v.render(100);
+    keys(v, "\x1b[1;2B", "\x1b[1;2B", "\x1b[1;2B");
+    assert.match(first(), /src\/a\.ts/);
+    assert.doesNotMatch(screen(v), /function foo\(\)/);
+  } finally {
+    Object.defineProperty(process.stdout, "rows", { value: rows, configurable: true });
+  }
 });
 
 test("moving down scrolls minimally instead of jumping the chunk to the top", () => {

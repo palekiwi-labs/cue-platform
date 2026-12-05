@@ -7,11 +7,11 @@ import {
   visibleWidth,
   wrapTextWithAnsi,
 } from "@earendil-works/pi-tui";
-import { BOLD, C, fit, RESET } from "./changes.js";
+import { BOLD, C, faint, fit, RESET } from "./changes.js";
 import { excerpt, storeRoot } from "./findings.js";
 import { markdownRows } from "./markdown.js";
 import { catFiles } from "./git.js";
-import { highlightFile } from "./highlight.js";
+import { highlightFile, untab } from "./highlight.js";
 import type { ReviewSource } from "./pr-review.js";
 import type { StepRef, WalkthroughDrafts } from "./walkthrough-comments.js";
 import { CommentsPane, type Drafts } from "./drafts.js";
@@ -317,13 +317,16 @@ export interface WalkthroughOptions {
 
 interface MainPane {
   rows: string[];
-  steps: Array<[number, number]>;
+  blocks: Array<[number, number]>;
+  owner: number[];
+  coded: boolean[];
 }
 
 export class WalkthroughView implements Component {
   private readonly rows: WalkRow[];
   private cursor = 0;
   private step = 0;
+  private focus = true;
   private sideCursor = 0;
   private sideFocus = false;
   private sideMode: "outline" | "comments" = "outline";
@@ -448,7 +451,7 @@ export class WalkthroughView implements Component {
         this.sideMode = "outline";
         this.sideCursor = this.cursor;
         return;
-      case "t":
+      case "T":
         this.sideFocus = false;
         this.sidebar = false;
         return;
@@ -501,13 +504,6 @@ export class WalkthroughView implements Component {
     return { ref, id: drafts.at(ref)?.id ?? null };
   }
 
-  private moveStep(delta: number): void {
-    const count = this.current().section?.steps.length ?? 0;
-    if (count === 0) return;
-    this.step = Math.max(0, Math.min(count - 1, this.step + delta));
-    this.reveal = true;
-  }
-
   private mainInput(data: string): void {
     const h = this.lastHeight;
     if (matchesKey(data, "ctrl+down")) {
@@ -527,11 +523,11 @@ export class WalkthroughView implements Component {
       return;
     }
     if (matchesKey(data, "down")) {
-      this.moveStep(1);
+      this.moveBlock(1);
       return;
     }
     if (matchesKey(data, "up")) {
-      this.moveStep(-1);
+      this.moveBlock(-1);
       return;
     }
     if (matchesKey(data, "pageDown") || matchesKey(data, "ctrl+d") || data === " ") {
@@ -555,8 +551,11 @@ export class WalkthroughView implements Component {
       case "G":
         this.offset = Number.MAX_SAFE_INTEGER;
         return;
-      case "t":
+      case "T":
         this.sidebar = !this.sidebar;
+        return;
+      case "f":
+        this.focus = !this.focus;
         return;
       case "\t":
         this.sidebar = true;
@@ -612,7 +611,7 @@ export class WalkthroughView implements Component {
     ex.lines.forEach((text, i) => {
       const n = ex.start + i;
       const inRange = n >= start && n <= end;
-      const code = (hl?.[n - 1] ?? text).replaceAll("\x1b[39m", C.text);
+      const code = (hl?.[n - 1] ?? untab(text)).replaceAll("\x1b[39m", C.text);
       const gutter = inRange ? `${C.selBg}${C.accent}${String(n).padStart(5)} ▎` : `${C.faint}${String(n).padStart(5)}  `;
       out.push(gutter + RESET + (inRange ? C.selBg : "") + fit(`${C.text}${code}`, w - 7) + RESET);
     });
@@ -628,54 +627,100 @@ export class WalkthroughView implements Component {
     return [head, ...body].map((l) => C.noteBg + fit(l, w) + RESET);
   }
 
+  private blockCount(): number {
+    const { chunk, section } = this.current();
+    if (section !== null) return section.steps.length;
+    const paras = (md: string): number => md.split(/\n\s*\n/).filter((p) => p.trim() !== "").length;
+    if (chunk === null) return paras(this.opts.walkthrough.summary) + this.opts.walkthrough.chunks.length;
+    return paras(chunk.summary) + chunk.sections.length;
+  }
+
+  private moveBlock(delta: number): void {
+    const count = this.blockCount();
+    if (count === 0) return;
+    this.step = Math.max(0, Math.min(count - 1, this.step + delta));
+    this.reveal = true;
+  }
+
   private mainPane(w: number): MainPane {
     const wt = this.opts.walkthrough;
     const pw = Math.min(w, PROSE_WIDTH);
     const { chunk, section } = this.current();
     const out: string[] = [];
-    const steps: Array<[number, number]> = [];
+    const blocks: Array<[number, number]> = [];
+    const owner: number[] = [];
+    const coded: boolean[] = [];
+    const push = (line: string): void => {
+      out.push(line);
+      owner.push(-1);
+    };
+    const pushBlock = (lines: string[], code = false): void => {
+      const start = out.length;
+      for (const line of lines) {
+        out.push(line);
+        owner.push(blocks.length);
+      }
+      blocks.push([start, out.length]);
+      coded.push(code);
+    };
+    const pushGrouped = (markdown: string): void => {
+      let group: string[] = [];
+      let first = true;
+      for (const line of [...markdownRows(markdown, pw), ""]) {
+        if (line.trim() === "") {
+          if (group.length > 0) {
+            if (!first) push("");
+            first = false;
+            pushBlock(group);
+          }
+          group = [];
+        } else group.push(line);
+      }
+    };
     const heading = (title: string, crumb: string): void => {
-      if (crumb !== "") out.push(`${C.dim}${crumb}`);
-      out.push(`${C.text}${BOLD}${title}${RESET}`, "");
+      if (crumb !== "") push(`${C.dim}${crumb}`);
+      push(`${C.text}${BOLD}${title}${RESET}`);
+      push("");
     };
     if (chunk === null) {
       heading(wt.title || "Overview", "overview");
-      out.push(...markdownRows(wt.summary, pw));
-      out.push("", `${C.dim}${wt.chunks.length} chunks`);
-      wt.chunks.forEach((c, i) => out.push(`${C.dim}${String(i + 1).padStart(3)}  ${C.text}${c.title}`));
+      pushGrouped(wt.summary);
+      push("");
+      push(`${C.dim}${wt.chunks.length} chunks`);
+      wt.chunks.forEach((c) => pushBlock([`${C.dim}${String(wt.chunks.indexOf(c) + 1).padStart(3)}  ${C.text}${c.title}`]));
     } else if (section === null) {
       heading(chunk.title, `chunk ${wt.chunks.indexOf(chunk) + 1}/${wt.chunks.length}`);
-      out.push(...markdownRows(chunk.summary, pw));
-      out.push("", `${C.dim}${chunk.sections.length} sections`);
+      pushGrouped(chunk.summary);
+      push("");
+      push(`${C.dim}${chunk.sections.length} sections`);
       chunk.sections.forEach((s) => {
         const snippets = s.steps.filter((st) => st.code !== null).length;
         const loc = snippets === 0 ? "" : `  ${C.faint}${snippets} snippet${snippets === 1 ? "" : "s"}`;
-        out.push(`${C.dim}  - ${C.text}${s.title}${loc}`);
+        pushBlock([`${C.dim}  - ${C.text}${s.title}${loc}`]);
       });
     } else {
       heading(section.title, chunk.title);
       const row = this.rows[this.cursor];
       section.steps.forEach((st, i) => {
-        if (i > 0) out.push("");
-        const start = out.length;
+        if (i > 0) push("");
+        const lines: string[] = [];
         if (row?.kind === "section") {
-          out.push(...this.commentRows({ chunk: row.chunk, section: row.section, step: i }, section.steps.length, pw));
+          lines.push(...this.commentRows({ chunk: row.chunk, section: row.section, step: i }, section.steps.length, pw));
         }
-        out.push(...markdownRows(st.markdown, pw));
-        if (st.code !== null) {
-          const code = this.codeRows(st.code, w);
-          out.push(...(start === out.length ? code.slice(1) : code));
-        }
-        steps.push([start, out.length]);
+        lines.push(...markdownRows(st.markdown, pw));
+        if (st.code !== null) lines.push(...this.codeRows(st.code, w).slice(lines.length === 0 ? 1 : 0));
+        pushBlock(lines, st.code !== null);
       });
     }
-    out.push("");
-    return { rows: out, steps };
+    push("");
+    return { rows: out, blocks, owner, coded };
   }
 
-  private settle(steps: Array<[number, number]>, height: number, total: number): void {
-    const max = Math.max(0, total - height);
-    const span = steps[this.step];
+  private settle(pane: MainPane, height: number): void {
+    const { blocks, rows } = pane;
+    const max = Math.max(0, rows.length - height);
+    this.step = Math.min(this.step, Math.max(0, blocks.length - 1));
+    const span = blocks[this.step];
     if (this.reveal && span !== undefined) {
       const [start, end] = span;
       if (start < this.offset) this.offset = start;
@@ -684,9 +729,9 @@ export class WalkthroughView implements Component {
     this.reveal = false;
     this.offset = Math.max(0, Math.min(this.offset, max));
     const visible = (s: [number, number]): boolean => s[1] > this.offset && s[0] < this.offset + height;
-    const cur = steps[this.step];
+    const cur = blocks[this.step];
     if (cur !== undefined && !visible(cur)) {
-      const first = steps.findIndex(visible);
+      const first = blocks.findIndex(visible);
       if (first !== -1) this.step = first;
     }
   }
@@ -747,15 +792,18 @@ export class WalkthroughView implements Component {
     const sideW = this.sidebar ? Math.min(56, Math.max(28, Math.floor(width * 0.34))) : 0;
     const mainW = this.sidebar ? width - sideW - 1 : width;
     const pad = 2;
-    const { rows, steps } = this.mainPane(mainW - pad);
-    this.settle(steps, bodyH, rows.length);
-    const focus = steps.length > 1 ? steps[this.step] : undefined;
+    const { rows, blocks, owner, coded } = this.mainPane(mainW - pad);
+    this.settle({ rows, blocks, owner, coded }, bodyH);
+    const block = blocks[this.step];
+    const marked = block !== undefined && coded[this.step] === true;
+    const span = block ?? [0, 0];
     const side = this.sidebar ? this.renderSide(bodyH, sideW) : [];
     for (let i = 0; i < bodyH; i++) {
       const n = this.offset + i;
-      const row = rows[n] ?? "";
-      const marked = focus !== undefined && n >= focus[0] && n < focus[1];
-      const lead = marked ? `${C.accent}▎ ${RESET}` : " ".repeat(pad);
+      let row = rows[n] ?? "";
+      const own = owner[n] ?? -1;
+      if (this.focus && block !== undefined && own !== this.step && own >= 0) row = faint(row);
+      const lead = marked && n >= span[0] && n < span[1] ? `${C.accent}▎ ${RESET}` : " ".repeat(pad);
       const main = fit(lead + truncateToWidth(row, mainW - pad, ""), mainW);
       out.push(this.sidebar ? `${main}${RESET}${C.faint}│${RESET}${side[i] ?? ""}` : `${main}${RESET}`);
     }
@@ -768,7 +816,7 @@ export class WalkthroughView implements Component {
       ? ` ${k("j/k", "comment")}${k("enter", "jump")}${k("E/d", "edit/delete")}${k("S", "submit all")}${k("C", "outline")}${k("tab/esc", "back")}`
       : this.sideFocus
       ? ` ${k("j/k", "move")}${k("enter", "read")}${pane}${k("tab/esc", "back")}`
-      : ` ${k("↑/↓", "step")}${k("^↑/^↓", "section")}${k("j/k ⇧↑/⇧↓", "scroll")}${this.commentKeys(k)}${pane}${k("tab", "outline")}${k("t", "hide")}${k("e", "open")}${k("q", "quit")}`);
+      : ` ${k("↑/↓", "step")}${k("^↑/^↓", "section")}${k("j/k ⇧↑/⇧↓", "scroll")}${this.commentKeys(k)}${pane}${k("f", this.focus ? "unfocus" : "focus")}${k("tab", "outline")}${k("T", "hide")}${k("e", "open")}${k("q", "quit")}`);
     const more = this.offset + bodyH < rows.length ? `${C.accent}more ↓  ` : "";
     const right = `${more}${this.stepStatus()}${C.dim}${this.cursor + 1}/${this.rows.length} `;
     const gap = Math.max(1, width - visibleWidth(keys) - visibleWidth(right));

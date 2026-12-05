@@ -4,7 +4,7 @@ import { join } from "node:path";
 import { type Component, matchesKey, truncateToWidth, visibleWidth, wrapTextWithAnsi } from "@earendil-works/pi-tui";
 import { BOLD, C, fit, RESET } from "./changes.js";
 import { catFiles, run } from "./git.js";
-import { highlightFile } from "./highlight.js";
+import { highlightFile, untab } from "./highlight.js";
 import { markdownRows } from "./markdown.js";
 
 export interface Finding {
@@ -350,7 +350,7 @@ export class FindingsView implements Component {
     const src = this.opts.sources.get(f.file) ?? null;
     if (src === null) {
       const out = ["", head, "", `${C.del}${f.file} not found at head`];
-      if (f.snippet !== null) out.push(...f.snippet.split("\n").map((l) => `${C.dim}  ${l}`));
+      if (f.snippet !== null) out.push(...f.snippet.split("\n").map((l) => `${C.dim}  ${untab(l)}`));
       return out;
     }
     const start = f.line_start;
@@ -361,7 +361,7 @@ export class FindingsView implements Component {
     ex.lines.forEach((text, i) => {
       const n = ex.start + i;
       const inRange = n >= Math.min(start, end) && n <= Math.max(start, end);
-      const code = (hl?.[n - 1] ?? text).replaceAll("\x1b[39m", C.text);
+      const code = (hl?.[n - 1] ?? untab(text)).replaceAll("\x1b[39m", C.text);
       const gutter = inRange ? `${C.selBg}${C.accent}${String(n).padStart(5)} ▎` : `${C.faint}${String(n).padStart(5)}  `;
       out.push(gutter + RESET + (inRange ? C.selBg : "") + fit(`${C.text}${code}`, w - 7) + RESET);
     });

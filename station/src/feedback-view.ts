@@ -10,6 +10,7 @@ import type {
 import { BOLD, C, fit, RESET, tailPath } from "./changes.js";
 import { commentHunk, localGit, parseHunk, requiredCommits, resolveThread, type Located } from "./feedback-location.js";
 import { runAsync } from "./git.js";
+import { untab } from "./highlight.js";
 import { markdownRows } from "./markdown.js";
 import { findingsWorktree, prContext } from "./pr-review.js";
 import type { PrTabHost } from "./pr-tabs.js";
@@ -244,7 +245,7 @@ export class FeedbackView implements Component {
         case "s":
           this.opts.onPickSort(this.sort, (sort) => this.setSort(sort));
           return;
-        case "t":
+        case "T":
           this.sidebar = !this.sidebar;
           return;
         case "g":
@@ -303,7 +304,7 @@ export class FeedbackView implements Component {
       const bg = on ? C.selBg : l.kind === "+" ? C.addBg : l.kind === "-" ? C.delBg : "";
       const num = (v: number | null): string => (v === null ? "     " : String(v).padStart(5));
       const gutter = `${on ? C.accent : C.faint}${num(l.old)} ${num(l.new)} ${on ? "▎" : " "}`;
-      out.push(gutter + RESET + bg + fit(`${color}${l.kind}${l.text.replace(/\t/g, "    ")}`, w - 14) + RESET);
+      out.push(gutter + RESET + bg + fit(`${color}${l.kind}${untab(l.text)}`, w - 14) + RESET);
     }
     return out;
   }
@@ -445,7 +446,7 @@ export class FeedbackView implements Component {
     const right = `${more}${C.dim}${pos}`;
     const left = this.notice === null
       ? ` ${k("R", "refresh")}${k("↑/↓ ^↑/^↓", "item")}${k("⇧↑/⇧↓ pgup/pgdn", "scroll")}${k("e", "open")}${k("y", "copy link")}` +
-        `${k("s", "sort")}${k("t", this.sidebar ? "hide list" : "show list")}${k("q", "quit")}`
+        `${k("s", "sort")}${k("T", this.sidebar ? "hide list" : "show list")}${k("q", "quit")}`
       : truncateToWidth(` ${this.notice.error ? C.del : C.add}${this.notice.text}`, Math.max(1, width - visibleWidth(right) - 2), "…");
     const gap = Math.max(1, width - visibleWidth(left) - visibleWidth(right));
     out.push(C.barBg + fit(`${left}${" ".repeat(gap)}${right}`, width) + RESET);
