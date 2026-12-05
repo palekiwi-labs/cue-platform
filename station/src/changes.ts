@@ -978,7 +978,7 @@ export class ChangesView implements Component {
         return;
       case " ":
       case "z":
-        this.foldChunk();
+        if (!this.focus) this.foldChunk();
         return;
       case "F":
       case "Z":

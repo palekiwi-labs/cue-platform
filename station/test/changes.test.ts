@@ -437,6 +437,13 @@ test("line mode and comments work in the open chunk while focused", () => {
   assert.match(screen(v), /▸ line 1 /);
 });
 
+test("space does not fold while focused", () => {
+  const { v, saved } = view();
+  keys(v, "f", " ", "z");
+  assert.deepEqual(saved, []);
+  assert.match(screen(v), /\+ added/);
+});
+
 test("focus off brings back the manual folds", () => {
   const { v } = view();
   keys(v, "j", " ");
