@@ -17,6 +17,9 @@ export const TASK_ENV = "CUE_TASK"
 /** tmux window option carrying the active task slug, read by the window picker. */
 export const TMUX_TASK_OPTION = "@pi_task"
 
+/** tmux window option carrying the canonical address of the session's context. */
+export const TMUX_CONTEXT_OPTION = "@pi_context"
+
 /** Footer status key for the session's context and task. */
 export const SESSION_STATUS_KEY = "cue-session"
 
@@ -89,7 +92,7 @@ export function syncSessionState(
   const task = currentTask(branch)
   if (task) env[TASK_ENV] = task
   else delete env[TASK_ENV]
-  publishTmuxTask(task, env)
+  publishTmuxSession(currentContext(branch), task, env)
   if (!ctx.hasUI || !ctx.ui) return
   const text =
     sessionStatusText(currentContext(branch), task, task ? kindOf(task) : undefined) ??
@@ -166,11 +169,13 @@ export function taskSlug(address: string): string {
 }
 
 /**
- * Publish the active task slug on the tmux window (unset without one).
- * Only the interactive pi owning the pane publishes: child pi processes
- * inherit TMUX_PANE and would overwrite the parent's value.
+ * Publish the context address and active task slug on the tmux window,
+ * unsetting each option that has no value. Only the interactive pi
+ * owning the pane publishes: child pi processes inherit TMUX_PANE and
+ * would overwrite the parent's values.
  */
-export function publishTmuxTask(
+export function publishTmuxSession(
+  context: string | undefined,
   task: string | undefined,
   env: NodeJS.ProcessEnv = process.env,
   run: (args: string[]) => void = (args) => {
@@ -178,9 +183,13 @@ export function publishTmuxTask(
   },
 ): void {
   if (!env.TMUX || !env.TMUX_PANE || !process.stdout.isTTY) return
-  run(
-    task
-      ? ["set-option", "-wq", "-t", env.TMUX_PANE, TMUX_TASK_OPTION, taskSlug(task)]
-      : ["set-option", "-wqu", "-t", env.TMUX_PANE, TMUX_TASK_OPTION],
-  )
+  const pane = env.TMUX_PANE
+  const set = (option: string, value: string | undefined) =>
+    run(
+      value
+        ? ["set-option", "-wq", "-t", pane, option, value]
+        : ["set-option", "-wqu", "-t", pane, option],
+    )
+  set(TMUX_CONTEXT_OPTION, context)
+  set(TMUX_TASK_OPTION, task ? taskSlug(task) : undefined)
 }
