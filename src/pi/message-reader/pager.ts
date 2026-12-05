@@ -5,7 +5,7 @@ import { readerHeight } from "../turn-reader/reader"
 const PAD_X = 2
 const CHROME_X = 2 + 2 * PAD_X
 const BORDER_Y = 2
-const SECTION_ROWS = 3
+const SECTION_ROWS = 2
 
 /** Pager key that toggles between the turn's last agent message and all of them. */
 export const ALL_KEY = "a"
@@ -118,7 +118,6 @@ export class TurnPager {
       ? t.fg("dim", this.allAgent ? ` · all ${texts.length} messages` : ` · last of ${texts.length} messages`)
       : ""
     const lines = [
-      t.bold(t.fg("accent", "you")),
       ...this.section(turn?.prompt ?? "", inner, ask, "(no message)"),
       t.fg("borderMuted", "─".repeat(inner)),
       t.bold(t.fg("success", "agent")) + count,
