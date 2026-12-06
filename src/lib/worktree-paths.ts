@@ -1,3 +1,4 @@
+import { existsSync, realpathSync } from "node:fs"
 import { homedir } from "node:os"
 import { isAbsolute, join, relative, sep } from "node:path"
 
@@ -13,7 +14,7 @@ export interface WorktreeLayout {
 /** ~/worktrees mirrors ~/code; repositories kept elsewhere get cache paths keyed by their absolute path. */
 export function worktreeLayout(env: NodeJS.ProcessEnv = process.env): WorktreeLayout {
   const home = env.HOME ?? homedir()
-  const cache = env.XDG_CACHE_HOME?.trim() || join(home, ".cache")
+  const cache = canonical(env.XDG_CACHE_HOME?.trim() || join(home, ".cache"))
   const mirror = (root: string): string | null => {
     const rel = relative(join(home, "code"), root)
     if (rel === "" || rel === ".." || rel.startsWith(`..${sep}`) || isAbsolute(rel)) return null
@@ -28,4 +29,8 @@ export function worktreeLayout(env: NodeJS.ProcessEnv = process.env): WorktreeLa
     stationReviews: (root) => join(cache, "station", cacheKey(root)),
     supervisorRuns: (root) => join(cache, "cue", "runs", cacheKey(root)),
   }
+}
+
+function canonical(dir: string): string {
+  return existsSync(dir) ? realpathSync(dir) : dir
 }
