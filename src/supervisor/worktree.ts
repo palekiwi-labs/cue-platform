@@ -1,5 +1,6 @@
 import { existsSync, readFileSync, realpathSync } from "node:fs";
 import { join } from "node:path";
+import { worktreeLayout } from "../lib/worktree-paths";
 import type { RunRecord } from "./run";
 import { readJsonIfExists, writeJsonAtomic } from "./store";
 
@@ -31,7 +32,7 @@ function worktrees(repo: string): string[] {
 export function planWorktree(cwd: string, base: string, runId: string): WorktreeRecord {
   const repo = realpathSync(worktrees(cwd)[0]);
   const commit = git(cwd, "rev-parse", "--verify", "--end-of-options", `${base}^{commit}`);
-  const path = join(repo, "worktrees", `cue-run-${runId}`);
+  const path = join(worktreeLayout().supervisorRuns(repo), runId);
   if (existsSync(path) || worktrees(repo).includes(path)) throw new Error(`worktree path already exists: ${path}`);
   return { repo, path, commit, owner: crypto.randomUUID() };
 }
@@ -60,7 +61,9 @@ export function cleanupWorktree(runDir: string, record: RunRecord): CleanupState
   const attempts = (previous?.attempts ?? 0) + 1;
   let state: CleanupState;
   try {
-    if (tree.path !== join(tree.repo, "worktrees", `cue-run-${record.runId}`)) {
+    const owned = join(worktreeLayout().supervisorRuns(tree.repo), record.runId);
+    const legacy = join(tree.repo, "worktrees", `cue-run-${record.runId}`);
+    if (tree.path !== owned && tree.path !== legacy) {
       throw new Error("worktree path does not match owning run");
     }
     if (existsSync(tree.path)) {

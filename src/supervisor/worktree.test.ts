@@ -7,6 +7,7 @@ import type { RunRecord } from "./run";
 import { parseBatchSpec } from "./spec";
 import { writeJsonAtomic } from "./store";
 import { cleanupWorktree, createWorktree, planWorktree } from "./worktree";
+import { worktreeLayout } from "../lib/worktree-paths";
 
 const roots: string[] = [];
 afterEach(() => { for (const root of roots.splice(0)) rmSync(root, { recursive: true, force: true }); });
@@ -52,6 +53,23 @@ describe("owned supervisor worktrees", () => {
     for (const worktree of [null, "HEAD", {}, { base: "" }, { base: "HEAD", path: "/tmp" }]) {
       expect(() => parseBatchSpec({ runs: [{ ...run, worktree }] })).toThrow("worktree");
     }
+  });
+
+  test("plans the checkout in the run cache, never inside the repository", () => {
+    const { repo, tree } = setup();
+    expect(tree.path).toBe(join(worktreeLayout().supervisorRuns(repo), "r1"));
+    expect(tree.path.startsWith(repo)).toBe(false);
+  });
+
+  test("still cleans up a run checkout from the old in-tree location", () => {
+    const { repo, runDir, record, tree, result } = setup();
+    const legacy = { ...record, worktree: { ...tree, path: join(repo, "worktrees", "cue-run-r1") } };
+    createWorktree(legacy);
+    expect(existsSync(legacy.worktree!.path)).toBe(true);
+    result();
+    expect(cleanupWorktree(runDir, legacy)?.status).toBe("complete");
+    expect(existsSync(legacy.worktree!.path)).toBe(false);
+    expect(git(repo, "worktree", "list", "--porcelain")).not.toContain(legacy.worktree!.path);
   });
 
   test("creates a pinned detached checkout and removes it only after the result", () => {

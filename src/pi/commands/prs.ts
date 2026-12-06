@@ -1,7 +1,9 @@
 import { withViewSwitch } from "../lib/view-switch"
 import { copyToClipboard, getMarkdownTheme, type ExtensionAPI, type ExtensionContext } from "@earendil-works/pi-coding-agent"
 import { Markdown } from "@earendil-works/pi-tui"
-import { join } from "node:path"
+import { realpathSync } from "node:fs"
+import { dirname } from "node:path"
+import { worktreeLayout } from "../../lib/worktree-paths"
 import {
   type CheckoutTarget,
   type Outcome,
@@ -45,12 +47,12 @@ const failed = (what: string, r: { stdout: string; stderr: string; code: number 
 /**
  * Reuse any checkout (root or worktree) already holding the branch. Else
  * root: `gh pr checkout`, refused on a dirty tree; worktree: fetch the PR head into a local branch and add
- * `worktrees/<headRef>` under the repo root.
+ * `~/worktrees/<repo>/<headRef>`.
  */
 async function checkout(exec: Exec, cwd: string, pr: Pr, where: CheckoutTarget): Promise<Outcome> {
-  const top = await exec("git", ["rev-parse", "--show-toplevel"], { cwd })
-  if (top.code !== 0) return failed("not a git checkout", top)
-  const root = top.stdout.trim()
+  const common = await exec("git", ["rev-parse", "--path-format=absolute", "--git-common-dir"], { cwd })
+  if (common.code !== 0) return failed("not a git checkout", common)
+  const root = realpathSync(dirname(common.stdout.trim()))
   const list = await exec("git", ["worktree", "list", "--porcelain"], { cwd: root })
   if (list.code !== 0) return failed("git worktree list", list)
   const existing = worktreeFor(list.stdout, pr.headRef)
@@ -62,11 +64,12 @@ async function checkout(exec: Exec, cwd: string, pr: Pr, where: CheckoutTarget):
     const r = await exec("gh", ["pr", "checkout", String(pr.number)], { cwd: root })
     return r.code === 0 ? { ok: true, text: `checked out #${pr.number} (${pr.headRef}) in ${root}`, path: root } : failed("gh pr checkout", r)
   }
+  const path = worktreeLayout().branchWorktree(root, pr.headRef)
+  if (path === null) return { ok: false, text: `worktrees live under ~/worktrees, which needs the repository under ~/code: ${root}` }
   const fetch = await exec("git", ["fetch", "origin", `pull/${pr.number}/head`], { cwd: root })
   if (fetch.code !== 0) return failed("git fetch", fetch)
   const synced = await syncBranch(exec, root, pr)
   if (!synced.ok) return synced
-  const path = join(root, "worktrees", pr.headRef)
   const add = await exec("git", ["worktree", "add", path, pr.headRef], { cwd: root })
   return add.code === 0 ? { ok: true, text: `worktree for #${pr.number} at ${path}`, path } : failed("git worktree add", add)
 }

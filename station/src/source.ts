@@ -1,5 +1,6 @@
 import { existsSync, mkdirSync, readFileSync } from "node:fs";
 import { dirname, join } from "node:path";
+import { worktreeLayout } from "../../src/lib/worktree-paths.js";
 import { buildPacketFromDiff, diffRange } from "./gen.js";
 import { catFiles, run, runAsync, spawnAsync } from "./git.js";
 import { highlightFile, type Highlights } from "./highlight.js";
@@ -162,7 +163,7 @@ export async function resolvePr(cwd: string, number: string, head?: string): Pro
 export async function fromPr(cwd: string, number: string): Promise<Review> {
   const pr = await resolvePr(cwd, number);
   const { repo, slug, baseSha, headSha } = pr;
-  const wt = join(repo, "worktrees", "review", `pr-${pr.number}`);
+  const wt = join(worktreeLayout().stationReviews(repo), `pr-${pr.number}`);
   await ensureWorktree(repo, wt, headSha);
   const packet = build(wt, baseSha, headSha, pr.title);
   return {

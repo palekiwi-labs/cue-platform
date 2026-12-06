@@ -3,6 +3,7 @@ import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import type { FeedbackResult, FeedbackThread, FeedbackThreadComment, PrFeedback } from "../../github-service/src/protocol.js";
+import { worktreeLayout } from "../../src/lib/worktree-paths.js";
 
 export interface GitFixture {
   root: string;
@@ -24,6 +25,7 @@ const lines = (prefix: string, n: number): string => Array.from({ length: n }, (
  */
 export function gitFixture(): GitFixture {
   const root = mkdtempSync(join(tmpdir(), "station-feedback-"));
+  process.env.XDG_CACHE_HOME = join(root, "cache");
   const repo = join(root, "repo");
   mkdirSync(repo);
   const git = (...args: string[]): string => execFileSync("git", ["-C", repo, ...args], { encoding: "utf8" }).trim();
