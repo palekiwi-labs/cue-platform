@@ -2,6 +2,7 @@ import { describe, expect, test } from "bun:test";
 import { chmodSync, existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
+import { worktreeLayout } from "../lib/worktree-paths";
 import { launchBatch } from "./run";
 import { systemctlIsLive } from "./reconcile";
 import { writeRoster } from "./test-roster";
@@ -294,6 +295,7 @@ describe.skipIf(!process.env.SUP_SYSTEMD)("systemd worktree lifecycle", () => {
     expect(proc.exitCode).not.toBe(0);
     expect(existsSync(join(root, "runs"))).toBe(false);
     expect(existsSync(join(repo, "worktrees"))).toBe(false);
+    expect(existsSync(worktreeLayout().supervisorRuns(repo))).toBe(false);
   }, 60_000);
 });
 
