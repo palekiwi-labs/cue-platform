@@ -265,8 +265,8 @@ export class TaskReader {
     const keys = this.picking !== undefined
       ? "↑↓ status · enter set · esc cancel"
       : this.mode === "list"
-        ? "↑↓ task · e edit · s status · l link · tab details · q close"
-        : "↑↓ item · ←→ task · e edit · s status · l link · tab list · q close"
+        ? "↑↓ task · e edit · s status · l link · y copy · tab details · q close"
+        : "↑↓ item · ←→ task · e edit · s status · l link · y copy · tab list · q close"
     const foot = ` ${truncateToWidth(this.flash || scroll + keys, Math.max(1, width - 6), "…")} `
 
     const border = (s: string) => t.fg("borderMuted", s)
