@@ -4,6 +4,7 @@ import { join } from "node:path";
 import { test } from "node:test";
 import { stripTerminalSequences } from "@earendil-works/pi-tui";
 import { GithubClient, GithubClientError } from "../../github-service/src/client.js";
+import { worktreeLayout } from "../../src/lib/worktree-paths.js";
 import type {
   FeedbackConversationEntry,
   FeedbackEvent,
@@ -456,7 +457,7 @@ test("e opens resolved thread locations and explains what it cannot open", async
     const ui = await setup(f, { data: feedback(f), fetchCommits: async (shas) => void fetched.push(shas) });
     ui.tab.handleInput("e");
     await until(() => ui.opened.length === 1);
-    const worktree = join(f.repo, "worktrees", "review", "pr-7-findings");
+    const worktree = join(worktreeLayout().stationReviews(f.repo), "pr-7-findings");
     assert.deepEqual(ui.opened, [`${worktree}|a.ts:8|-`]);
     assert.equal(f.git("-C", worktree, "rev-parse", "HEAD"), f.base);
 

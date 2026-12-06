@@ -1,5 +1,6 @@
 import { existsSync, readdirSync, readFileSync } from "node:fs";
 import { join } from "node:path";
+import { worktreeLayout } from "../../src/lib/worktree-paths.js";
 import { storeRoot } from "./findings.js";
 import { runAsync, spawnAsync } from "./git.js";
 import { ensureContext, slugify } from "./round.js";
@@ -111,7 +112,7 @@ export async function linkContext(dir: string, pr: number, target: string): Prom
 }
 
 export function findingsWorktreePath(repo: string, pr: number): string {
-  return join(repo, "worktrees", "review", `pr-${pr}-findings`);
+  return join(worktreeLayout().stationReviews(repo), `pr-${pr}-findings`);
 }
 
 export async function findingsWorktree(repo: string, pr: number, head: string): Promise<string> {
