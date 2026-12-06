@@ -1,5 +1,5 @@
-# The cast container's tmux: a tmux that always loads ./tmux.conf, and the
-# fuzzy window picker that conf binds. The picker is referenced by store
+# A tmux that always loads ./tmux.conf, and the fuzzy window picker that
+# conf binds. The picker is referenced by store
 # path, so the bindings do not depend on PATH.
 { pkgs }:
 let

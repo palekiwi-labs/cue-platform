@@ -1,30 +1,26 @@
 # cue-platform
 
-The cue-centered agent environment: the tools inside cast containers,
-and cast on the host.
+The cue-centered agent environment: the tools inside the agent VM,
+and the pi integration around them.
 
-cue-platform ships in three parts:
+cue-platform ships in two parts:
 
-- **The flake** builds the tools: pi, cue, cue-agent, cast-mcp-client,
-  cue-review, cue-recall, the container tmux (with its window
-  picker) and the nvf-based nvim. `packages.<system>.default` bundles all of them; each
-  is also exported on its own.
-- **The host tools**: cast, re-exported from the cast flake and also
-  exported on its own as `packages.<system>.cast`.
-  `packages.<system>.host` bundles it.
+- **The flake** builds the tools: pi, cue, cue-agent, cue-review,
+  cue-recall, cue-supervisor, station, the container tmux (with its
+  window picker) and the nvf-based nvim. `packages.<system>.default`
+  bundles all of them; each is also exported on its own.
 - **The pi package** (this repository: `extensions/`, `src/pi/`,
   `skills/`, `prompts/`) adds cue integration to pi. It is installed with
   pi's own package manager, not through nix.
 
-The container bundle and the pi package run inside cast containers;
-the host bundle runs on the machine that starts them. The cast version
-is the one in cue-platform's lock file.
+Both parts run inside the agent VM. The cue version is the one in
+cue-platform's lock file.
 
 ## Install
 
-### 1. Tools: add the flake to the cast shell
+### 1. Tools: add the flake to the VM's home configuration
 
-In the cast flake (`~/.config/cast/nix/flake.nix`):
+In the agent VM's home flake:
 
 ```nix
 inputs.cue-platform = {
@@ -33,11 +29,11 @@ inputs.cue-platform = {
 };
 ```
 
-and add `inputs.cue-platform.packages.${system}.default` to the shell's
-package list.
+and add `inputs.cue-platform.packages.${system}.default` to
+`home.packages`, or import `inputs.cue-platform.homeModules.cue-platform`.
 
 Keep `inputs.nixpkgs.follows`. With it, cue-platform and its own inputs
-(cue, cast) build against your nixpkgs, so shared packages
+(cue) build against your nixpkgs, so shared packages
 such as tmux and gh are the same versions as the rest of your shell.
 Without it they come from cue-platform's lock file. Pi is provided by
 nixpkgs's `pi-coding-agent` (currently 1.5.2), not llm-agents. A consumer
@@ -62,19 +58,12 @@ pins:
 nix flake update cue-platform
 pi update --extension git:github.com/palekiwi-labs/cue-platform
 ```
-`~/.pi` is shared by every cast sandbox, so this is done once.
-
-### 3. Host tools
-
-Install `inputs.cue-platform.packages.${system}.cast` on the host (for
-example in home-manager's `home.packages`).
 
 ## Developing cue-platform
 
-Point both parts at the checkout instead of GitHub. The checkout must be
-mounted at the same path in every container.
+Point both parts at the checkout instead of GitHub.
 
-Flake input, in the cast flake:
+Flake input, in the VM's home flake:
 
 ```nix
 inputs.cue-platform = {
@@ -84,14 +73,11 @@ inputs.cue-platform = {
 ```
 
 The flake is copied into the nix store: after changing it, stage new
-files (`git+file` ignores untracked ones, and `node_modules`), commit,
-and refresh cast's input:
+files (`git+file` ignores untracked ones, and `node_modules`), commit, and refresh the home flake's input:
 
 ```sh
-nix flake update cue-platform --flake ~/.config/cast/nix
+nix flake update cue-platform --flake ~/code/palekiwi/casm-home
 ```
-
-then restart cast, or re-enter the shell.
 
 Pi package, loaded live from the checkout:
 
@@ -110,8 +96,7 @@ both versions would register duplicate tools, commands and handlers.
 `src/pi/index.ts` registers the cue artifact tools, `cue-recall`,
 `delegate`, context orientation commands (`/cue:context:current`, `/cue:context:inject`,
 `/cue:context:pins`), `/cue:idea`, and `/review:run`. It also supplies cue skill
-injection, the footer, session naming, Acuity idle reporting, and the cast
-MCP adapter.
+injection, the footer, session naming and Acuity idle reporting.
 `prompts/pi/` supplies `/cue:init`; `skills/` contains the nine cue skills.
 `extensions/` holds tmux-state and session-describe
 (`/describe`). Sessions are browsed in the cue browser (ctrl+r).
@@ -123,8 +108,7 @@ the flake bundle provides all but git.
 repository (`cue context list`) and ranks candidates with jev, so it
 needs `TYPESAFE_API_KEY` in the environment; without it the tool fails
 with that message.
-`ACUITY_HOST` selects the observability endpoint. The MCP adapter discovers
-cast through `cast-mcp-client`; outside cast it remains inactive.
+`ACUITY_HOST` selects the observability endpoint.
 
 ## Configuration
 
@@ -267,5 +251,4 @@ The PR preview smoke test uses fixture comments and the installed pi's real
 key manager and overlay dispatch. It checks default scrolling, layout toggling
 and resizing in both fullscreen and regular modes, without GitHub or a model.
 
-Verified on `x86_64-linux` only. Other system outputs are provided to
-match the cast flake but have not been runtime-tested.
+Verified on `x86_64-linux` only.

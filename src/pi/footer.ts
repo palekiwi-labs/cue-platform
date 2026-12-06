@@ -112,17 +112,6 @@ function styleStatus(_key: string, text: string, theme: any): string {
   return theme.fg("dim", text);
 }
 
-// mcp-cast is environment state, shown at the start of line 1 and
-// only while unhealthy (connecting/unreachable). Healthy: hidden.
-const MCP_KEY = "mcp-cast";
-function mcpMarker(text: string | undefined, theme: any): string {
-  if (!text) return "";
-  const state = sanitizeStatusText(text).replace(/^mcp-cast:\s*/, "");
-  if (state.startsWith("unreachable")) return theme.fg("error", "●");
-  if (state.startsWith("connecting")) return theme.fg("warning", "●");
-  return "";
-}
-
 // Left text, right text right-aligned; right is truncated first.
 function joinLR(left: string, right: string, width: number): string {
   let l = truncateToWidth(left, width, "...");
@@ -168,7 +157,6 @@ export function registerFooter(pi: ExtensionAPI, thresholds: (ctx: HasSession) =
               ? `(${model.provider}) ${modelText}`
               : modelText;
           const statuses = footerData.getExtensionStatuses();
-          const mcp = mcpMarker(statuses.get(MCP_KEY), theme);
           // Red when the cwd's repo is not the linked context's scope: the
           // session was created in another repo than its context's.
           const address = currentContext(ctx.sessionManager.getBranch());
@@ -176,13 +164,11 @@ export function registerFooter(pi: ExtensionAPI, thresholds: (ctx: HasSession) =
           const drifted = repo !== undefined && repo !== scopeOf(address!);
           const speaking = speechActive(statuses.get(SPEECH_STATUS_KEY));
           const left1 = drifted ? theme.fg("error", pwd) : dim(pwd);
-          // Marker sits in front of the (provider) model part.
-          const pre = mcp ? `${mcp} ` : "";
-          const right1 = pre + dim(withProvider);
+          const right1 = dim(withProvider);
           const line1 =
             visibleWidth(left1) + 2 + visibleWidth(right1) <= width
               ? joinLR(left1, right1, width)
-              : joinLR(left1, pre + dim(modelText), width);
+              : joinLR(left1, dim(modelText), width);
 
           // Line 2: tokens cost context statuses    ...    plan-usage
           const totalIn = totals.input + totals.cacheRead + totals.cacheWrite;
@@ -205,7 +191,7 @@ export function registerFooter(pi: ExtensionAPI, thresholds: (ctx: HasSession) =
           const others = Array.from(statuses.entries())
             .filter(
               ([k]) =>
-                k !== RIGHT_STATUS_KEY && k !== MCP_KEY && k !== SPEECH_STATUS_KEY && k !== SESSION_KEY,
+                k !== RIGHT_STATUS_KEY && k !== SPEECH_STATUS_KEY && k !== SESSION_KEY,
             )
             .sort(([a], [b]) => a.localeCompare(b))
             .map(([k, t]) => styleStatus(k, sanitizeStatusText(t), theme));
