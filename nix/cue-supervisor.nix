@@ -8,6 +8,7 @@ let
       let
         rel = pkgs.lib.removePrefix (toString ../src + "/") (toString path);
         clientFiles = [
+          "lib/worktree-paths.ts"
           "pi/lib/agent-env.ts"
           "pi/lib/cue-agent-compat.ts"
           "pi/lib/delegate-helpers.ts"
@@ -19,7 +20,7 @@ let
       && (
         rel == "supervisor"
         || pkgs.lib.hasPrefix "supervisor/" rel
-        || (type == "directory" && (rel == "pi" || rel == "pi/lib"))
+        || (type == "directory" && (rel == "lib" || rel == "pi" || rel == "pi/lib"))
         || builtins.elem rel clientFiles
       );
   };
