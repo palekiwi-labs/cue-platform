@@ -1,7 +1,7 @@
 # cue-platform
 
 The cue-centered agent environment: the tools inside cast containers,
-and cast with its terminal UI on the host.
+and cast on the host.
 
 cue-platform ships in three parts:
 
@@ -9,12 +9,9 @@ cue-platform ships in three parts:
   cue-review, cue-recall, the container tmux (with its window
   picker) and the nvf-based nvim. `packages.<system>.default` bundles all of them; each
   is also exported on its own.
-- **The host tools**: cast (re-exported from the cast flake) and
-  cast-tui (`cast-tui/`), the terminal UI that bare `cast` opens; it
-  lists cast instances and hosts the GitHub PR picker (see
-  `cast-tui/README.md`).
-  `packages.<system>.host` bundles both; each is also exported on its
-  own.
+- **The host tools**: cast, re-exported from the cast flake and also
+  exported on its own as `packages.<system>.cast`.
+  `packages.<system>.host` bundles it.
 - **The pi package** (this repository: `extensions/`, `src/pi/`,
   `skills/`, `prompts/`) adds cue integration to pi. It is installed with
   pi's own package manager, not through nix.
@@ -69,9 +66,8 @@ pi update --extension git:github.com/palekiwi-labs/cue-platform
 
 ### 3. Host tools
 
-Install `inputs.cue-platform.packages.${system}.host` on the host (for
-example in home-manager's `home.packages`). It provides `cast` and
-`cast-tui`; running `cast` with no command opens cast-tui.
+Install `inputs.cue-platform.packages.${system}.cast` on the host (for
+example in home-manager's `home.packages`).
 
 ## Developing cue-platform
 
@@ -252,7 +248,7 @@ log writes) to NATS; see `hooks/README.md` for the message and install.
 ```sh
 nix flake check
 nix build .#default --no-link
-nix build .#host --no-link   # also runs the cast-tui tests
+nix build .#host --no-link
 nix develop --command bun install --frozen-lockfile
 nix develop --command bun run typecheck
 nix develop --command bun test ./src

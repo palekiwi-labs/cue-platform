@@ -40,11 +40,10 @@
             cast
             ;
         };
-        # Host side: cast and its TUI. Kept out of the container bundle.
+        # Host side: cast. Kept out of the container bundle.
         station = import ./nix/station.nix { inherit pkgs; };
         host = {
           inherit (cast.packages.${system}) cast;
-          cast-tui = import ./nix/cast-tui.nix { inherit pkgs; };
         };
       in
       {
