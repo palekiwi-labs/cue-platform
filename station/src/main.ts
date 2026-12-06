@@ -48,6 +48,8 @@ import { ActivityView } from "./activity-view.js";
 import { type ActivityFeed, followActivity } from "./activity-source.js";
 import { repoLabel } from "./activity.js";
 import { loadWalkthrough, loadWalkthroughSources, WalkthroughView } from "./walkthrough.js";
+import { listWorktrees, openTmuxWindow } from "./worktrees-source.js";
+import { type WorktreeRow, WorktreesView, worktreeRows } from "./worktrees.js";
 
 let contextOverride: string | null = null;
 
@@ -67,8 +69,8 @@ function usage(code: number): never {
   out("       station walkthrough-save --repo <path> --pr <n> --base <sha> --head <sha> <file>");
   out("                                validate a walkthrough file and save it to review-pr-N");
   out("");
-  out("  --activity         start the home screen on the git activity tab");
-  out("  --all-repos        show git activity of all repositories, not only this one");
+  out("  --activity         open the git activity view instead of the home screen");
+  out("  --all-repos        with --activity, show git activity of all repositories");
   out("  --context <slug>   cue context for submitted comment rounds of non-PR reviews (default review-<branch-slug>; PR reviews always use review-pr-N)");
   process.exit(code);
 }
@@ -462,12 +464,20 @@ function showActivity(cwd: string, allRepos: boolean): void {
   router.tui.start();
 }
 
-function showPrs(repo: string, home: HomeOptions): void {
+function showPrs(repo: string): void {
   const router = new Router();
   let busy = false;
   const source = new PrsSource(repoSlug(repo).toLowerCase());
   const toList = (): void => router.show(tabs);
   const chosen = new Map<string, string>();
+  const loadWorktrees = (): WorktreeRow[] => worktreeRows(repo, listWorktrees(repo));
+  const openWorktree = (row: WorktreeRow): void => {
+    try {
+      router.show(changesView(router, fromRange(row.path, undefined), toList, "back"));
+    } catch (e) {
+      router.showPopup({ title: "open", text: errText(e), error: true, footer: "any key" }, true);
+    }
+  };
   const open = async (pr: PrSummary): Promise<void> => {
     if (busy) return;
     busy = true;
@@ -567,23 +577,28 @@ function showPrs(repo: string, home: HomeOptions): void {
     }
     router.tui.requestRender();
   });
-  let activity: ActivityTab | null = null;
+  const worktrees = new WorktreesView({
+    repo: repoSlug(repo),
+    onQuit: () => quit(),
+    onOpen: openWorktree,
+    onRefresh: loadWorktrees,
+    onCopy: (text) => process.stdout.write(osc52(text)),
+    onShell: openTmuxWindow,
+  });
+  try {
+    worktrees.setRows(loadWorktrees());
+  } catch (e) {
+    worktrees.setNote(errText(e));
+  }
   const quit = (): void => {
     live.dispose();
     statuses.dispose();
-    void Promise.allSettled([source.client.close(), activity?.close()]).finally(() => router.quit());
+    void Promise.allSettled([source.client.close()]).finally(() => router.quit());
   };
   const tabs = new TabsScreen([
+    { label: "worktrees", screen: () => worktrees },
     { label: "prs", screen: () => list },
-    {
-      label: "activity",
-      screen: () => {
-        activity = activityTab(router, repo, repoSlug(repo), home.allRepos, quit);
-        return activity.view;
-      },
-    },
   ]);
-  if (home.activity) tabs.select(1);
   router.show(tabs);
   router.tui.start();
   void live.start();
@@ -612,11 +627,12 @@ async function resolve(args: string[], home: HomeOptions): Promise<Target> {
   if (extra !== undefined) usage(2);
   const homeFlags = home.activity || home.allRepos;
   if (cmd === undefined) {
+    if (homeFlags) return { activity: process.cwd() };
     const repo = prRepo(process.cwd());
     if (repo !== null) return { prs: repo };
-    return homeFlags ? { activity: process.cwd() } : fromRange(process.cwd(), undefined);
+    return fromRange(process.cwd(), undefined);
   }
-  if (homeFlags && (cmd !== "prs" || arg !== undefined)) usage(2);
+  if (homeFlags) usage(2);
   if (cmd === "branch" && arg === undefined) return fromRange(process.cwd(), undefined);
   if (cmd === "prs" && arg === undefined) {
     const repo = prRepo(process.cwd());
@@ -702,6 +718,6 @@ export async function main(): Promise<void> {
     process.exit(1);
   }
   if ("activity" in target) showActivity(target.activity, home.allRepos);
-  else if ("prs" in target) showPrs(target.prs, home);
+  else if ("prs" in target) showPrs(target.prs);
   else showReview(target);
 }
