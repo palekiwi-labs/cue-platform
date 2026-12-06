@@ -144,7 +144,6 @@ describe("command registration", () => {
       "cue:trail",
       "cue:views",
       "label",
-      "mcp-cast",
       "resume-open",
       "review:miss",
       "review:run",

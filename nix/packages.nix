@@ -5,7 +5,6 @@
   pkgs,
   nvf,
   cue,
-  cast,
 }:
 let
   system = pkgs.stdenv.hostPlatform.system;
@@ -17,7 +16,6 @@ in
   # Called by the pi cue-recall tool; resolves scope through cue.
   cue-recall = import ./cue-recall { inherit pkgs; };
   inherit (cue.packages.${system}) cue cue-agent;
-  inherit (cast.packages.${system}) cast-mcp-client;
   nvim = import ./nvim { inherit pkgs nvf; };
 }
 // import ./tmux { inherit pkgs; }

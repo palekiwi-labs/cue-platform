@@ -20,7 +20,6 @@ import { registerSessionMenus } from "./commands/session-menus"
 import { registerTurnSummary } from "./commands/turn-summary"
 import { registerTurnReader } from "./commands/turn-reader"
 import { registerThresholdsCommand } from "./commands/thresholds"
-import { registerMcpCastAdapter } from "./mcp"
 import { registerSessionNaming } from "./session-name"
 import { registerInjectFlag } from "./inject-flag"
 import { registerConfig } from "./lib/config"
@@ -55,7 +54,6 @@ import { delegateTool, supervisorStatusTool } from "./tools/delegate"
  * Cue integration for the pi harness.
  *
  * Registers the cue tools (thin bridges over the CLI), orientation commands, and
- * exposes the cast MCP server's tools as generated `mcp-cast_*` tools.
  * Injects the full cue skill into every session's system prompt.
  * Installed via the repo-root `package.json` `pi` manifest.
  */
@@ -106,7 +104,6 @@ export default function cuePlatform(pi: ExtensionAPI): void {
   registerFooter(pi, thresholdsOf)
   registerTmuxLevel(pi, thresholdsOf)
   registerWelcomeHeader(pi)
-  registerMcpCastAdapter(pi)
   registerCueSkillInjection(pi)
   registerInjectionRenderer(pi)
   registerResponseStyle(pi)
