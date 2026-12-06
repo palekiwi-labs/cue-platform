@@ -1,4 +1,4 @@
-import type { ExtensionAPI, ExtensionContext } from "@earendil-works/pi-coding-agent"
+import { copyToClipboard, type ExtensionAPI, type ExtensionContext } from "@earendil-works/pi-coding-agent"
 import { matchesKey } from "@earendil-works/pi-tui"
 import { releaseBackdrop, showBackdrop } from "../lib/backdrop"
 import { currentContext } from "../lib/current-context"
@@ -21,6 +21,8 @@ export const LINK_KEY = "l"
 export const EDIT_KEY = "e"
 /** Reader key that opens the status picker for the highlighted task. */
 export const STATUS_KEY = "s"
+/** Reader key that copies the highlighted task's canonical address. */
+export const COPY_KEY = "y"
 /** Open the task reader. */
 export const TASKS_SHORTCUT = "alt+t"
 
@@ -38,10 +40,24 @@ export type TaskLinker = (ctx: ExtensionContext, address: string) => Promise<str
 /** Sets a task's status; resolves to what cue applied or its error. */
 export type StatusSetter = (cwd: string, address: string, status: string) => Promise<MutationResult>
 
+/** Writes text to the system clipboard; rejects when no clipboard route works. */
+export type ClipboardWriter = (text: string) => Promise<void>
+
+/** Copy a task address to the clipboard; resolves to the message to flash. */
+export async function copyAddress(address: string, copy: ClipboardWriter): Promise<string> {
+  try {
+    await copy(address)
+    return `copied ${address}`
+  } catch (e) {
+    return `copy failed: ${e instanceof Error ? e.message : String(e)}`
+  }
+}
+
 interface ReaderDeps {
   load: ArtifactLoader
   link: TaskLinker
   setStatus: StatusSetter
+  copy: ClipboardWriter
 }
 
 let deps: ReaderDeps | undefined
@@ -49,7 +65,7 @@ let deps: ReaderDeps | undefined
 /** Open the task reader on the session's linked context. */
 export async function openTaskReader(ctx: ExtensionContext): Promise<void> {
   if (!ctx.hasUI || !deps) return
-  const { load, link, setStatus } = deps
+  const { load, link, setStatus, copy } = deps
   const context = currentContext(ctx.sessionManager.getBranch())
   if (!context) {
     ctx.ui.notify("cue: link a context first", "warning")
@@ -99,6 +115,12 @@ export async function openTaskReader(ctx: ExtensionContext): Promise<void> {
           else if (matchesKey(data, "end") || data === "G") details ? reader.moveLink(Infinity) : reader.bottom()
           else if (matchesKey(data, VIEW_KEY)) reader.toggleView()
           else if (data === STATUS_KEY) reader.openPicker()
+          else if (data === COPY_KEY && task) {
+            void copyAddress(task.address, copy).then((flash) => {
+              reader.showFlash(flash)
+              tui.requestRender()
+            })
+          }
           else if (data === EDIT_KEY) {
             const link = details ? reader.currentLink() : undefined
             if (details && link && !link.known) reader.showFlash(`not found: ${link.name}`)
@@ -151,8 +173,9 @@ export function registerTaskReader(
     }
   },
   setStatus: StatusSetter = (cwd, address, status) => updateStatus(cwd, address, status),
+  copy: ClipboardWriter = copyToClipboard,
 ): void {
-  deps = { load, link, setStatus }
+  deps = { load, link, setStatus, copy }
   pi.registerCommand("cue:tasks", {
     description: "Read the tasks of the linked context",
     handler: async (_args, ctx) => openTaskReader(ctx),
