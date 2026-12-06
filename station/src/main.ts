@@ -48,7 +48,7 @@ import { ActivityView } from "./activity-view.js";
 import { type ActivityFeed, followActivity } from "./activity-source.js";
 import { repoLabel } from "./activity.js";
 import { loadWalkthrough, loadWalkthroughSources, WalkthroughView } from "./walkthrough.js";
-import { listWorktrees } from "./worktrees-source.js";
+import { listWorktrees, openTmuxWindow } from "./worktrees-source.js";
 import { type WorktreeRow, WorktreesView, worktreeRows } from "./worktrees.js";
 
 let contextOverride: string | null = null;
@@ -582,6 +582,8 @@ function showPrs(repo: string): void {
     onQuit: () => quit(),
     onOpen: openWorktree,
     onRefresh: loadWorktrees,
+    onCopy: (text) => process.stdout.write(osc52(text)),
+    onShell: openTmuxWindow,
   });
   try {
     worktrees.setRows(loadWorktrees());

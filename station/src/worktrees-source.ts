@@ -1,3 +1,4 @@
+import { spawnSync } from "node:child_process";
 import { run } from "./git.js";
 
 export interface WorktreeEntry {
@@ -39,4 +40,10 @@ export function parseWorktrees(porcelain: string): WorktreeEntry[] {
 
 export function listWorktrees(repo: string): WorktreeEntry[] {
   return parseWorktrees(run(repo, ["worktree", "list", "--porcelain"]));
+}
+
+export function openTmuxWindow(path: string, name: string, env: NodeJS.ProcessEnv = process.env): void {
+  if (env.TMUX === undefined || env.TMUX === "") throw new Error("not inside tmux");
+  const res = spawnSync("tmux", ["new-window", "-c", path, "-n", name], { encoding: "utf8" });
+  if (res.status !== 0) throw new Error((res.stderr || res.error?.message || "tmux new-window failed").trim());
 }

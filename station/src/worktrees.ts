@@ -90,6 +90,8 @@ export interface WorktreesOptions {
   onQuit: () => void;
   onOpen: (row: WorktreeRow) => void;
   onRefresh: () => WorktreeRow[];
+  onCopy: (text: string) => void;
+  onShell: (path: string, name: string) => void;
 }
 
 export class WorktreesView implements Component {
@@ -141,6 +143,27 @@ export class WorktreesView implements Component {
     }
   }
 
+  private act(verb: string, run: (row: WorktreeRow) => string): void {
+    const row = this.selected();
+    if (row === undefined) {
+      this.notice = { text: `${verb} failed: no worktree selected`, error: true };
+      return;
+    }
+    try {
+      this.notice = { text: run(row), error: false };
+    } catch (e) {
+      this.notice = { text: `${verb} failed: ${e instanceof Error ? e.message : String(e)}`, error: true };
+    }
+  }
+
+  private copy(text: (row: WorktreeRow) => string): void {
+    this.act("copy", (row) => {
+      const value = text(row);
+      this.opts.onCopy(value);
+      return `copied ${value}`;
+    });
+  }
+
   handleInput(data: string): void {
     this.notice = null;
     switch (data) {
@@ -173,6 +196,18 @@ export class WorktreesView implements Component {
       case "R":
       case "r":
         this.refresh();
+        return;
+      case "y":
+        this.copy((row) => row.branch ?? row.head);
+        return;
+      case "p":
+        this.copy((row) => row.path);
+        return;
+      case "t":
+        this.act("shell", (row) => {
+          this.opts.onShell(row.path, rowLabel(row));
+          return `opened tmux window ${rowLabel(row)}`;
+        });
         return;
       case "\r":
       case "o": {
@@ -223,7 +258,7 @@ export class WorktreesView implements Component {
     while (body.length < bodyH) body.push("");
     out.push(...body);
 
-    const keys = ` ${C.text}j/k${C.dim} move  ${C.text}enter${C.dim} open  ${C.text}R${C.dim} refresh  ${C.text}q${C.dim} quit`;
+    const keys = ` ${C.text}j/k${C.dim} move  ${C.text}enter${C.dim} open  ${C.text}y${C.dim} copy branch  ${C.text}p${C.dim} copy path  ${C.text}t${C.dim} tmux window  ${C.text}R${C.dim} refresh  ${C.text}q${C.dim} quit`;
     const pos = this.rows.length > 0 ? `${this.cursor + 1}/${this.rows.length} ` : "";
     const room = Math.max(1, width - pos.length - 2);
     const left = this.notice === null ? keys : ` ${this.notice.error ? C.del : C.add}${this.notice.text}`;

@@ -5,7 +5,7 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { test } from "node:test";
 import { rowLabel, rowTag, sortByLastCommit, type WorktreeRow, WorktreesView, worktreeRows } from "../src/worktrees.js";
-import { listWorktrees, parseWorktrees } from "../src/worktrees-source.js";
+import { listWorktrees, openTmuxWindow, parseWorktrees } from "../src/worktrees-source.js";
 
 const PORCELAIN = `worktree /home/pl/code/acme/widgets
 HEAD 1111111111111111111111111111111111111111
@@ -122,6 +122,8 @@ test("the view keeps the selected worktree across a refresh and opens it on ente
       refreshes++;
       return rows;
     },
+    onCopy: () => {},
+    onShell: () => {},
   });
   view.setRows(rows);
   view.handleInput("j");
@@ -146,7 +148,7 @@ test("the root is pinned on top, the rest sort by last commit, newest first", ()
 });
 
 test("render aligns columns, bolds the root branch and omits paths and zero counts", () => {
-  const view = new WorktreesView({ repo: "acme/widgets", onQuit: () => {}, onOpen: () => {}, onRefresh: () => [] });
+  const view = new WorktreesView({ repo: "acme/widgets", onQuit: () => {}, onOpen: () => {}, onRefresh: () => [], onCopy: () => {}, onShell: () => {} });
   const def = { ref: "origin/master", source: "default" as const };
   view.setRows([
     { ...row("/home/pl/code/acme/widgets", "trunk", true), base: { ref: "dev", source: "config" }, ahead: 0 },
@@ -172,6 +174,44 @@ test("render aligns columns, bolds the root branch and omits paths and zero coun
   assert.equal(featX.trimEnd().length, longer.trimEnd().length);
   assert.equal(featX.indexOf("↑1") + 2, longer.indexOf("↑12") + 3);
   assert.equal(root.indexOf("dev"), featX.indexOf("master"));
-  assert.match(text, /j\/k move\s+enter open\s+R refresh\s+q quit/);
+  assert.match(text, /j\/k move\s+enter open\s+y copy branch\s+p copy path\s+t tmux window\s+R refresh\s+q quit/);
   assert.match(text, /1\/3/);
+});
+
+test("y copies the branch or detached sha, p the path, t opens a tmux window, with notices", () => {
+  const copied: string[] = [];
+  const shells: [string, string][] = [];
+  let failShell = false;
+  const view = new WorktreesView({
+    repo: "acme/widgets",
+    onQuit: () => {},
+    onOpen: () => {},
+    onRefresh: () => [],
+    onCopy: (t) => copied.push(t),
+    onShell: (path, name) => {
+      if (failShell) throw new Error("not inside tmux");
+      shells.push([path, name]);
+    },
+  });
+  const plain = (): string => view.render(200).join("\n").replace(/\x1b\[[0-9;]*m/g, "");
+  view.setRows([row("/w/feat/x", "feat/x"), row("/w/detached", null)]);
+  view.handleInput("y");
+  view.handleInput("p");
+  view.handleInput("t");
+  assert.match(plain(), /opened tmux window feat\/x/);
+  view.handleInput("j");
+  view.handleInput("y");
+  assert.match(plain(), /copied 2{40}/);
+  assert.deepEqual(copied, ["feat/x", "/w/feat/x", "2".repeat(40)]);
+  assert.deepEqual(shells, [["/w/feat/x", "feat/x"]]);
+  failShell = true;
+  view.handleInput("t");
+  assert.match(plain(), /shell failed: not inside tmux/);
+  view.setRows([]);
+  view.handleInput("y");
+  assert.match(plain(), /copy failed: no worktree selected/);
+});
+
+test("openTmuxWindow refuses outside tmux", () => {
+  assert.throws(() => openTmuxWindow("/tmp", "x", {}), /not inside tmux/);
 });
