@@ -21,7 +21,7 @@ export const LINK_KEY = "l"
 export const EDIT_KEY = "e"
 /** Reader key that opens the status picker for the highlighted task. */
 export const STATUS_KEY = "s"
-/** Reader key that copies the highlighted task's canonical address. */
+/** Reader key that copies the canonical address of the highlighted task or link. */
 export const COPY_KEY = "y"
 /** Open the task reader. */
 export const TASKS_SHORTCUT = "alt+t"
@@ -43,7 +43,7 @@ export type StatusSetter = (cwd: string, address: string, status: string) => Pro
 /** Writes text to the system clipboard; rejects when no clipboard route works. */
 export type ClipboardWriter = (text: string) => Promise<void>
 
-/** Copy a task address to the clipboard; resolves to the message to flash. */
+/** Copy a canonical address to the clipboard; resolves to the message to flash. */
 export async function copyAddress(address: string, copy: ClipboardWriter): Promise<string> {
   try {
     await copy(address)
@@ -115,8 +115,9 @@ export async function openTaskReader(ctx: ExtensionContext): Promise<void> {
           else if (matchesKey(data, "end") || data === "G") details ? reader.moveLink(Infinity) : reader.bottom()
           else if (matchesKey(data, VIEW_KEY)) reader.toggleView()
           else if (data === STATUS_KEY) reader.openPicker()
-          else if (data === COPY_KEY && task) {
-            void copyAddress(task.address, copy).then((flash) => {
+          else if (data === COPY_KEY) {
+            const address = (details ? reader.currentLink() : task)?.address
+            if (address) void copyAddress(address, copy).then((flash) => {
               reader.showFlash(flash)
               tui.requestRender()
             })
