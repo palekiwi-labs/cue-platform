@@ -1,0 +1,149 @@
+import assert from "node:assert/strict";
+import { execFileSync } from "node:child_process";
+import { mkdtempSync, writeFileSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
+import { test } from "node:test";
+import { displayPath, rowLabel, rowTag, type WorktreeRow, WorktreesView, worktreeRows } from "../src/worktrees.js";
+import { listWorktrees, parseWorktrees } from "../src/worktrees-source.js";
+
+const PORCELAIN = `worktree /home/pl/code/acme/widgets
+HEAD 1111111111111111111111111111111111111111
+branch refs/heads/master
+
+worktree /home/pl/worktrees/acme/widgets/feat/x
+HEAD 2222222222222222222222222222222222222222
+branch refs/heads/feat/x
+
+worktree /home/pl/worktrees/acme/widgets/review
+HEAD 3333333333333333333333333333333333333333
+detached
+locked
+
+worktree /home/pl/code/acme/widgets/worktrees/gone
+HEAD 4444444444444444444444444444444444444444
+branch refs/heads/gone
+prunable gitdir file points to non-existent location
+`;
+
+test("parses porcelain records: the main worktree first, detached, locked and prunable", () => {
+  const rows = parseWorktrees(PORCELAIN);
+  assert.deepEqual(
+    rows.map((r) => [r.path, r.branch, r.head.slice(0, 1), r.root, r.detached, r.locked, r.prunable]),
+    [
+      ["/home/pl/code/acme/widgets", "master", "1", true, false, false, false],
+      ["/home/pl/worktrees/acme/widgets/feat/x", "feat/x", "2", false, false, false, false],
+      ["/home/pl/worktrees/acme/widgets/review", null, "3", false, true, true, false],
+      ["/home/pl/code/acme/widgets/worktrees/gone", "gone", "4", false, false, false, true],
+    ],
+  );
+});
+
+function fixture(): { dir: string; git: (...args: string[]) => string } {
+  const dir = mkdtempSync(join(tmpdir(), "station-worktrees-"));
+  const git = (...args: string[]): string => execFileSync("git", ["-C", dir, ...args], { encoding: "utf8" }).trim();
+  git("init", "-q", "-b", "master");
+  git("config", "user.name", "t");
+  git("config", "user.email", "t@t");
+  git("remote", "add", "origin", "https://github.com/acme/widgets.git");
+  writeFileSync(join(dir, "root.txt"), "root\n");
+  git("add", "root.txt");
+  git("commit", "-q", "-m", "root");
+  git("update-ref", "refs/remotes/origin/master", "HEAD");
+  git("symbolic-ref", "refs/remotes/origin/HEAD", "refs/remotes/origin/master");
+  return { dir, git };
+}
+
+test("rows carry the base with its source, ahead/behind, dirty count and last commit", () => {
+  const { dir, git } = fixture();
+  const linked = mkdtempSync(join(tmpdir(), "station-worktrees-linked-"));
+  git("worktree", "add", "-q", "-b", "feat/x", linked, "master");
+  git("config", "branch.feat/x.base", "master");
+  writeFileSync(join(linked, "wt.txt"), "wt\n");
+  execFileSync("git", ["-C", linked, "add", "wt.txt"]);
+  execFileSync("git", ["-C", linked, "commit", "-q", "-m", "wt"]);
+  writeFileSync(join(linked, "dirty.txt"), "dirty\n");
+
+  const rows = worktreeRows(dir, listWorktrees(dir));
+  assert.equal(rows.length, 2);
+  const [root, feat] = rows as [WorktreeRow, WorktreeRow];
+  assert.equal(root.root, true);
+  assert.equal(root.branch, "master");
+  assert.deepEqual(root.base, { ref: "origin/master", source: "default" });
+  assert.equal(root.ahead, 0);
+  assert.equal(root.behind, 0);
+  assert.equal(root.dirty, 0);
+  assert.equal(feat.path, linked);
+  assert.equal(feat.root, false);
+  assert.deepEqual(feat.base, { ref: "master", source: "config" });
+  assert.equal(feat.ahead, 1);
+  assert.equal(feat.behind, 0);
+  assert.equal(feat.dirty, 1);
+  assert.ok(Date.parse(feat.lastCommit) > 0);
+});
+
+function row(path: string, branch: string | null, root = false): WorktreeRow {
+  return {
+    path,
+    branch,
+    head: "2222222222222222222222222222222222222222",
+    root,
+    detached: branch === null,
+    locked: false,
+    prunable: false,
+    base: { ref: "master", source: "config" },
+    ahead: 1,
+    behind: 0,
+    dirty: 0,
+    lastCommit: new Date().toISOString(),
+  };
+}
+
+test("labels: branch name, short sha when detached, root/prunable/locked tags, home-shortened path", () => {
+  assert.equal(rowLabel(row("/a", "feat/x")), "feat/x");
+  assert.equal(rowLabel(row("/a", null)), "2222222");
+  assert.equal(rowTag(row("/a", "master", true)), "root");
+  assert.equal(rowTag({ ...row("/a", "gone"), prunable: true }), "prunable");
+  assert.equal(rowTag({ ...row("/a", "x"), locked: true }), "locked");
+  assert.equal(rowTag(row("/a", "x")), "");
+  assert.equal(displayPath("/home/pl/worktrees/a/b", "/home/pl"), "~/worktrees/a/b");
+  assert.equal(displayPath("/opt/x", "/home/pl"), "/opt/x");
+});
+
+test("the view keeps the selected worktree across a refresh and opens it on enter", () => {
+  const rows = [row("/r", "master", true), row("/w", "feat/x")];
+  let opened: WorktreeRow | undefined;
+  let refreshes = 0;
+  let quits = 0;
+  const view = new WorktreesView({
+    repo: "acme/widgets",
+    onQuit: () => quits++,
+    onOpen: (r) => (opened = r),
+    onRefresh: () => {
+      refreshes++;
+      return rows;
+    },
+  });
+  view.setRows(rows);
+  view.handleInput("j");
+  view.handleInput("R");
+  assert.equal(refreshes, 1);
+  assert.equal(view.selected()?.path, "/w");
+  view.handleInput("\r");
+  assert.equal(opened?.path, "/w");
+  view.handleInput("q");
+  assert.equal(quits, 1);
+});
+
+test("render lists the branch, tag, path, base, counts and age, and the key bar", () => {
+  const view = new WorktreesView({ repo: "acme/widgets", onQuit: () => {}, onOpen: () => {}, onRefresh: () => [] });
+  view.setRows([{ ...row("/home/pl/code/acme/widgets", "master", true), ahead: 0 }, { ...row("/home/pl/worktrees/acme/widgets/feat/x", "feat/x"), dirty: 2 }]);
+  const lines = view.render(140);
+  const text = lines.join("\n").replace(/\x1b\[[0-9;]*m/g, "");
+  assert.match(text, /Worktrees/);
+  assert.match(text, /acme\/widgets\s+1 linked/);
+  assert.match(text, /master\s+root\s+~\/code\/acme\/widgets\s+base master\s+↑0 ↓0\s+\d/);
+  assert.match(text, /feat\/x\s+~\/worktrees\/acme\/widgets\/feat\/x\s+base master\s+↑1 ↓0\s+\*2\s+\d/);
+  assert.match(text, /j\/k move\s+enter open\s+R refresh\s+q quit/);
+  assert.match(text, /1\/2/);
+});
