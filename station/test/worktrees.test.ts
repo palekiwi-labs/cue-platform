@@ -4,7 +4,7 @@ import { mkdtempSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { test } from "node:test";
-import { displayPath, rowLabel, rowTag, type WorktreeRow, WorktreesView, worktreeRows } from "../src/worktrees.js";
+import { rowLabel, rowTag, sortByLastCommit, type WorktreeRow, WorktreesView, worktreeRows } from "../src/worktrees.js";
 import { listWorktrees, parseWorktrees } from "../src/worktrees-source.js";
 
 const PORCELAIN = `worktree /home/pl/code/acme/widgets
@@ -66,7 +66,8 @@ test("rows carry the base with its source, ahead/behind, dirty count and last co
 
   const rows = worktreeRows(dir, listWorktrees(dir));
   assert.equal(rows.length, 2);
-  const [root, feat] = rows as [WorktreeRow, WorktreeRow];
+  const root = rows.find((r) => r.root) as WorktreeRow;
+  const feat = rows.find((r) => !r.root) as WorktreeRow;
   assert.equal(root.root, true);
   assert.equal(root.branch, "master");
   assert.deepEqual(root.base, { ref: "origin/master", source: "default" });
@@ -99,15 +100,13 @@ function row(path: string, branch: string | null, root = false): WorktreeRow {
   };
 }
 
-test("labels: branch name, short sha when detached, root/prunable/locked tags, home-shortened path", () => {
+test("labels: branch name, short sha when detached, root/prunable/locked tags", () => {
   assert.equal(rowLabel(row("/a", "feat/x")), "feat/x");
   assert.equal(rowLabel(row("/a", null)), "2222222");
   assert.equal(rowTag(row("/a", "master", true)), "root");
   assert.equal(rowTag({ ...row("/a", "gone"), prunable: true }), "prunable");
   assert.equal(rowTag({ ...row("/a", "x"), locked: true }), "locked");
   assert.equal(rowTag(row("/a", "x")), "");
-  assert.equal(displayPath("/home/pl/worktrees/a/b", "/home/pl"), "~/worktrees/a/b");
-  assert.equal(displayPath("/opt/x", "/home/pl"), "/opt/x");
 });
 
 test("the view keeps the selected worktree across a refresh and opens it on enter", () => {
@@ -135,15 +134,33 @@ test("the view keeps the selected worktree across a refresh and opens it on ente
   assert.equal(quits, 1);
 });
 
-test("render lists the branch, tag, path, base, counts and age, and the key bar", () => {
+test("rows sort by last commit, newest first", () => {
+  const at = (path: string, iso: string): WorktreeRow => ({ ...row(path, path), lastCommit: iso });
+  const sorted = sortByLastCommit([at("/old", "2026-01-01T00:00:00Z"), at("/new", "2026-03-01T00:00:00Z"), at("/mid", "2026-02-01T00:00:00Z")]);
+  assert.deepEqual(sorted.map((r) => r.path), ["/new", "/mid", "/old"]);
+});
+
+test("render aligns columns, shows the default base once and omits paths and zero counts", () => {
   const view = new WorktreesView({ repo: "acme/widgets", onQuit: () => {}, onOpen: () => {}, onRefresh: () => [] });
-  view.setRows([{ ...row("/home/pl/code/acme/widgets", "master", true), ahead: 0 }, { ...row("/home/pl/worktrees/acme/widgets/feat/x", "feat/x"), dirty: 2 }]);
-  const lines = view.render(140);
-  const text = lines.join("\n").replace(/\x1b\[[0-9;]*m/g, "");
-  assert.match(text, /Worktrees/);
-  assert.match(text, /acme\/widgets\s+1 linked/);
-  assert.match(text, /master\s+root\s+~\/code\/acme\/widgets\s+base master\s+↑0 ↓0\s+\d/);
-  assert.match(text, /feat\/x\s+~\/worktrees\/acme\/widgets\/feat\/x\s+base master\s+↑1 ↓0\s+\*2\s+\d/);
+  const def = { ref: "origin/master", source: "default" as const };
+  view.setRows([
+    { ...row("/home/pl/code/acme/widgets", "master", true), base: def, ahead: 0 },
+    { ...row("/home/pl/worktrees/acme/widgets/feat/x", "feat/x"), dirty: 2 },
+    { ...row("/home/pl/worktrees/acme/widgets/feat/longer", "feat/longer"), base: def, ahead: 12, behind: 340 },
+  ]);
+  const text = view.render(140).join("\n").replace(/\x1b\[[0-9;]*m/g, "");
+  const lines = text.split("\n");
+  assert.match(text, /acme\/widgets\s+2 linked\s+default base origin\/master/);
+  assert.doesNotMatch(text, /\/home\/pl|~\//);
+  assert.doesNotMatch(text, /↑0|↓0|\(default\)/);
+  const master = lines.find((l) => l.includes("master ") && l.includes("root")) as string;
+  const featX = lines.find((l) => l.includes("feat/x")) as string;
+  const longer = lines.find((l) => l.includes("feat/longer")) as string;
+  assert.match(featX, /feat\/x\s+\*2\s+master\s+↑1\s+\d/);
+  assert.match(longer, /feat\/longer\s+↑12\s+↓340\s+\d/);
+  assert.equal(master.trimEnd().length, featX.trimEnd().length);
+  assert.equal(featX.trimEnd().length, longer.trimEnd().length);
+  assert.equal(featX.indexOf("↑1") + 2, longer.indexOf("↑12") + 3);
   assert.match(text, /j\/k move\s+enter open\s+R refresh\s+q quit/);
-  assert.match(text, /1\/2/);
+  assert.match(text, /1\/3/);
 });

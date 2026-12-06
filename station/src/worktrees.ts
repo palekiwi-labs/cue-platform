@@ -1,5 +1,4 @@
 import { type Component, visibleWidth } from "@earendil-works/pi-tui";
-import { homedir } from "node:os";
 import { BOLD, C, fit, RESET } from "./changes.js";
 import { run } from "./git.js";
 import { age } from "./prs.js";
@@ -25,11 +24,56 @@ export function worktreeRow(repo: string, entry: WorktreeEntry): WorktreeRow {
 }
 
 export function worktreeRows(repo: string, entries: readonly WorktreeEntry[]): WorktreeRow[] {
-  return entries.map((e) => worktreeRow(repo, e));
+  return sortByLastCommit(entries.map((e) => worktreeRow(repo, e)));
 }
 
-export function displayPath(path: string, home: string = homedir()): string {
-  return path.startsWith(`${home}/`) ? `~/${path.slice(home.length + 1)}` : path;
+export function sortByLastCommit(rows: WorktreeRow[]): WorktreeRow[] {
+  const time = (r: WorktreeRow): number => Date.parse(r.lastCommit) || 0;
+  return [...rows].sort((a, b) => time(b) - time(a));
+}
+
+export function defaultBase(rows: readonly WorktreeRow[]): string | null {
+  return rows.find((r) => r.base.source === "default")?.base.ref ?? null;
+}
+
+export function rowBase(row: WorktreeRow): string {
+  return row.base.source === "config" ? row.base.ref : "";
+}
+
+export function countCell(arrow: string, n: number): string {
+  return n > 0 ? `${arrow}${n}` : "";
+}
+
+export function dirtyCell(row: WorktreeRow): string {
+  return row.dirty > 0 ? `*${row.dirty}` : "";
+}
+
+interface ColumnWidths {
+  name: number;
+  tag: number;
+  dirty: number;
+  base: number;
+  ahead: number;
+  behind: number;
+}
+
+function columnWidths(rows: readonly WorktreeRow[]): ColumnWidths {
+  const max = (f: (r: WorktreeRow) => string): number => Math.max(0, ...rows.map((r) => f(r).length));
+  return {
+    name: Math.min(48, max(rowLabel)),
+    tag: max(rowTag),
+    dirty: max(dirtyCell),
+    base: Math.min(32, max(rowBase)),
+    ahead: max((r) => countCell("↑", r.ahead)),
+    behind: max((r) => countCell("↓", r.behind)),
+  };
+}
+
+function cell(color: string, text: string, w: number, align: "left" | "right" = "left"): string {
+  if (w === 0) return "";
+  const shown = text.length > w ? `${text.slice(0, w - 1)}…` : text;
+  const pad = " ".repeat(w - shown.length);
+  return `${color}${align === "left" ? shown + pad : pad + shown}  `;
 }
 
 export function rowLabel(row: WorktreeRow): string {
@@ -144,24 +188,20 @@ export class WorktreesView implements Component {
     }
   }
 
-  private renderRow(row: WorktreeRow, selected: boolean, width: number, now: number, nameWidth: number): string {
+  private renderRow(row: WorktreeRow, selected: boolean, width: number, now: number, w: ColumnWidths): string {
     const marker = selected ? `${C.accent}▌` : " ";
     const bg = selected ? C.selBg : "";
-    const name = rowLabel(row);
-    const nameCell = `${row.branch === null ? C.dim : C.text}${name}${" ".repeat(Math.max(0, nameWidth - name.length))}`;
     const tag = rowTag(row);
-    const tagCell = tag === "" ? "" : `${tag === "root" ? C.dim : C.mod}${tag} `;
-    const base = `${C.dim}base ${C.text}${row.base.ref}${C.dim}${row.base.source === "default" ? " (default)" : ""}`;
-    const ahead = `${row.ahead > 0 ? C.add : C.dim}↑${row.ahead}`;
-    const behind = `${row.behind > 0 ? C.mod : C.dim}↓${row.behind}`;
-    const dirtyText = row.dirty > 0 ? `*${row.dirty}` : "";
-    const dirty = dirtyText === "" ? "" : `${C.mod}${dirtyText}`;
-    const right = `${base}  ${ahead} ${behind}  ${dirty}${" ".repeat(5 - dirtyText.length)}${age(row.lastCommit, now).padStart(4)} `;
-    const rightW = visibleWidth(right);
-    const leftW = 1 + nameWidth + 1 + (tag === "" ? 0 : tag.length + 1);
-    const pathRoom = width - leftW - rightW - 2;
-    const path = pathRoom > 8 ? `${C.dim}${fit(displayPath(row.path), pathRoom)} ` : "";
-    const line = `${marker}${bg}${nameCell} ${tagCell}${path}${right}`;
+    const line =
+      marker +
+      bg +
+      cell(row.branch === null ? C.dim : C.text, rowLabel(row), w.name) +
+      cell(tag === "root" ? C.dim : C.mod, tag, w.tag) +
+      cell(C.mod, dirtyCell(row), w.dirty, "right") +
+      cell(C.dim, rowBase(row), w.base) +
+      cell(C.add, countCell("↑", row.ahead), w.ahead, "right") +
+      cell(C.mod, countCell("↓", row.behind), w.behind, "right") +
+      `${C.dim}${age(row.lastCommit, now).padStart(4)}`;
     return `${bg}${fit(line, width)}${RESET}`;
   }
 
@@ -173,15 +213,17 @@ export class WorktreesView implements Component {
     const out: string[] = [];
     out.push(C.titleBg + fit(` ${C.text}${BOLD}Worktrees`, width) + RESET);
     const linked = this.rows.length - this.rows.filter((r) => r.root).length;
-    const meta = ` ${C.dim}${this.opts.repo}   ${C.text}${linked} linked${this.note === "" ? "" : `  ${C.dim}${this.note}`}`;
+    const base = defaultBase(this.rows);
+    const baseText = base === null ? "" : `   ${C.dim}default base ${C.text}${base}`;
+    const meta = ` ${C.dim}${this.opts.repo}   ${C.text}${linked} linked${baseText}${this.note === "" ? "" : `  ${C.dim}${this.note}`}`;
     out.push(C.barBg + fit(meta, width) + RESET);
 
     if (this.cursor < this.offset) this.offset = this.cursor;
     if (this.cursor >= this.offset + bodyH) this.offset = this.cursor - bodyH + 1;
-    const nameWidth = Math.min(36, Math.max(12, ...this.rows.map((r) => rowLabel(r).length)));
+    const widths = columnWidths(this.rows);
     const body: string[] = [];
     for (let i = this.offset; i < this.rows.length && body.length < bodyH; i++) {
-      body.push(this.renderRow(this.rows[i] as WorktreeRow, i === this.cursor, width, now, nameWidth));
+      body.push(this.renderRow(this.rows[i] as WorktreeRow, i === this.cursor, width, now, widths));
     }
     while (body.length < bodyH) body.push("");
     out.push(...body);
