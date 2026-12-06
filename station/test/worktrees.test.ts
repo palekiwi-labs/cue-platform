@@ -140,7 +140,7 @@ test("rows sort by last commit, newest first", () => {
   assert.deepEqual(sorted.map((r) => r.path), ["/new", "/mid", "/old"]);
 });
 
-test("render aligns columns, shows the default base once and omits paths and zero counts", () => {
+test("render aligns columns and omits paths and zero counts", () => {
   const view = new WorktreesView({ repo: "acme/widgets", onQuit: () => {}, onOpen: () => {}, onRefresh: () => [] });
   const def = { ref: "origin/master", source: "default" as const };
   view.setRows([
@@ -150,9 +150,9 @@ test("render aligns columns, shows the default base once and omits paths and zer
   ]);
   const text = view.render(140).join("\n").replace(/\x1b\[[0-9;]*m/g, "");
   const lines = text.split("\n");
-  assert.match(text, /acme\/widgets\s+2 linked\s+default base origin\/master/);
+  assert.match(text, /acme\/widgets\s+2 linked\s*$/m);
   assert.doesNotMatch(text, /\/home\/pl|~\//);
-  assert.doesNotMatch(text, /↑0|↓0|\(default\)/);
+  assert.doesNotMatch(text, /↑0|↓0|origin\/master/);
   const master = lines.find((l) => l.includes("master ") && l.includes("root")) as string;
   const featX = lines.find((l) => l.includes("feat/x")) as string;
   const longer = lines.find((l) => l.includes("feat/longer")) as string;
@@ -161,6 +161,7 @@ test("render aligns columns, shows the default base once and omits paths and zer
   assert.equal(master.trimEnd().length, featX.trimEnd().length);
   assert.equal(featX.trimEnd().length, longer.trimEnd().length);
   assert.equal(featX.indexOf("↑1") + 2, longer.indexOf("↑12") + 3);
+  assert.equal(master.indexOf("root"), featX.indexOf("master"));
   assert.match(text, /j\/k move\s+enter open\s+R refresh\s+q quit/);
   assert.match(text, /1\/3/);
 });

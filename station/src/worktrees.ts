@@ -32,12 +32,12 @@ export function sortByLastCommit(rows: WorktreeRow[]): WorktreeRow[] {
   return [...rows].sort((a, b) => time(b) - time(a));
 }
 
-export function defaultBase(rows: readonly WorktreeRow[]): string | null {
-  return rows.find((r) => r.base.source === "default")?.base.ref ?? null;
-}
-
 export function rowBase(row: WorktreeRow): string {
   return row.base.source === "config" ? row.base.ref : "";
+}
+
+export function baseCell(row: WorktreeRow): string {
+  return rowTag(row) || rowBase(row);
 }
 
 export function countCell(arrow: string, n: number): string {
@@ -50,7 +50,6 @@ export function dirtyCell(row: WorktreeRow): string {
 
 interface ColumnWidths {
   name: number;
-  tag: number;
   dirty: number;
   base: number;
   ahead: number;
@@ -61,9 +60,8 @@ function columnWidths(rows: readonly WorktreeRow[]): ColumnWidths {
   const max = (f: (r: WorktreeRow) => string): number => Math.max(0, ...rows.map((r) => f(r).length));
   return {
     name: Math.min(48, max(rowLabel)),
-    tag: max(rowTag),
     dirty: max(dirtyCell),
-    base: Math.min(32, max(rowBase)),
+    base: Math.min(32, max(baseCell)),
     ahead: max((r) => countCell("↑", r.ahead)),
     behind: max((r) => countCell("↓", r.behind)),
   };
@@ -196,11 +194,10 @@ export class WorktreesView implements Component {
       marker +
       bg +
       cell(row.branch === null ? C.dim : C.text, rowLabel(row), w.name) +
-      cell(tag === "root" ? C.dim : C.mod, tag, w.tag) +
       cell(C.mod, dirtyCell(row), w.dirty, "right") +
-      cell(C.dim, rowBase(row), w.base) +
-      cell(C.add, countCell("↑", row.ahead), w.ahead, "right") +
-      cell(C.mod, countCell("↓", row.behind), w.behind, "right") +
+      cell(tag === "" || tag === "root" ? C.dim : C.mod, baseCell(row), w.base) +
+      cell(C.dim, countCell("↑", row.ahead), w.ahead, "right") +
+      cell(C.dim, countCell("↓", row.behind), w.behind, "right") +
       `${C.dim}${age(row.lastCommit, now).padStart(4)}`;
     return `${bg}${fit(line, width)}${RESET}`;
   }
@@ -213,9 +210,7 @@ export class WorktreesView implements Component {
     const out: string[] = [];
     out.push(C.titleBg + fit(` ${C.text}${BOLD}Worktrees`, width) + RESET);
     const linked = this.rows.length - this.rows.filter((r) => r.root).length;
-    const base = defaultBase(this.rows);
-    const baseText = base === null ? "" : `   ${C.dim}default base ${C.text}${base}`;
-    const meta = ` ${C.dim}${this.opts.repo}   ${C.text}${linked} linked${baseText}${this.note === "" ? "" : `  ${C.dim}${this.note}`}`;
+    const meta = ` ${C.dim}${this.opts.repo}   ${C.text}${linked} linked${this.note === "" ? "" : `  ${C.dim}${this.note}`}`;
     out.push(C.barBg + fit(meta, width) + RESET);
 
     if (this.cursor < this.offset) this.offset = this.cursor;
