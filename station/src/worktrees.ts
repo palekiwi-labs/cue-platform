@@ -5,6 +5,8 @@ import { age } from "./prs.js";
 import { branchBase, type BranchBase } from "./source.js";
 import type { WorktreeEntry } from "./worktrees-source.js";
 
+const NORMAL = "\x1b[22m";
+
 export interface WorktreeRow extends WorktreeEntry {
   base: BranchBase;
   ahead: number;
@@ -29,15 +31,11 @@ export function worktreeRows(repo: string, entries: readonly WorktreeEntry[]): W
 
 export function sortByLastCommit(rows: WorktreeRow[]): WorktreeRow[] {
   const time = (r: WorktreeRow): number => Date.parse(r.lastCommit) || 0;
-  return [...rows].sort((a, b) => time(b) - time(a));
+  return [...rows].sort((a, b) => Number(b.root) - Number(a.root) || time(b) - time(a));
 }
 
 export function rowBase(row: WorktreeRow): string {
   return row.base.source === "config" ? row.base.ref : "";
-}
-
-export function baseCell(row: WorktreeRow): string {
-  return rowTag(row) || rowBase(row);
 }
 
 export function countCell(arrow: string, n: number): string {
@@ -50,6 +48,7 @@ export function dirtyCell(row: WorktreeRow): string {
 
 interface ColumnWidths {
   name: number;
+  tag: number;
   dirty: number;
   base: number;
   ahead: number;
@@ -60,18 +59,19 @@ function columnWidths(rows: readonly WorktreeRow[]): ColumnWidths {
   const max = (f: (r: WorktreeRow) => string): number => Math.max(0, ...rows.map((r) => f(r).length));
   return {
     name: Math.min(48, max(rowLabel)),
+    tag: max(rowTag),
     dirty: max(dirtyCell),
-    base: Math.min(32, max(baseCell)),
+    base: Math.min(32, max(rowBase)),
     ahead: max((r) => countCell("↑", r.ahead)),
     behind: max((r) => countCell("↓", r.behind)),
   };
 }
 
-function cell(color: string, text: string, w: number, align: "left" | "right" = "left"): string {
+function cell(style: string, text: string, w: number, align: "left" | "right" = "left"): string {
   if (w === 0) return "";
   const shown = text.length > w ? `${text.slice(0, w - 1)}…` : text;
   const pad = " ".repeat(w - shown.length);
-  return `${color}${align === "left" ? shown + pad : pad + shown}  `;
+  return `${style}${align === "left" ? shown + pad : pad + shown}${NORMAL}  `;
 }
 
 export function rowLabel(row: WorktreeRow): string {
@@ -80,7 +80,6 @@ export function rowLabel(row: WorktreeRow): string {
 }
 
 export function rowTag(row: WorktreeRow): string {
-  if (row.root) return "root";
   if (row.prunable) return "prunable";
   if (row.locked) return "locked";
   return "";
@@ -189,13 +188,14 @@ export class WorktreesView implements Component {
   private renderRow(row: WorktreeRow, selected: boolean, width: number, now: number, w: ColumnWidths): string {
     const marker = selected ? `${C.accent}▌` : " ";
     const bg = selected ? C.selBg : "";
-    const tag = rowTag(row);
+    const nameStyle = `${row.branch === null ? C.dim : C.text}${row.root ? BOLD : ""}`;
     const line =
       marker +
       bg +
-      cell(row.branch === null ? C.dim : C.text, rowLabel(row), w.name) +
+      cell(nameStyle, rowLabel(row), w.name) +
+      cell(C.mod, rowTag(row), w.tag) +
       cell(C.mod, dirtyCell(row), w.dirty, "right") +
-      cell(tag === "" || tag === "root" ? C.dim : C.mod, baseCell(row), w.base) +
+      cell(C.dim, rowBase(row), w.base) +
       cell(C.dim, countCell("↑", row.ahead), w.ahead, "right") +
       cell(C.dim, countCell("↓", row.behind), w.behind, "right") +
       `${C.dim}${age(row.lastCommit, now).padStart(4)}`;

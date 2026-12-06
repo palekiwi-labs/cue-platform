@@ -100,10 +100,10 @@ function row(path: string, branch: string | null, root = false): WorktreeRow {
   };
 }
 
-test("labels: branch name, short sha when detached, root/prunable/locked tags", () => {
+test("labels: branch name, short sha when detached, prunable/locked tags, none for root", () => {
   assert.equal(rowLabel(row("/a", "feat/x")), "feat/x");
   assert.equal(rowLabel(row("/a", null)), "2222222");
-  assert.equal(rowTag(row("/a", "master", true)), "root");
+  assert.equal(rowTag(row("/a", "master", true)), "");
   assert.equal(rowTag({ ...row("/a", "gone"), prunable: true }), "prunable");
   assert.equal(rowTag({ ...row("/a", "x"), locked: true }), "locked");
   assert.equal(rowTag(row("/a", "x")), "");
@@ -134,34 +134,44 @@ test("the view keeps the selected worktree across a refresh and opens it on ente
   assert.equal(quits, 1);
 });
 
-test("rows sort by last commit, newest first", () => {
-  const at = (path: string, iso: string): WorktreeRow => ({ ...row(path, path), lastCommit: iso });
-  const sorted = sortByLastCommit([at("/old", "2026-01-01T00:00:00Z"), at("/new", "2026-03-01T00:00:00Z"), at("/mid", "2026-02-01T00:00:00Z")]);
-  assert.deepEqual(sorted.map((r) => r.path), ["/new", "/mid", "/old"]);
+test("the root is pinned on top, the rest sort by last commit, newest first", () => {
+  const at = (path: string, iso: string, root = false): WorktreeRow => ({ ...row(path, path, root), lastCommit: iso });
+  const sorted = sortByLastCommit([
+    at("/old", "2026-01-01T00:00:00Z"),
+    at("/new", "2026-03-01T00:00:00Z"),
+    at("/root", "2025-01-01T00:00:00Z", true),
+    at("/mid", "2026-02-01T00:00:00Z"),
+  ]);
+  assert.deepEqual(sorted.map((r) => r.path), ["/root", "/new", "/mid", "/old"]);
 });
 
-test("render aligns columns and omits paths and zero counts", () => {
+test("render aligns columns, bolds the root branch and omits paths and zero counts", () => {
   const view = new WorktreesView({ repo: "acme/widgets", onQuit: () => {}, onOpen: () => {}, onRefresh: () => [] });
   const def = { ref: "origin/master", source: "default" as const };
   view.setRows([
-    { ...row("/home/pl/code/acme/widgets", "master", true), base: def, ahead: 0 },
+    { ...row("/home/pl/code/acme/widgets", "trunk", true), base: { ref: "dev", source: "config" }, ahead: 0 },
     { ...row("/home/pl/worktrees/acme/widgets/feat/x", "feat/x"), dirty: 2 },
     { ...row("/home/pl/worktrees/acme/widgets/feat/longer", "feat/longer"), base: def, ahead: 12, behind: 340 },
   ]);
-  const text = view.render(140).join("\n").replace(/\x1b\[[0-9;]*m/g, "");
+  const raw = view.render(140).join("\n");
+  assert.match(raw, /\x1b\[1mtrunk/);
+  assert.doesNotMatch(raw, /\x1b\[1mfeat\/x/);
+  const text = raw.replace(/\x1b\[[0-9;]*m/g, "");
   const lines = text.split("\n");
   assert.match(text, /acme\/widgets\s+2 linked\s*$/m);
   assert.doesNotMatch(text, /\/home\/pl|~\//);
   assert.doesNotMatch(text, /↑0|↓0|origin\/master/);
-  const master = lines.find((l) => l.includes("master ") && l.includes("root")) as string;
+  const root = lines.find((l) => l.includes("trunk")) as string;
   const featX = lines.find((l) => l.includes("feat/x")) as string;
   const longer = lines.find((l) => l.includes("feat/longer")) as string;
   assert.match(featX, /feat\/x\s+\*2\s+master\s+↑1\s+\d/);
   assert.match(longer, /feat\/longer\s+↑12\s+↓340\s+\d/);
-  assert.equal(master.trimEnd().length, featX.trimEnd().length);
+  assert.doesNotMatch(text, /\broot\s{2}/);
+  assert.match(root, /trunk\s+dev\s+\d/);
+  assert.equal(root.trimEnd().length, featX.trimEnd().length);
   assert.equal(featX.trimEnd().length, longer.trimEnd().length);
   assert.equal(featX.indexOf("↑1") + 2, longer.indexOf("↑12") + 3);
-  assert.equal(master.indexOf("root"), featX.indexOf("master"));
+  assert.equal(root.indexOf("dev"), featX.indexOf("master"));
   assert.match(text, /j\/k move\s+enter open\s+R refresh\s+q quit/);
   assert.match(text, /1\/3/);
 });
