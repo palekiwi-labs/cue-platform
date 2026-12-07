@@ -157,24 +157,24 @@ let
   defaultModels = {
     opus = {
       id = "9r/cc/claude-opus-5-5";
-      thinking = "medium";
+      thinking = "low";
     };
     haiku.id = "9r/cc/claude-haiku-5-5";
     neon = {
       id = "google/gemini-4-neon";
-      thinking = "medium";
+      thinking = "low";
     };
     glm = {
       id = "9ro/glm";
-      thinking = "medium";
+      thinking = "low";
     };
     flash-lite = {
       id = "google/gemini-3.5-flash-lite";
-      thinking = "medium";
+      thinking = "low";
     };
     hydrogen = {
       id = "google/gemini-4-hydrogen";
-      thinking = "medium";
+      thinking = "low";
     };
   };
 
@@ -278,7 +278,7 @@ let
       models = [ "opus" ];
       systemPromptFile = ./agents/walkthrough-preparer.md;
       tools = readOnlyTools;
-      thinking = "medium";
+      thinking = "low";
       isolated = true;
       timeoutSec = 3600;
     };
