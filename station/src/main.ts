@@ -673,6 +673,7 @@ async function prepareWalkthrough(args: string[]): Promise<void> {
 }
 
 export async function main(): Promise<void> {
+  process.title = "station";
   const args = process.argv.slice(2);
   if (args[0] === "walkthrough-save" || args[0] === "prepare-walkthrough") {
     try {
