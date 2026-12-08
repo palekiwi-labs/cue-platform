@@ -136,7 +136,7 @@ test("the view keeps the selected worktree across a refresh and opens it on ente
   assert.equal(quits, 1);
 });
 
-test("the root is pinned on top, the rest sort by last commit, newest first", () => {
+test("all rows sort by last commit, newest first, the root included", () => {
   const at = (path: string, iso: string, root = false): WorktreeRow => ({ ...row(path, path, root), lastCommit: iso });
   const sorted = sortByLastCommit([
     at("/old", "2026-01-01T00:00:00Z"),
@@ -144,10 +144,10 @@ test("the root is pinned on top, the rest sort by last commit, newest first", ()
     at("/root", "2025-01-01T00:00:00Z", true),
     at("/mid", "2026-02-01T00:00:00Z"),
   ]);
-  assert.deepEqual(sorted.map((r) => r.path), ["/root", "/new", "/mid", "/old"]);
+  assert.deepEqual(sorted.map((r) => r.path), ["/new", "/mid", "/old", "/root"]);
 });
 
-test("render aligns columns, bolds the root branch and omits paths and zero counts", () => {
+test("render aligns columns, colours the root branch light blue and omits paths and zero counts", () => {
   const view = new WorktreesView({ repo: "acme/widgets", onQuit: () => {}, onOpen: () => {}, onRefresh: () => [], onCopy: () => {}, onShell: () => {} });
   const def = { ref: "origin/master", source: "default" as const };
   view.setRows([
@@ -156,8 +156,9 @@ test("render aligns columns, bolds the root branch and omits paths and zero coun
     { ...row("/home/pl/worktrees/acme/widgets/feat/longer", "feat/longer"), base: def, ahead: 12, behind: 340 },
   ]);
   const raw = view.render(140).join("\n");
-  assert.match(raw, /\x1b\[1mtrunk/);
-  assert.doesNotMatch(raw, /\x1b\[1mfeat\/x/);
+  assert.match(raw, /\x1b\[38;2;121;192;255mtrunk/);
+  assert.doesNotMatch(raw, /\x1b\[38;2;121;192;255mfeat\/x/);
+  assert.doesNotMatch(raw, /\x1b\[1mtrunk/);
   const text = raw.replace(/\x1b\[[0-9;]*m/g, "");
   const lines = text.split("\n");
   assert.match(text, /acme\/widgets\s+2 linked\s*$/m);
@@ -214,4 +215,26 @@ test("y copies the branch or detached sha, p the path, t opens a tmux window, wi
 
 test("openTmuxWindow refuses outside tmux", () => {
   assert.throws(() => openTmuxWindow("/tmp", "x", {}), /not inside tmux/);
+});
+
+test("listWorktrees hides station snapshots and supervisor runs, keeps legacy review and user detached ones", () => {
+  const { dir, git } = fixture();
+  const home = mkdtempSync(join(tmpdir(), "station-worktrees-home-"));
+  const prev = { HOME: process.env.HOME, XDG: process.env.XDG_CACHE_HOME };
+  process.env.HOME = home;
+  delete process.env.XDG_CACHE_HOME;
+  try {
+    const key = join("local", dir);
+    const add = (path: string): void => git("worktree", "add", "-q", "--detach", path, "master");
+    add(join(home, ".cache", "station", key, "pr-7"));
+    add(join(home, ".cache", "cue", "runs", key, "run-1"));
+    add(join(dir, "worktrees", "review", "pr-8"));
+    add(join(home, "elsewhere"));
+    const paths = listWorktrees(dir).map((e) => e.path);
+    assert.deepEqual(paths.sort(), [dir, join(dir, "worktrees", "review", "pr-8"), join(home, "elsewhere")].sort());
+  } finally {
+    if (prev.HOME === undefined) delete process.env.HOME;
+    else process.env.HOME = prev.HOME;
+    if (prev.XDG !== undefined) process.env.XDG_CACHE_HOME = prev.XDG;
+  }
 });

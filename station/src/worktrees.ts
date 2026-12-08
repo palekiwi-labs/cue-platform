@@ -31,7 +31,7 @@ export function worktreeRows(repo: string, entries: readonly WorktreeEntry[]): W
 
 export function sortByLastCommit(rows: WorktreeRow[]): WorktreeRow[] {
   const time = (r: WorktreeRow): number => Date.parse(r.lastCommit) || 0;
-  return [...rows].sort((a, b) => Number(b.root) - Number(a.root) || time(b) - time(a));
+  return [...rows].sort((a, b) => time(b) - time(a));
 }
 
 export function rowBase(row: WorktreeRow): string {
@@ -223,7 +223,7 @@ export class WorktreesView implements Component {
   private renderRow(row: WorktreeRow, selected: boolean, width: number, now: number, w: ColumnWidths): string {
     const marker = selected ? `${C.accent}▌` : " ";
     const bg = selected ? C.selBg : "";
-    const nameStyle = `${row.branch === null ? C.dim : C.text}${row.root ? BOLD : ""}`;
+    const nameStyle = row.branch === null ? C.dim : row.root ? C.ren : C.text;
     const line =
       marker +
       bg +
