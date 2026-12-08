@@ -182,6 +182,15 @@ interface Body {
  * bottom of the reader. `showTurn` swaps in another turn with its own
  * comments; the header shows the turn's position when one is given.
  */
+/** Where a turn's full view was left. */
+export interface ReaderSpot {
+  all: boolean
+  focus: boolean
+  current: number
+  offset: number
+  pin: number
+}
+
 export class TurnReader implements Component {
   private offset = 0
   private pin = 0
@@ -231,6 +240,21 @@ export class TurnReader implements Component {
     this.flash = ""
     this.cache = undefined
     return true
+  }
+
+  /** Where the full view is: messages mode, focus, focused chunk and scroll. */
+  spot(): ReaderSpot {
+    const at: { current: number; offset: number; pin: number } = this.questions ?? { current: this.current, offset: this.offset, pin: this.pin }
+    return { all: this.all, focus: this.focus, current: at.current, offset: at.offset, pin: at.pin }
+  }
+
+  /** Return to a spot from `spot()`; ignored while composing or when it does not fit the turn. */
+  restore(spot: ReaderSpot): void {
+    if (this.composer || (spot.all && this.messages.length < 2)) return
+    this.questions = undefined
+    this.followed = undefined
+    ;({ all: this.all, focus: this.focus, current: this.current, offset: this.offset, pin: this.pin } = spot)
+    this.cache = undefined
   }
 
   /** Whether the displayed turn is the latest turn of the session branch. */

@@ -27,6 +27,7 @@ import {
   PREV_HEADING_KEY,
   PREV_TURN_KEY,
   QUESTIONS_KEY,
+  type ReaderSpot,
   readerWidth,
   REPLY_KEY,
   TOP_KEY,
@@ -84,6 +85,13 @@ export function nearestTurn(turns: readonly { key: string }[], all: readonly { k
   const wanted = new Set(all.slice(0, at + 1).map((t) => t.key))
   for (let i = turns.length - 1; i >= 0; i--) if (wanted.has(turns[i]!.key)) return i
   return 0
+}
+
+const spots = new Map<string, ReaderSpot>()
+
+/** Forget where each turn's reader was left. */
+export function resetReaderSpots(): void {
+  spots.clear()
 }
 
 const drafts = new Map<string, TurnComments>()
@@ -178,15 +186,24 @@ export async function openTurnReader(
         theme, getMarkdownTheme(), shown().texts, () => tui.terminal.rows, running, !!speaker, comments(),
         position(),
       )
+      const remember = () => spots.set(shown().key, reader.spot())
+      const recall = () => {
+        const spot = spots.get(shown().key)
+        if (spot) reader.restore(spot)
+      }
+      recall()
       const go = (direction: 1 | -1) => {
         const next = at + direction
         if (next < 0) return reader.showFlash("already at the first turn")
         if (next >= turns.length) return reader.showFlash("already at the latest turn")
+        remember()
         at = next
         reader.showTurn(shown().texts, comments(), position(), running && shown().latest)
+        recall()
       }
       const editorTheme = { borderColor: (s: string) => theme.fg("border", s), selectList: getSelectListTheme() }
       const close = () => {
+        remember()
         releaseBackdrop(backdrop, switchTo !== undefined)
         done()
       }

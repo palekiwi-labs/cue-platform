@@ -3,9 +3,11 @@ import { setKittyProtocolActive } from "@earendil-works/pi-tui"
 import { type ExtensionAPI, type ExtensionContext, initTheme } from "@earendil-works/pi-coding-agent"
 import type { SpeakResult } from "../speech"
 import { COPY_KEY } from "../turn-reader/reader"
-import { nearestTurn, openTurnReader, READER_SHORTCUT, setTurnEditor, type TurnEditor, READER_SPEAK_KEY, registerTurnReader } from "./turn-reader"
+import { nearestTurn, openTurnReader, resetReaderSpots, READER_SHORTCUT, setTurnEditor, type TurnEditor, READER_SPEAK_KEY, registerTurnReader } from "./turn-reader"
 
 initTheme("dark", false)
+
+afterEach(resetReaderSpots)
 
 const CTRL_U = "\x15"
 const ESC = "\x1b"
@@ -114,6 +116,7 @@ describe("speaking from the reader", () => {
     await openTurnReader(last.ctx, s1)
     expect(s1.requests).toEqual([["more"]])
 
+    resetReaderSpots()
     const all = fakeCtx(two)
     const s2 = speaker("sent")
     all.keys.push("f", "a", READER_SPEAK_KEY, "q")
@@ -317,6 +320,21 @@ describe("chunk comments in the reader", () => {
     other.keys.push("q")
     await openTurnReader(other.ctx)
     expect(hasLine(other.rendered(), "┃ kept")).toBe(false)
+  })
+
+  test("reopening the same turn restores the focused chunk, not a new turn", async () => {
+    const branch = commentTurn()
+    const first = fakeCtx(branch)
+    first.keys.push("j", "q")
+    await openTurnReader(first.ctx)
+    const again = fakeCtx(branch)
+    again.keys.push("c", ...chars("x"), ENTER, ENTER)
+    await openTurnReader(again.ctx)
+    expect(again.editor.text).toBe("> two\n\nx")
+    const other = fakeCtx(commentTurn())
+    other.keys.push("c", ...chars("x"), ENTER, ENTER)
+    await openTurnReader(other.ctx)
+    expect(other.editor.text).toBe("> one\n\nx")
   })
 
   test("esc cancels composing without closing; c resumes the unsaved text", async () => {
