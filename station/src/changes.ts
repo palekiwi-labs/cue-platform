@@ -1,6 +1,6 @@
 import { randomUUID } from "node:crypto";
 import { type Component, matchesKey, stripTerminalSequences, truncateToWidth, visibleWidth, wrapTextWithAnsi } from "@earendil-works/pi-tui";
-import { buildTree, isTestPath, middleTruncate, treeOrder, type TreeRow } from "./file-tree.js";
+import { buildTree, middleTruncate, treeOrder, type TreeRow } from "./file-tree.js";
 import type { Packet, PacketChunk, PacketFile } from "./packet.js";
 import { type Highlights, untab } from "./highlight.js";
 import type { DiffRoundComment } from "./round.js";
@@ -1145,11 +1145,7 @@ export class ChangesView implements Component {
       const pad = " ".repeat(Math.max(1, w - 5 - indent.length - visibleWidth(name) - counts.length));
       const base = on ? C.selBg : "";
       const marker = on ? `${C.accent}▎` : " ";
-      const pathStyle = on
-        ? `${C.text}${BOLD}`
-        : this.fileFolded(row.index) || isTestPath(f.path)
-          ? C.faint
-          : C.text;
+      const pathStyle = on ? `${C.text}${BOLD}` : this.fileFolded(row.index) ? C.faint : C.text;
       const line = `${marker}${indent}${statusLetter(f)} ${pathStyle}${name}${RESET}${base}${pad}${C.dim}${counts}`;
       out.push(base + fit(line, w) + RESET);
     }

@@ -58,14 +58,6 @@ export function treeOrder(paths: string[]): number[] {
   return buildTree(paths).flatMap((r) => (r.kind === "file" ? [r.index] : []));
 }
 
-const TEST_DIR = /(^|\/)(test|tests|spec|specs|__tests__)\//;
-const TEST_FILE = /([._-](test|spec)\.[^/]+$)|(^|\/)test_[^/]+$/;
-
-/** Whether a path looks like a test or spec file. */
-export function isTestPath(path: string): boolean {
-  return TEST_DIR.test(path) || TEST_FILE.test(path);
-}
-
 /** Shortens text to width by cutting its middle. */
 export function middleTruncate(text: string, width: number): string {
   if (text.length <= width) return text;
