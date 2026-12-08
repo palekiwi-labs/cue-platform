@@ -1,5 +1,6 @@
 import { randomUUID } from "node:crypto";
 import { type Component, matchesKey, stripTerminalSequences, truncateToWidth, visibleWidth, wrapTextWithAnsi } from "@earendil-works/pi-tui";
+import { buildTree, middleTruncate, treeOrder, type TreeRow } from "./file-tree.js";
 import type { Packet, PacketChunk, PacketFile } from "./packet.js";
 import { type Highlights, untab } from "./highlight.js";
 import type { DiffRoundComment } from "./round.js";
@@ -133,6 +134,11 @@ export function tailPath(path: string, width: number): string {
   return "…" + path.slice(path.length - Math.max(1, width - 1));
 }
 
+function inTreeOrder(packet: Packet): Packet {
+  const files = treeOrder(packet.files.map((f) => f.path)).map((i) => packet.files[i] as PacketFile);
+  return { ...packet, files };
+}
+
 function num(n: number | null): string {
   return n === null ? "     " : String(n).padStart(5);
 }
@@ -141,6 +147,7 @@ export class ChangesView implements Component {
   private opts: ChangesOptions;
   private packet: Packet;
   private fileChunks: number[][] = [];
+  private tree: TreeRow[] = [];
   private fingerprints: string[] = [];
   private chunkFile: number[] = [];
   private folds: FoldState;
@@ -167,7 +174,7 @@ export class ChangesView implements Component {
 
   constructor(opts: ChangesOptions) {
     this.opts = opts;
-    this.packet = opts.packet;
+    this.packet = inTreeOrder(opts.packet);
     this.folds = opts.folds;
     this.comments = opts.comments;
     this.index();
@@ -197,6 +204,7 @@ export class ChangesView implements Component {
   private index(): void {
     const fileIndex = new Map(this.packet.files.map((f, i) => [f.id, i]));
     this.fileChunks = this.packet.files.map(() => []);
+    this.tree = buildTree(this.packet.files.map((f) => f.path));
     this.chunkFile = this.packet.chunks.map((c) => fileIndex.get(c.file_id) ?? 0);
     this.fingerprints = this.packet.chunks.map((c, i) => {
       const fi = fileIndex.get(c.file_id) ?? 0;
@@ -212,7 +220,7 @@ export class ChangesView implements Component {
     const fingerprint = at.chunk === null ? undefined : this.fingerprints[at.chunk];
     const same = next.packet.head_sha === this.packet.head_sha && next.packet.base_sha === this.packet.base_sha;
     this.opts = { ...this.opts, ...next };
-    this.packet = next.packet;
+    this.packet = inTreeOrder(next.packet);
     if (next.comments !== undefined) this.comments = next.comments;
     if (next.folds !== undefined) this.folds = next.folds;
     this.index();
@@ -1116,19 +1124,29 @@ export class ChangesView implements Component {
     out.push(C.barBg + fit(` ${label}${BOLD}Files${RESET}${C.barBg} ${C.dim}${files.length}`, w) + RESET);
     const listH = height - 1;
     const cur = this.sideFocus ? this.fileCursor : this.current().file;
-    if (cur < this.sidebarOffset) this.sidebarOffset = cur;
-    if (cur >= this.sidebarOffset + listH) this.sidebarOffset = cur - listH + 1;
-    for (let i = this.sidebarOffset; i < files.length && out.length < height; i++) {
-      const f = files[i] as PacketFile;
-      const on = i === cur;
+    const curRow = Math.max(0, this.tree.findIndex((r) => r.kind === "file" && r.index === cur));
+    let top = curRow;
+    while (top > 0 && this.tree[top - 1]?.kind === "dir") top--;
+    if (top < this.sidebarOffset) this.sidebarOffset = top;
+    if (curRow >= this.sidebarOffset + listH) this.sidebarOffset = curRow - listH + 1;
+    for (let r = this.sidebarOffset; r < this.tree.length && out.length < height; r++) {
+      const row = this.tree[r] as TreeRow;
+      const indent = "  ".repeat(row.depth);
+      if (row.kind === "dir") {
+        const nameW = Math.max(4, w - 2 - indent.length);
+        out.push(fit(`  ${indent}${C.dim}${middleTruncate(`${row.name}/`, nameW)}`, w) + RESET);
+        continue;
+      }
+      const f = files[row.index] as PacketFile;
+      const on = row.index === cur;
       const counts = f.binary ? "bin" : `+${f.additions} -${f.deletions}`;
-      const pathW = Math.max(4, w - 5 - counts.length);
-      const path = tailPath(f.path, pathW);
-      const pad = " ".repeat(Math.max(1, w - 4 - visibleWidth(path) - counts.length));
+      const nameW = Math.max(4, w - 6 - indent.length - counts.length);
+      const name = middleTruncate(row.name, nameW);
+      const pad = " ".repeat(Math.max(1, w - 5 - indent.length - visibleWidth(name) - counts.length));
       const base = on ? C.selBg : "";
       const marker = on ? `${C.accent}▎` : " ";
-      const pathStyle = on ? `${C.text}${BOLD}` : this.fileFolded(i) ? C.faint : C.text;
-      const line = `${marker}${statusLetter(f)} ${pathStyle}${path}${RESET}${base}${pad}${C.dim}${counts}`;
+      const pathStyle = on ? `${C.text}${BOLD}` : this.fileFolded(row.index) ? C.faint : C.text;
+      const line = `${marker}${indent}${statusLetter(f)} ${pathStyle}${name}${RESET}${base}${pad}${C.dim}${counts}`;
       out.push(base + fit(line, w) + RESET);
     }
     while (out.length < height) out.push(" ".repeat(w));
@@ -1149,7 +1167,7 @@ export class ChangesView implements Component {
     const meta = ` ${C.dim}${this.opts.subtitle}   ${C.text}${p.files.length} files  ${C.add}+${adds} ${C.del}-${dels}${this.draftSummary()}${warn}`;
     out.push(C.barBg + fit(meta, width) + RESET);
 
-    const sideW = this.sidebar && width >= 80 ? Math.min(48, Math.max(26, Math.floor(width * 0.28))) : 0;
+    const sideW = this.sidebar ? Math.min(Math.min(48, Math.max(36, Math.floor(width * 0.28))), Math.max(0, width - 21)) : 0;
     const diffW = sideW > 0 ? width - sideW - 1 : width;
     if (diffW !== this.wrapW) {
       this.wrapW = diffW;
