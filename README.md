@@ -252,3 +252,13 @@ key manager and overlay dispatch. It checks default scrolling, layout toggling
 and resizing in both fullscreen and regular modes, without GitHub or a model.
 
 Verified on `x86_64-linux` only.
+
+## Running station from a worktree
+
+`station/bin/station.js` loads `station/dist`, which is not committed, so
+run a worktree's station through its dev launcher from the repository to
+inspect (it links `node_modules` from the root checkout, rebuilds with
+`tsc`, then starts station in the current directory):
+
+    cd <repo-to-inspect>
+    ~/worktrees/palekiwi-labs/cue-platform/<branch>/station/bin/station-dev [args]
