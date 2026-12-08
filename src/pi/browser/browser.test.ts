@@ -9,7 +9,7 @@ async function setup(view: BrowserStart["view"] = "contexts", days = 30) {
   const resumed: string[] = []
   const artifactsOf: string[] = []
   const setTasks: string[] = []
-  const newSessions: { address: string; handoff?: string; task?: string }[] = []
+  const newSessions: { address: string; task?: string }[] = []
   const artifacts: ArtifactRow[] = []
   const contexts = parseContextTree(JSON.stringify({ roots: [
     { context: "fresh", scope: "o/r", last_logged_at: Math.floor(Date.now() / 1000), children: [] },
@@ -31,8 +31,8 @@ async function setup(view: BrowserStart["view"] = "contexts", days = 30) {
     resume: (s: { path: string }) => { resumed.push(s.path); return undefined },
     loadArtifacts: async (address: string) => { artifactsOf.push(address); return artifacts },
     setTask: async (address: string) => { setTasks.push(address); return undefined },
-    newSession: (address: string, _t: unknown, handoff?: string, task?: string) => {
-      newSessions.push({ address, handoff, task })
+    newSession: (address: string, _t: unknown, task?: string) => {
+      newSessions.push({ address, task })
       return undefined
     },
   } as unknown as BrowserDeps
@@ -103,7 +103,7 @@ describe("CueBrowser alt+a artifacts", () => {
     await tick()
     expect(s.setTasks).toEqual(["o/r/fresh/task/t.md"])
   })
-  test("artifacts: ctrl+s on a task starts a session on it, no hand-off", async () => {
+  test("artifacts: ctrl+s on a task starts a session on it", async () => {
     const s = await setup("artifacts", 30)
     const now = Math.floor(Date.now() / 1000)
     s.artifacts.push(
@@ -113,7 +113,7 @@ describe("CueBrowser alt+a artifacts", () => {
     await tick()
     s.browser.handleInput("\x13")
     await tick()
-    expect(s.newSessions).toEqual([{ address: "o/r/fresh", handoff: undefined, task: "o/r/fresh/task/t.md" }])
+    expect(s.newSessions).toEqual([{ address: "o/r/fresh", task: "o/r/fresh/task/t.md" }])
   })
 })
 

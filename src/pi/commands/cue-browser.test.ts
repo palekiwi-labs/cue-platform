@@ -3,21 +3,15 @@ import type { ExtensionAPI, ExtensionContext } from "@earendil-works/pi-coding-a
 import { newSession, tmuxWindowArgs } from "./cue-browser"
 
 describe("newSession here", () => {
-  const run = (note?: string, handoff?: string) => {
+  const run = (note?: string, task?: string) => {
     const sent: string[] = []
     const pi = { sendUserMessage: (m: string) => sent.push(m) } as unknown as ExtensionAPI
     const ctx = { cwd: "/w", isIdle: () => true } as unknown as ExtensionContext
-    expect(newSession(pi, ctx, "a/b/c", "here", note, handoff)).toBeUndefined()
+    expect(newSession(pi, ctx, "a/b/c", "here", note, task)).toBeUndefined()
     return sent
   }
 
-  test("passes only the selected hand-off to the inject command", () => {
-    expect(run(undefined, "a/b/c/trace/handoff-x.md")).toEqual([
-      "/resume-open new a/b/c --handoff a/b/c/trace/handoff-x.md",
-    ])
-  })
-
-  test("no hand-off: the context alone, note kept", () => {
+  test("no task: the context alone, note kept", () => {
     expect(run()).toEqual(["/resume-open new a/b/c"])
     expect(run("see run")).toEqual(["/resume-open new a/b/c see run"])
   })

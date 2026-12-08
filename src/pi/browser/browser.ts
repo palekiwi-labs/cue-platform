@@ -40,7 +40,6 @@ import {
 import { entryAddress, entryLink, fmtStamp, type LogEntry, logPreview, tracePath } from "./log"
 import { ActionMenu, actionMenuWidth, ACTIONS_KEY, type MenuSection } from "./action-menu"
 import { type Setting, SETTINGS_KEY, SettingsForm, settingsWidth } from "./settings-menu"
-import { handoffChoices, HandoffMenu, handoffMenuWidth } from "./handoff-menu"
 import { type Binding, findBinding, helpWidth, HELP_KEYS, hintText, type KeyGroup, KeyHelp } from "./keymap"
 import { contextLine, shownContexts, slugWidthFor, treeRows } from "./context-list"
 import {
@@ -121,11 +120,10 @@ export interface BrowserDeps {
   ): Promise<{ path: string } | { error: string }>
   /**
    * Start a fresh pi session with the context injected, here or in a
-   * new tmux window, with the selected hand-off (if any) injected in
-   * full, or focused on the selected task; returns an error message on
-   * failure.
+   * new tmux window, focused on the selected task (if any); returns an
+   * error message on failure.
    */
-  newSession(address: string, target: Target, handoff?: string, task?: string): string | undefined
+  newSession(address: string, target: Target, task?: string): string | undefined
   /**
    * Sessions in the browser's scopes (only the repository's when
    * `repoScope`), newest first. `onProgress` receives the rows loaded
@@ -1210,49 +1208,16 @@ export class CueBrowser implements Component {
     }
   }
 
-  /**
-   * ctrl+s: choose which of the context's hand-offs the new session
-   * starts from (newest preselected, or none), then start it. Without
-   * hand-offs the session starts at once.
-   */
-  private async onNewSession(): Promise<void> {
+  private onNewSession(): void {
     const c = this.actionContext()
     if (!c) return
-    if (this.view.kind === "artifacts") {
-      const a = this.selectedArtifact()
-      const address = a?.type === "task" ? this.selectedAddress() : undefined
-      if (address) return this.startSession(c, undefined, address)
-    }
-    this.busy = true
-    let rows: ArtifactRow[]
-    try {
-      rows = await this.deps.loadArtifacts(c.address)
-    } finally {
-      this.busy = false
-    }
-    const choices = handoffChoices(c.address, rows, Math.floor(Date.now() / 1000))
-    if (choices.length === 0) return this.startSession(c)
-    const title = `new session: ${c.slug}`
-    let handle: OverlayHandle | undefined
-    const menu = new HandoffMenu(this.theme, this.kb, title, choices, (pick) => {
-      handle?.hide()
-      this.tui.requestRender()
-      if (pick) this.startSession(c, pick.handoff)
-    })
-    const wrapped: Component = {
-      render: (w) => menu.render(w),
-      invalidate: () => menu.invalidate(),
-      handleInput: (data) => {
-        menu.handleInput(data)
-        this.tui.requestRender()
-      },
-    }
-    handle = this.tui.showOverlay(wrapped, { anchor: "center", width: handoffMenuWidth(choices, title) })
-    this.tui.requestRender()
+    const a = this.view.kind === "artifacts" ? this.selectedArtifact() : undefined
+    const task = a?.type === "task" ? this.selectedAddress() : undefined
+    this.startSession(c, task)
   }
 
-  private startSession(c: ContextRef, handoff?: string, task?: string): void {
-    const err = this.deps.newSession(c.address, this.target, handoff, task)
+  private startSession(c: ContextRef, task?: string): void {
+    const err = this.deps.newSession(c.address, this.target, task)
     if (err) return this.notify(err)
     if (this.target === "here") return this.done()
     this.notify(`started a session for ${c.slug} in tmux`)

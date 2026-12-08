@@ -89,8 +89,7 @@ export function openInTmux(path: string): string | undefined {
  * cannot call newSession, so dispatch the hidden /resume-open command,
  * whose command context can.
  * In tmux: a new window running pi with the inject command as its
- * first message. A selected hand-off is injected in full after the
- * orientation; an optional note follows both.
+ * first message. An optional note follows the orientation.
  */
 export function newSession(
   pi: ExtensionAPI,
@@ -98,10 +97,9 @@ export function newSession(
   address: string,
   target: Target,
   note?: string,
-  handoff?: string,
   task?: string,
 ): string | undefined {
-  const args = injectArgs(address, { handoff, note, task })
+  const args = injectArgs(address, { note, task })
   if (target === "tmux") {
     const inject = `/cue:context:inject ${args}`
     return tmuxWindow(slugOf(address) || "pi", ctx.cwd, `pi ${shellQuote(inject)}`)
@@ -355,8 +353,8 @@ export async function openBrowser(
         copy: copyToClipboard,
         create: (address, type, filename) =>
           createArtifact(pi, ctx.cwd, address, type, filename),
-        newSession: (address, target, handoff, task) =>
-          newSession(pi, ctx, address, target, undefined, handoff, task),
+        newSession: (address, target, task) =>
+          newSession(pi, ctx, address, target, undefined, task),
         loadSessions: (repoScope, onProgress) => loadSessions(pi, ctx.cwd, repoScope, onProgress),
         currentSession: () => ctx.sessionManager.getSessionFile(),
         currentCwd: () => {
