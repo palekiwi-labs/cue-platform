@@ -114,7 +114,7 @@ test("render fills the terminal at exact width", () => {
 
 test("the diff starts at the left edge with the file list on the right", () => {
   const { v } = view();
-  for (const [width, sideWidth] of [[100, 36], [80, 36], [180, 48], [100, 36]] as const) {
+  for (const [width, sideWidth] of [[100, 36], [80, 36], [60, 36], [180, 48], [100, 36]] as const) {
     const body = v.render(width).map(stripTerminalSequences).slice(2, -1);
     const divider = width - sideWidth - 1;
     for (const l of body) {

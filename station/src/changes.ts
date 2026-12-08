@@ -1167,7 +1167,7 @@ export class ChangesView implements Component {
     const meta = ` ${C.dim}${this.opts.subtitle}   ${C.text}${p.files.length} files  ${C.add}+${adds} ${C.del}-${dels}${this.draftSummary()}${warn}`;
     out.push(C.barBg + fit(meta, width) + RESET);
 
-    const sideW = this.sidebar && width >= 80 ? Math.min(48, Math.max(36, Math.floor(width * 0.28))) : 0;
+    const sideW = this.sidebar ? Math.min(Math.min(48, Math.max(36, Math.floor(width * 0.28))), Math.max(0, width - 21)) : 0;
     const diffW = sideW > 0 ? width - sideW - 1 : width;
     if (diffW !== this.wrapW) {
       this.wrapW = diffW;
