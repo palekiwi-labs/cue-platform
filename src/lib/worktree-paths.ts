@@ -9,6 +9,8 @@ export interface WorktreeLayout {
   stationReviews(root: string): string
   /** Supervisor run checkout directory for the repository rooted at `root`. */
   supervisorRuns(root: string): string
+  /** Whether `path` is inside a tool-owned checkout directory of the repository rooted at `root`. */
+  isToolOwned(root: string, path: string): boolean
 }
 
 /** ~/worktrees mirrors ~/code; repositories kept elsewhere get cache paths keyed by their absolute path. */
@@ -28,7 +30,14 @@ export function worktreeLayout(env: NodeJS.ProcessEnv = process.env): WorktreeLa
     },
     stationReviews: (root) => join(cache, "station", cacheKey(root)),
     supervisorRuns: (root) => join(cache, "cue", "runs", cacheKey(root)),
+    isToolOwned: (root, path) =>
+      [join(cache, "station", cacheKey(root)), join(cache, "cue", "runs", cacheKey(root))].some((dir) => within(dir, path)),
   }
+}
+
+function within(dir: string, path: string): boolean {
+  const rel = relative(dir, path)
+  return rel !== "" && rel !== ".." && !rel.startsWith(`..${sep}`) && !isAbsolute(rel)
 }
 
 function canonical(dir: string): string {
