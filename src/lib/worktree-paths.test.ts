@@ -30,4 +30,14 @@ describe("worktree layout", () => {
   test("falls back to ~/.cache without XDG_CACHE_HOME", () => {
     expect(worktreeLayout(env).stationReviews(`${home}/code/a/b`)).toBe(`${home}/.cache/station/a/b`)
   })
+
+  test("recognises tool-owned checkouts of the repository, not its siblings or the directory itself", () => {
+    const layout = worktreeLayout({ ...env, XDG_CACHE_HOME: "/cache" })
+    const root = `${home}/code/a/b`
+    expect(layout.isToolOwned(root, "/cache/station/a/b/pr-7")).toBe(true)
+    expect(layout.isToolOwned(root, "/cache/cue/runs/a/b/run-1")).toBe(true)
+    expect(layout.isToolOwned(root, "/cache/station/a/b")).toBe(false)
+    expect(layout.isToolOwned(root, "/cache/station/a/other/pr-7")).toBe(false)
+    expect(layout.isToolOwned(root, `${root}/worktrees/review/pr-7`)).toBe(false)
+  })
 })

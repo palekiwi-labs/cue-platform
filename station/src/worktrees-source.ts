@@ -1,4 +1,5 @@
 import { spawnSync } from "node:child_process";
+import { worktreeLayout } from "../../src/lib/worktree-paths.js";
 import { run } from "./git.js";
 
 export interface WorktreeEntry {
@@ -39,7 +40,11 @@ export function parseWorktrees(porcelain: string): WorktreeEntry[] {
 }
 
 export function listWorktrees(repo: string): WorktreeEntry[] {
-  return parseWorktrees(run(repo, ["worktree", "list", "--porcelain"]));
+  const entries = parseWorktrees(run(repo, ["worktree", "list", "--porcelain"]));
+  const root = entries[0]?.path;
+  if (root === undefined) return entries;
+  const layout = worktreeLayout();
+  return entries.filter((e) => e.root || !layout.isToolOwned(root, e.path));
 }
 
 export function openTmuxWindow(path: string, name: string, env: NodeJS.ProcessEnv = process.env): void {
