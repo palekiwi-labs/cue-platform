@@ -112,9 +112,21 @@ test("render fills the terminal at exact width", () => {
   assert.match(text, /function bar\(\)/);
 });
 
+test("the sidebar stays visible at narrow widths and shrinks to leave the diff room", () => {
+  const { v } = view();
+  for (const [width, sideWidth] of [[70, 36], [50, 29], [40, 19]] as const) {
+    const body = v.render(width).map(stripTerminalSequences).slice(2, -1);
+    const divider = width - sideWidth - 1;
+    for (const l of body) {
+      assert.equal(l[divider], "│", l);
+      assert.equal(visibleWidth(l), width);
+    }
+  }
+});
+
 test("the diff starts at the left edge with the file list on the right", () => {
   const { v } = view();
-  for (const [width, sideWidth] of [[100, 36], [80, 36], [60, 36], [180, 48], [100, 36]] as const) {
+  for (const [width, sideWidth] of [[100, 36], [80, 36], [180, 48], [100, 36]] as const) {
     const body = v.render(width).map(stripTerminalSequences).slice(2, -1);
     const divider = width - sideWidth - 1;
     for (const l of body) {
@@ -125,7 +137,6 @@ test("the diff starts at the left edge with the file list on the right", () => {
     assert.ok(body.some((l) => l.slice(divider + 1).includes("b.txt")));
     assert.ok(body.every((l) => !l.slice(0, divider).includes("│")));
   }
-  assert.ok(v.render(79).map(stripTerminalSequences).slice(2, -1).every((l) => !l.includes("│")));
   v.handleInput("T");
   assert.ok(v.render(100).map(stripTerminalSequences).slice(2, -1).every((l) => !l.includes("│")));
 });
