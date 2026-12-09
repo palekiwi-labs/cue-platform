@@ -845,9 +845,6 @@ export class ChangesView implements Component {
       case "\r":
         this.selectCommit(this.commitCursor);
         return;
-      case "C":
-        this.toggleCommits();
-        return;
       case "\t":
         this.paneFocus = false;
         return;
@@ -1002,10 +999,6 @@ export class ChangesView implements Component {
       case "N":
         this.showComments();
         return;
-      case "T":
-        this.sideFocus = false;
-        this.sidebar = false;
-        return;
       case "q":
       case "\x03":
         this.opts.onQuit();
@@ -1031,10 +1024,6 @@ export class ChangesView implements Component {
       case "\t":
         this.sideFocus = false;
         return;
-      case "T":
-        this.sideFocus = false;
-        this.sidebar = false;
-        return;
       case "q":
       case "\x03":
         this.opts.onQuit();
@@ -1050,12 +1039,17 @@ export class ChangesView implements Component {
       this.stepCommit(data === "]" ? 1 : -1);
       return;
     }
-    if (this.paneFocus) {
-      this.handleCommitsInput(data);
-      return;
-    }
     if (data === "C") {
       this.toggleCommits();
+      return;
+    }
+    if (data === "T") {
+      this.sidebar = !this.sidebar;
+      this.sideFocus = false;
+      return;
+    }
+    if (this.paneFocus) {
+      this.handleCommitsInput(data);
       return;
     }
     if (this.sideFocus) {
@@ -1147,9 +1141,6 @@ export class ChangesView implements Component {
       case "F":
       case "Z":
         this.foldFile();
-        return;
-      case "T":
-        this.sidebar = !this.sidebar;
         return;
       case "\t":
         if (!this.sidebar && this.commitsPane) {
