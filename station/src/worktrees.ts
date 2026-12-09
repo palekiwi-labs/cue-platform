@@ -30,11 +30,11 @@ export function worktreeRow(repo: string, entry: WorktreeEntry, fallback?: Branc
   const fail = (): void => {
     error = true;
   };
-  const base = attempt(() => branchBase(repo, entry.branch, fallback), { ref: null, source: "none" } as BranchBase, fail);
+  const base = attempt(() => branchBase(repo, entry.branch, fallback), { ref: null, source: "none", rev: null } as BranchBase, fail);
   let ahead: number | null = null;
   let behind: number | null = null;
-  if (base.ref !== null && base.source !== "broken") {
-    const ref = base.ref;
+  if (base.rev !== null) {
+    const ref = base.rev;
     const counts = attempt(
       () => run(repo, ["rev-list", "--left-right", "--count", `${ref}...${entry.head}`]).trim().split(/\s+/),
       null,
