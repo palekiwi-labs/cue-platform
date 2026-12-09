@@ -70,3 +70,33 @@ describe("cue-supervisor submit", () => {
     expect(out.stderr).toContain("usage:");
   });
 });
+
+describe("cue-supervisor status and cancel", () => {
+  function target(args: string[]) {
+    const proc = Bun.spawnSync([process.execPath, CLI, ...args], {
+      env: { PATH: process.env.PATH, CUE_NATS_URL: "nats://127.0.0.1:1" },
+      stdout: "pipe",
+      stderr: "pipe",
+    });
+    return { exitCode: proc.exitCode, stdout: proc.stdout.toString(), stderr: proc.stderr.toString() };
+  }
+
+  for (const command of ["status", "cancel"]) {
+    test(`${command} with an unreachable supervisor exits 3`, () => {
+      const out = target([command, "run", "r1"]);
+      expect(out.exitCode).toBe(3);
+      expect(out.stderr).toContain("unavailable");
+    });
+
+    test(`${command} without a target kind prints usage`, () => {
+      const out = target([command, "r1"]);
+      expect(out.exitCode).toBe(2);
+      expect(out.stderr).toContain("usage:");
+    });
+  }
+
+  test("local run and reconcile are gone", () => {
+    expect(target(["run", "spec.json"]).stderr).toContain("usage:");
+    expect(target(["reconcile"]).stderr).toContain("usage:");
+  });
+});

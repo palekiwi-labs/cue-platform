@@ -148,7 +148,7 @@ describe("owned supervisor worktrees", () => {
     const { root, runDir, record, tree, result } = setup();
     createWorktree(record);
     result();
-    const proc = Bun.spawnSync([process.execPath, join(import.meta.dir, "cli.ts"), "reconcile"], {
+    const proc = Bun.spawnSync([process.execPath, join(import.meta.dir, "test-launcher.ts"), "reconcile"], {
       env: { ...process.env, CUE_SUPERVISOR_STATE: join(root, "state"),
         DBUS_SESSION_BUS_ADDRESS: `unix:path=${join(root, "missing-bus")}`,
         XDG_RUNTIME_DIR: join(root, "missing-runtime") },

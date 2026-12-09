@@ -18,6 +18,7 @@ import {
   SupervisorError,
   type SupervisorClient,
 } from "../pi/lib/supervisor-nats";
+import type { CancelTarget } from "./cancel";
 import { parseBatchSpec, SpecError, type BatchSpec } from "./spec";
 import type { TerminationEvidence } from "./result";
 import { readJsonIfExists, runsDir, stateRoot } from "./store";
@@ -62,7 +63,31 @@ function readInput(input: string): string {
 
 function failureExit(error: SupervisorError): number {
   console.error(`${error.code}: ${error.message}`);
-  return ["invalid_request", "conflict"].includes(error.code) ? 2 : 3;
+  return ["invalid_request", "conflict", "not_found"].includes(error.code) ? 2 : 3;
+}
+
+/**
+ * `status|cancel run|batch <id>`: ask the daemon about one run or a whole
+ * batch and print its reply. Exit codes: 0 replied, 2 invalid or unknown
+ * target, 3 the supervisor was unreachable or failed.
+ */
+export async function targetCommand(operation: "status" | "cancel", target: CancelTarget): Promise<number> {
+  let client: SupervisorClient;
+  try {
+    client = await connectSupervisor();
+  } catch (error) {
+    if (error instanceof SupervisorError) return failureExit(error);
+    throw error;
+  }
+  try {
+    console.log(JSON.stringify(await client.request(operation, target), null, 2));
+    return 0;
+  } catch (error) {
+    if (error instanceof SupervisorError) return failureExit(error);
+    throw error;
+  } finally {
+    await client.close();
+  }
 }
 
 /**
