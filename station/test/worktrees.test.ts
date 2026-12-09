@@ -83,6 +83,59 @@ test("rows carry the base with its source, ahead/behind, dirty count and last co
   assert.ok(Date.parse(feat.lastCommit) > 0);
 });
 
+test("empty remote: rows render, the root has no base, linked rows count against the local default", () => {
+  const { dir, git } = fixture();
+  git("update-ref", "-d", "--no-deref", "refs/remotes/origin/HEAD");
+  git("update-ref", "-d", "refs/remotes/origin/master");
+  git("config", "init.defaultBranch", "master");
+  const linked = mkdtempSync(join(tmpdir(), "station-worktrees-linked-"));
+  git("worktree", "add", "-q", "-b", "feat/x", linked, "master");
+  writeFileSync(join(linked, "wt.txt"), "wt\n");
+  execFileSync("git", ["-C", linked, "add", "wt.txt"]);
+  execFileSync("git", ["-C", linked, "commit", "-q", "-m", "wt"]);
+  const rows = worktreeRows(dir, listWorktrees(dir));
+  assert.equal(rows.length, 2);
+  const root = rows.find((r) => r.root) as WorktreeRow;
+  const feat = rows.find((r) => !r.root) as WorktreeRow;
+  assert.deepEqual([root.base, root.ahead, root.behind, root.error], [{ ref: null, source: "none" }, null, null, false]);
+  assert.deepEqual([feat.base, feat.ahead, feat.behind], [{ ref: "master", source: "local" }, 1, 0]);
+  const view = new WorktreesView({ repo: "acme/widgets", onQuit: () => {}, onOpen: () => {}, onRefresh: () => [], onCopy: () => {}, onShell: () => {} });
+  view.setRows(rows);
+  const text = view.render(140).join("\n").replace(/\x1b\[[0-9;]*m/g, "");
+  assert.match(text, /feat\/x\s+master\s+↑1/);
+  assert.match(text, /^\W?master\s+\d/m);
+});
+
+test("nothing resolves: rows render with blank counts; a broken configured base is marked", () => {
+  const { dir, git } = fixture();
+  git("update-ref", "-d", "--no-deref", "refs/remotes/origin/HEAD");
+  git("update-ref", "-d", "refs/remotes/origin/master");
+  git("config", "init.defaultBranch", "trunk");
+  git("branch", "-q", "-m", "master", "dev");
+  const linked = mkdtempSync(join(tmpdir(), "station-worktrees-linked-"));
+  git("worktree", "add", "-q", "-b", "feat/x", linked, "dev");
+  git("config", "branch.feat/x.base", "gone");
+  const rows = worktreeRows(dir, listWorktrees(dir));
+  assert.equal(rows.length, 2);
+  for (const r of rows) assert.deepEqual([r.ahead, r.behind, r.error], [null, null, false]);
+  const view = new WorktreesView({ repo: "acme/widgets", onQuit: () => {}, onOpen: () => {}, onRefresh: () => [], onCopy: () => {}, onShell: () => {} });
+  view.setRows(rows);
+  const text = view.render(140).join("\n").replace(/\x1b\[[0-9;]*m/g, "");
+  assert.match(text, /feat\/x\s+gone\?\s+\d/);
+  assert.match(text, /^\W?dev\s+\d/m);
+});
+
+test("a failing row keeps its place with an error tag", () => {
+  const { dir } = fixture();
+  const entries = listWorktrees(dir);
+  const broken = { ...entries[0], path: join(dir, "missing"), root: false, branch: "x", head: "f".repeat(40) } as (typeof entries)[0];
+  const rows = worktreeRows(dir, [...entries, broken]);
+  assert.equal(rows.length, 2);
+  const bad = rows.find((r) => r.branch === "x") as WorktreeRow;
+  assert.equal(bad.error, true);
+  assert.equal(rowTag(bad), "error");
+});
+
 function row(path: string, branch: string | null, root = false): WorktreeRow {
   return {
     path,
@@ -97,6 +150,7 @@ function row(path: string, branch: string | null, root = false): WorktreeRow {
     behind: 0,
     dirty: 0,
     lastCommit: new Date().toISOString(),
+    error: false,
   };
 }
 

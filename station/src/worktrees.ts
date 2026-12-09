@@ -2,31 +2,59 @@ import { type Component, visibleWidth } from "@earendil-works/pi-tui";
 import { BOLD, C, fit, RESET } from "./changes.js";
 import { run } from "./git.js";
 import { age } from "./prs.js";
-import { branchBase, type BranchBase } from "./source.js";
+import { type BranchBase, branchBase, defaultBase } from "./source.js";
 import type { WorktreeEntry } from "./worktrees-source.js";
 
 const NORMAL = "\x1b[22m";
 
 export interface WorktreeRow extends WorktreeEntry {
   base: BranchBase;
-  ahead: number;
-  behind: number;
+  ahead: number | null;
+  behind: number | null;
   dirty: number;
   lastCommit: string;
+  error: boolean;
 }
 
-export function worktreeRow(repo: string, entry: WorktreeEntry): WorktreeRow {
-  const base = branchBase(repo, entry.branch);
-  const counts = run(repo, ["rev-list", "--left-right", "--count", `${base.ref}...${entry.head}`]).trim().split(/\s+/);
+function attempt<T>(f: () => T, fallback: T, failed: () => void): T {
+  try {
+    return f();
+  } catch {
+    failed();
+    return fallback;
+  }
+}
+
+export function worktreeRow(repo: string, entry: WorktreeEntry, fallback?: BranchBase): WorktreeRow {
+  let error = false;
+  const fail = (): void => {
+    error = true;
+  };
+  const base = attempt(() => branchBase(repo, entry.branch, fallback), { ref: null, source: "none" } as BranchBase, fail);
+  let ahead: number | null = null;
+  let behind: number | null = null;
+  if (base.ref !== null && base.source !== "broken") {
+    const ref = base.ref;
+    const counts = attempt(
+      () => run(repo, ["rev-list", "--left-right", "--count", `${ref}...${entry.head}`]).trim().split(/\s+/),
+      null,
+      fail,
+    );
+    if (counts !== null) {
+      ahead = Number(counts[1] ?? 0);
+      behind = Number(counts[0] ?? 0);
+    }
+  }
   const dirty = entry.prunable
     ? 0
-    : run(entry.path, ["status", "--porcelain"]).split("\n").filter((l) => l !== "").length;
-  const lastCommit = run(repo, ["log", "-1", "--format=%cI", entry.head]).trim();
-  return { ...entry, base, ahead: Number(counts[1] ?? 0), behind: Number(counts[0] ?? 0), dirty, lastCommit };
+    : attempt(() => run(entry.path, ["status", "--porcelain"]).split("\n").filter((l) => l !== "").length, 0, fail);
+  const lastCommit = attempt(() => run(repo, ["log", "-1", "--format=%cI", entry.head]).trim(), "", fail);
+  return { ...entry, base, ahead, behind, dirty, lastCommit, error };
 }
 
 export function worktreeRows(repo: string, entries: readonly WorktreeEntry[]): WorktreeRow[] {
-  return sortByLastCommit(entries.map((e) => worktreeRow(repo, e)));
+  const fallback = defaultBase(repo);
+  return sortByLastCommit(entries.map((e) => worktreeRow(repo, e, fallback)));
 }
 
 export function sortByLastCommit(rows: WorktreeRow[]): WorktreeRow[] {
@@ -35,11 +63,19 @@ export function sortByLastCommit(rows: WorktreeRow[]): WorktreeRow[] {
 }
 
 export function rowBase(row: WorktreeRow): string {
-  return row.base.source === "config" ? row.base.ref : "";
+  switch (row.base.source) {
+    case "config":
+    case "local":
+      return row.base.ref ?? "";
+    case "broken":
+      return `${row.base.ref ?? ""}?`;
+    default:
+      return "";
+  }
 }
 
-export function countCell(arrow: string, n: number): string {
-  return n > 0 ? `${arrow}${n}` : "";
+export function countCell(arrow: string, n: number | null): string {
+  return n !== null && n > 0 ? `${arrow}${n}` : "";
 }
 
 export function dirtyCell(row: WorktreeRow): string {
@@ -81,6 +117,7 @@ export function rowLabel(row: WorktreeRow): string {
 
 export function rowTag(row: WorktreeRow): string {
   if (row.prunable) return "prunable";
+  if (row.error) return "error";
   if (row.locked) return "locked";
   return "";
 }
@@ -230,7 +267,7 @@ export class WorktreesView implements Component {
       cell(nameStyle, rowLabel(row), w.name) +
       cell(C.mod, rowTag(row), w.tag) +
       cell(C.mod, dirtyCell(row), w.dirty, "right") +
-      cell(C.dim, rowBase(row), w.base) +
+      cell(row.base.source === "broken" ? C.del : C.dim, rowBase(row), w.base) +
       cell(C.dim, countCell("↑", row.ahead), w.ahead, "right") +
       cell(C.dim, countCell("↓", row.behind), w.behind, "right") +
       `${C.dim}${age(row.lastCommit, now).padStart(4)}`;
