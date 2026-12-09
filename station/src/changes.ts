@@ -808,6 +808,8 @@ export class ChangesView implements Component {
 
   private handleCommitsInput(data: string): void {
     const n = this.commitList.length + 1;
+    if (matchesKey(data, "ctrl+down")) data = "\x1b[1;5B";
+    else if (matchesKey(data, "ctrl+up")) data = "\x1b[1;5A";
     switch (data) {
       case "j":
       case "\x1b[B":
@@ -823,11 +825,11 @@ export class ChangesView implements Component {
       case "G":
         this.commitCursor = n - 1;
         return;
-      case "]":
+      case "\x1b[1;5B":
         this.commitCursor = Math.min(n - 1, this.commitCursor + 1);
         this.selectCommit(this.commitCursor);
         return;
-      case "[":
+      case "\x1b[1;5A":
         this.commitCursor = Math.max(0, this.commitCursor - 1);
         this.selectCommit(this.commitCursor);
         return;
@@ -1310,14 +1312,14 @@ export class ChangesView implements Component {
       const on = r === cur;
       const base = on ? C.selBg : "";
       const marker = on ? `${C.accent}▎` : " ";
-      const mark = r === shown ? `${C.accent}●` : " ";
+      const mark = r === shown ? `${C.accent}● ` : "  ";
       const c = this.commitList[r - 1];
       if (c === undefined) {
-        out.push(base + fit(`${marker}${mark} ${on ? `${C.text}${BOLD}` : C.text}all commits`, w) + RESET);
+        out.push(base + fit(`${marker}${mark}${on ? `${C.text}${BOLD}` : C.text}all commits`, w) + RESET);
         continue;
       }
       const ago = commitAge(c.time, now);
-      const sha = `${c.unpushed ? C.mod : C.dim}${c.sha.slice(0, 7)}${c.unpushed ? "↑" : " "}`;
+      const sha = `${c.unpushed ? C.mod : C.dim}${c.sha.slice(0, 7)}`;
       const subjW = Math.max(4, w - 13 - ago.length);
       const subject = truncateToWidth(c.subject, subjW, "…");
       const pad = " ".repeat(Math.max(1, w - 12 - visibleWidth(subject) - ago.length));
@@ -1362,7 +1364,7 @@ export class ChangesView implements Component {
     const pos = `file ${cur.file + 1}/${p.files.length}  stop ${this.cursor + 1}/${this.stops.length} `;
     const k = (key: string, what: string): string => `${C.text}${key}${C.dim} ${what}  `;
     const keys = this.sideFocus && this.sideMode === "commits"
-      ? ` ${k("j/k", "commit")}${k("enter", "show")}${k("[/]", "prev/next")}${k("L", "files")}${k("tab/esc", "back to diff")}`
+      ? ` ${k("j/k", "commit")}${k("enter", "show")}${k("^↑/^↓", "prev/next")}${k("L", "files")}${k("tab/esc", "back to diff")}`
       : this.sideFocus && this.sideMode === "comments"
       ? ` ${k("j/k", "comment")}${k("enter", "jump")}${k("E/d", "edit/delete")}${k("S", "submit all")}${k("C", "files")}${k("L", "commits")}${k("tab/esc", "back to diff")}`
       : this.sideFocus
