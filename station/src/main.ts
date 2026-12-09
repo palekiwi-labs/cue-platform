@@ -26,7 +26,8 @@ import { backdrop, ComposeBox, Popup, type PopupContent, popupWidth } from "./po
 import type { PacketFile } from "./packet.js";
 import { preparerRun, submitToSupervisor } from "./prepare.js";
 import { walkthroughSaveCommand } from "./walkthrough-save.js";
-import { fromDemo, fromPr, fromRange, resolvePr, type PrSummary, prRepo, repoSlug, type Review } from "./source.js";
+import { fromDemo, fromPr, fromRange, highlights, resolvePr, type PrSummary, prRepo, repoSlug, type Review } from "./source.js";
+import { commitPacket, listCommits } from "./commits.js";
 import { buildRound, ensureContext, osc52, reviewContext, type RoundComment, submitRound } from "./round.js";
 import { openChat } from "./chat.js";
 import {
@@ -132,6 +133,11 @@ function changesView(
     onOpen: (file, line) => openEditor(router.tui, review.repoPath, file, line, review.packet.base_sha),
     drafts,
     onRefresh: refresh,
+    commits: () => listCommits(review.repoPath, review.packet.base_sha, review.packet.head_sha, review.pr !== null),
+    onCommit: (sha) => {
+      const packet = commitPacket(review.repoPath, sha);
+      return { packet, highlights: highlights(review.repoPath, packet) };
+    },
   });
   return view;
 }
