@@ -70,17 +70,86 @@ test("rows carry the base with its source, ahead/behind, dirty count and last co
   const feat = rows.find((r) => !r.root) as WorktreeRow;
   assert.equal(root.root, true);
   assert.equal(root.branch, "master");
-  assert.deepEqual(root.base, { ref: "origin/master", source: "default" });
+  assert.deepEqual(root.base, { ref: "origin/master", source: "default", rev: "refs/remotes/origin/master" });
   assert.equal(root.ahead, 0);
   assert.equal(root.behind, 0);
   assert.equal(root.dirty, 0);
   assert.equal(feat.path, linked);
   assert.equal(feat.root, false);
-  assert.deepEqual(feat.base, { ref: "master", source: "config" });
+  assert.deepEqual(feat.base, { ref: "master", source: "config", rev: "refs/heads/master" });
   assert.equal(feat.ahead, 1);
   assert.equal(feat.behind, 0);
   assert.equal(feat.dirty, 1);
   assert.ok(Date.parse(feat.lastCommit) > 0);
+});
+
+test("empty remote: rows render, the root has no base, linked rows count against the local default", () => {
+  const { dir, git } = fixture();
+  git("update-ref", "-d", "--no-deref", "refs/remotes/origin/HEAD");
+  git("update-ref", "-d", "refs/remotes/origin/master");
+  git("config", "init.defaultBranch", "master");
+  const linked = mkdtempSync(join(tmpdir(), "station-worktrees-linked-"));
+  git("worktree", "add", "-q", "-b", "feat/x", linked, "master");
+  writeFileSync(join(linked, "wt.txt"), "wt\n");
+  execFileSync("git", ["-C", linked, "add", "wt.txt"]);
+  execFileSync("git", ["-C", linked, "commit", "-q", "-m", "wt"]);
+  const rows = worktreeRows(dir, listWorktrees(dir));
+  assert.equal(rows.length, 2);
+  const root = rows.find((r) => r.root) as WorktreeRow;
+  const feat = rows.find((r) => !r.root) as WorktreeRow;
+  assert.deepEqual([root.base, root.ahead, root.behind, root.error], [{ ref: null, source: "none", rev: null }, null, null, false]);
+  assert.deepEqual([feat.base, feat.ahead, feat.behind], [{ ref: "master", source: "local", rev: "refs/heads/master" }, 1, 0]);
+  const view = new WorktreesView({ repo: "acme/widgets", onQuit: () => {}, onOpen: () => {}, onRefresh: () => [], onCopy: () => {}, onShell: () => {} });
+  view.setRows(rows);
+  const text = view.render(140).join("\n").replace(/\x1b\[[0-9;]*m/g, "");
+  assert.match(text, /feat\/x\s+master\s+↑1/);
+  assert.match(text, /^\W?master\s+\d/m);
+});
+
+test("a linked worktree on the local default branch has no base", () => {
+  const { dir, git } = fixture();
+  git("update-ref", "-d", "--no-deref", "refs/remotes/origin/HEAD");
+  git("update-ref", "-d", "refs/remotes/origin/master");
+  git("config", "init.defaultBranch", "master");
+  git("switch", "-q", "-c", "feat/x");
+  const linked = mkdtempSync(join(tmpdir(), "station-worktrees-linked-"));
+  git("worktree", "add", "-q", linked, "master");
+  const rows = worktreeRows(dir, listWorktrees(dir));
+  const master = rows.find((r) => r.branch === "master") as WorktreeRow;
+  assert.equal(master.root, false);
+  assert.deepEqual([master.base.source, master.ahead, master.behind], ["none", null, null]);
+  const feat = rows.find((r) => r.branch === "feat/x") as WorktreeRow;
+  assert.deepEqual([feat.base.ref, feat.ahead, feat.behind], ["master", 0, 0]);
+});
+
+test("nothing resolves: rows render with blank counts; a broken configured base is marked", () => {
+  const { dir, git } = fixture();
+  git("update-ref", "-d", "--no-deref", "refs/remotes/origin/HEAD");
+  git("update-ref", "-d", "refs/remotes/origin/master");
+  git("config", "init.defaultBranch", "trunk");
+  git("branch", "-q", "-m", "master", "dev");
+  const linked = mkdtempSync(join(tmpdir(), "station-worktrees-linked-"));
+  git("worktree", "add", "-q", "-b", "feat/x", linked, "dev");
+  git("config", "branch.feat/x.base", "gone");
+  const rows = worktreeRows(dir, listWorktrees(dir));
+  assert.equal(rows.length, 2);
+  for (const r of rows) assert.deepEqual([r.ahead, r.behind, r.error], [null, null, false]);
+  const view = new WorktreesView({ repo: "acme/widgets", onQuit: () => {}, onOpen: () => {}, onRefresh: () => [], onCopy: () => {}, onShell: () => {} });
+  view.setRows(rows);
+  const text = view.render(140).join("\n").replace(/\x1b\[[0-9;]*m/g, "");
+  assert.match(text, /feat\/x\s+gone\?\s+\d/);
+  assert.match(text, /^\W?dev\s+\d/m);
+});
+
+test("a failing row keeps its place with an error tag", () => {
+  const { dir } = fixture();
+  const entries = listWorktrees(dir);
+  const broken = { ...entries[0], path: join(dir, "missing"), root: false, branch: "x", head: "f".repeat(40) } as (typeof entries)[0];
+  const rows = worktreeRows(dir, [...entries, broken]);
+  assert.equal(rows.length, 2);
+  const bad = rows.find((r) => r.branch === "x") as WorktreeRow;
+  assert.equal(bad.error, true);
+  assert.equal(rowTag(bad), "error");
 });
 
 function row(path: string, branch: string | null, root = false): WorktreeRow {
@@ -92,11 +161,12 @@ function row(path: string, branch: string | null, root = false): WorktreeRow {
     detached: branch === null,
     locked: false,
     prunable: false,
-    base: { ref: "master", source: "config" },
+    base: { ref: "master", source: "config", rev: "refs/heads/master" },
     ahead: 1,
     behind: 0,
     dirty: 0,
     lastCommit: new Date().toISOString(),
+    error: false,
   };
 }
 
@@ -149,9 +219,9 @@ test("all rows sort by last commit, newest first, the root included", () => {
 
 test("render aligns columns, colours the root branch light blue and omits paths and zero counts", () => {
   const view = new WorktreesView({ repo: "acme/widgets", onQuit: () => {}, onOpen: () => {}, onRefresh: () => [], onCopy: () => {}, onShell: () => {} });
-  const def = { ref: "origin/master", source: "default" as const };
+  const def = { ref: "origin/master", source: "default" as const, rev: "refs/remotes/origin/master" };
   view.setRows([
-    { ...row("/home/pl/code/acme/widgets", "trunk", true), base: { ref: "dev", source: "config" }, ahead: 0 },
+    { ...row("/home/pl/code/acme/widgets", "trunk", true), base: { ref: "dev", source: "config", rev: "refs/heads/dev" }, ahead: 0 },
     { ...row("/home/pl/worktrees/acme/widgets/feat/x", "feat/x"), dirty: 2 },
     { ...row("/home/pl/worktrees/acme/widgets/feat/longer", "feat/longer"), base: def, ahead: 12, behind: 340 },
   ]);
