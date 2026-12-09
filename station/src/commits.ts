@@ -5,6 +5,7 @@ import type { Packet } from "./packet.js";
 export interface Commit {
   sha: string;
   subject: string;
+  author: string;
   time: number;
   unpushed: boolean;
 }
@@ -26,11 +27,11 @@ function unpushedShas(repo: string, head: string): Set<string> {
 
 /** Commits of base..head, newest first; PR snapshots have no unpushed commits. */
 export function listCommits(repo: string, base: string, head: string, pr: boolean): Commit[] {
-  const out = run(repo, ["log", "--no-color", "--format=%H%x00%ct%x00%s", `${base}..${head}`]);
+  const out = run(repo, ["log", "--no-color", "--format=%H%x00%ct%x00%an%x00%s", `${base}..${head}`]);
   const unpushed = pr ? new Set<string>() : unpushedShas(repo, head);
   return lines(out).map((l) => {
-    const [sha = "", time = "0", ...rest] = l.split("\0");
-    return { sha, subject: rest.join("\0"), time: Number(time), unpushed: unpushed.has(sha) };
+    const [sha = "", time = "0", author = "", ...rest] = l.split("\0");
+    return { sha, subject: rest.join("\0"), author, time: Number(time), unpushed: unpushed.has(sha) };
   });
 }
 
@@ -48,10 +49,8 @@ export function commitPacket(repo: string, sha: string): Packet {
   return buildPacketFromDiff(diff, { repoPath: repo, branch, baseSha: parent, headSha: sha, subject, now: Date.now() });
 }
 
-export function commitAge(time: number, now: number): string {
-  const s = Math.max(0, Math.floor(now / 1000) - time);
-  if (s < 3600) return `${Math.max(1, Math.floor(s / 60))}m`;
-  if (s < 86400) return `${Math.floor(s / 3600)}h`;
-  if (s < 86400 * 60) return `${Math.floor(s / 86400)}d`;
-  return `${Math.floor(s / (86400 * 30))}mo`;
+export function commitDate(time: number): string {
+  const d = new Date(time * 1000);
+  const pad = (n: number): string => String(n).padStart(2, "0");
+  return `${d.getFullYear()}-${pad(d.getMonth() + 1)}-${pad(d.getDate())}`;
 }

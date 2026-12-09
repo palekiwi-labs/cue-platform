@@ -80,16 +80,22 @@ test("selecting a commit narrows the diff and all commits restores the range", (
     onCommit: (sha) => ({ packet: commitPacket(dir, sha) }),
   });
   const screen = (): string => v.render(120).map(stripTerminalSequences).join("\n");
-  v.handleInput("L");
+  v.handleInput("C");
   assert.match(screen(), /Commits 2/);
   assert.match(screen(), /all commits/);
-  v.handleInput("j");
+  assert.match(screen(), /[0-9a-f]{7}  \d{4}-\d{2}-\d{2}  t\s+add b\.txt/);
+  v.handleInput("]");
+  assert.match(screen(), /commit [0-9a-f]{7}  add b\.txt/);
+  v.handleInput("\t");
+  v.handleInput("\t");
   v.handleInput("j");
   v.handleInput("\r");
   assert.match(screen(), /commit [0-9a-f]{7}  add a\.txt/);
   assert.match(screen(), /1 files/);
   v.handleInput("\t");
   v.handleInput(" ");
+  v.handleInput("C");
+  assert.doesNotMatch(screen(), /Commits 2/);
   assert.equal(v.handleEscape(), true);
   assert.match(screen(), /^ range/);
 });

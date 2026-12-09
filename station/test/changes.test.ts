@@ -289,7 +289,7 @@ test("comments navigator lists drafts in diff order with outdated last", () => {
       ...(comments.at(-1)?.comments ?? []),
     ],
   });
-  keys(w, "C");
+  keys(w, "N");
   const text = screen(w);
   assert.match(text, /Comments 3/);
   const side = text.split("\n").filter((l) => l.includes("│")).map((l) => l.split("│").at(-1)).join("\n");
@@ -302,7 +302,7 @@ test("comments navigator lists drafts in diff order with outdated last", () => {
 
 test("enter in the navigator jumps to the comment in line mode, unfolding", () => {
   const { v } = view();
-  keys(v, "j", "c", " ", "g", "C", "\r");
+  keys(v, "j", "c", " ", "g", "N", "\r");
   assert.doesNotMatch(screen(v), /lines folded/);
   assert.match(screen(v), /▶.*comment  whole chunk/);
   assert.match(screen(v), /E\/d edit\/delete/);
@@ -313,7 +313,7 @@ test("outdated drafts can be edited and deleted from the navigator", () => {
     schema: "station/comments@1",
     comments: [{ id: "x", path: "src/a.ts", chunk: "gone", from: 0, to: 0, text: "old", created_at: 0 }],
   });
-  keys(v, "C", "\r");
+  keys(v, "N", "\r");
   assert.match(screen(v), /Comments 1/);
   reply.text = "newer";
   keys(v, "e");
@@ -328,9 +328,9 @@ test("outdated drafts can be edited and deleted from the navigator", () => {
 
 test("C toggles the sidebar back to files and esc returns to the diff", () => {
   const { v } = view();
-  keys(v, "C");
+  keys(v, "N");
   assert.match(screen(v), /Comments 0/);
-  keys(v, "C");
+  keys(v, "N");
   assert.match(screen(v), /Files 2/);
   assert.equal(v.handleEscape(), true);
   assert.match(screen(v), /enter lines/);
@@ -341,7 +341,7 @@ test("S in the navigator submits every listed draft and clears them", () => {
     schema: "station/comments@1",
     comments: [{ id: "x", path: "src/a.ts", chunk: "gone", from: null, to: null, text: "old", created_at: 0 }],
   });
-  keys(v, "\r", "j", "V", "j", "c", "C", "S");
+  keys(v, "\r", "j", "V", "j", "c", "N", "S");
   const round = (submitted[0] ?? []) as DiffRoundComment[];
   assert.deepEqual(round.map((c) => c.target), ["diff", "diff"]);
   assert.equal(round.length, 2);
@@ -363,14 +363,14 @@ test("S in the navigator submits every listed draft and clears them", () => {
 test("failed submit keeps the drafts", () => {
   const { v, submitted, comments, submitOk } = view();
   submitOk.ok = false;
-  keys(v, "c", "C", "S");
+  keys(v, "c", "N", "S");
   assert.equal(submitted.length, 1);
   assert.equal(comments.at(-1)?.comments.length, 1);
 });
 
 test("whole-chunk comment carries both line spans and the full body", () => {
   const { v, submitted } = view();
-  keys(v, "c", "C", "S");
+  keys(v, "c", "N", "S");
   const c = submitted[0]?.[0] as DiffRoundComment | undefined;
   assert.deepEqual([c?.old_lines, c?.new_lines], [[1, 2], [1, 3]]);
   assert.equal(c?.snippet, " context\n-old\n+new\n+added");
@@ -401,7 +401,7 @@ test("the navigator lists walkthrough drafts under their own group", () => {
   keys(v, "c");
   assert.match(screen(v), /2 draft comments \(C list\)/);
   assert.doesNotMatch(screen(v), /on the walkthrough/);
-  keys(v, "C");
+  keys(v, "N");
   const text = screen(v);
   assert.match(text, /Comments 2/);
   assert.ok(text.indexOf("Changes 1") < text.indexOf("Walkthrough 1"), text);

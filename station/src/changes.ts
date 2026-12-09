@@ -5,7 +5,7 @@ import type { Packet, PacketChunk, PacketFile } from "./packet.js";
 import { type Highlights, untab } from "./highlight.js";
 import type { DiffRoundComment } from "./round.js";
 import { CommentsPane, type Drafts } from "./drafts.js";
-import { commitAge, type Commit } from "./commits.js";
+import { commitDate, type Commit } from "./commits.js";
 import { chunkFingerprint, type CommentState, type DraftComment, type FoldState } from "./state.js";
 
 export const RESET = "\x1b[0m";
@@ -170,7 +170,10 @@ export class ChangesView implements Component {
   private focus = false;
   private openChunk: number | null = null;
   private sideFocus = false;
-  private sideMode: "files" | "comments" | "commits" = "files";
+  private sideMode: "files" | "comments" = "files";
+  private commitsPane = false;
+  private paneFocus = false;
+  private paneOffset = 0;
   private commitList: Commit[] = [];
   private commitCursor = 0;
   private narrowed: {
@@ -784,20 +787,29 @@ export class ChangesView implements Component {
     this.pane.select(it !== null && "comment" in it ? it.comment : null);
   }
 
-  private showCommits(): void {
-    if (this.opts.commits === undefined) return;
+  private loadCommits(): boolean {
+    if (this.opts.commits === undefined) return false;
     try {
       this.commitList = this.opts.commits();
     } catch (e) {
       this.notice = { text: `commits: ${e instanceof Error ? e.message : String(e)}`, error: true };
+      return false;
+    }
+    this.commitCursor = this.shownCommit();
+    return true;
+  }
+
+  private shownCommit(): number {
+    return this.narrowed === null ? 0 : this.commitList.findIndex((c) => c.sha === this.narrowed?.sha) + 1;
+  }
+
+  private toggleCommits(): void {
+    if (this.commitsPane) {
+      this.commitsPane = false;
+      this.paneFocus = false;
       return;
     }
-    this.sidebar = true;
-    this.sideFocus = true;
-    if (this.sideMode !== "commits") this.sidebarOffset = 0;
-    this.sideMode = "commits";
-    const at = this.narrowed === null ? -1 : this.commitList.findIndex((c) => c.sha === this.narrowed?.sha);
-    this.commitCursor = at + 1;
+    if (this.loadCommits()) this.commitsPane = true;
   }
 
   private selectCommit(i: number): void {
@@ -806,10 +818,15 @@ export class ChangesView implements Component {
     else this.showCommit(c.sha);
   }
 
+  private stepCommit(delta: number): void {
+    if (this.commitList.length === 0 && !this.loadCommits()) return;
+    const at = Math.max(0, Math.min(this.commitList.length, this.shownCommit() + delta));
+    this.commitCursor = at;
+    this.selectCommit(at);
+  }
+
   private handleCommitsInput(data: string): void {
     const n = this.commitList.length + 1;
-    if (matchesKey(data, "ctrl+down")) data = "\x1b[1;5B";
-    else if (matchesKey(data, "ctrl+up")) data = "\x1b[1;5A";
     switch (data) {
       case "j":
       case "\x1b[B":
@@ -825,30 +842,14 @@ export class ChangesView implements Component {
       case "G":
         this.commitCursor = n - 1;
         return;
-      case "\x1b[1;5B":
-        this.commitCursor = Math.min(n - 1, this.commitCursor + 1);
-        this.selectCommit(this.commitCursor);
-        return;
-      case "\x1b[1;5A":
-        this.commitCursor = Math.max(0, this.commitCursor - 1);
-        this.selectCommit(this.commitCursor);
-        return;
       case "\r":
-      case "l":
         this.selectCommit(this.commitCursor);
-        return;
-      case "L":
-        this.showFiles();
         return;
       case "C":
-        this.showComments();
+        this.toggleCommits();
         return;
       case "\t":
-        this.sideFocus = false;
-        return;
-      case "T":
-        this.sideFocus = false;
-        this.sidebar = false;
+        this.paneFocus = false;
         return;
       case "q":
       case "\x03":
@@ -905,6 +906,10 @@ export class ChangesView implements Component {
   }
 
   handleEscape(): boolean {
+    if (this.paneFocus) {
+      this.paneFocus = false;
+      return true;
+    }
     if (this.sideFocus) {
       this.sideFocus = false;
       return true;
@@ -994,11 +999,8 @@ export class ChangesView implements Component {
       case "\t":
         this.sideFocus = false;
         return;
-      case "C":
+      case "N":
         this.showComments();
-        return;
-      case "L":
-        this.showCommits();
         return;
       case "T":
         this.sideFocus = false;
@@ -1023,11 +1025,8 @@ export class ChangesView implements Component {
       return;
     }
     switch (data) {
-      case "C":
+      case "N":
         this.showFiles();
-        return;
-      case "L":
-        this.showCommits();
         return;
       case "\t":
         this.sideFocus = false;
@@ -1047,21 +1046,34 @@ export class ChangesView implements Component {
 
   handleInput(data: string): void {
     this.notice = null;
-    if (this.sideFocus) {
-      if (this.sideMode === "comments") this.handleCommentsInput(data);
-      else if (this.sideMode === "commits") this.handleCommitsInput(data);
-      else this.handleFilesInput(data);
+    if (data === "[" || data === "]") {
+      this.stepCommit(data === "]" ? 1 : -1);
       return;
     }
-    if (data === "L") {
-      this.showCommits();
+    if (this.paneFocus) {
+      this.handleCommitsInput(data);
+      return;
+    }
+    if (data === "C") {
+      this.toggleCommits();
+      return;
+    }
+    if (this.sideFocus) {
+      if (data === "\t" && this.commitsPane) {
+        this.sideFocus = false;
+        this.paneFocus = true;
+        this.commitCursor = this.shownCommit();
+        return;
+      }
+      if (this.sideMode === "comments") this.handleCommentsInput(data);
+      else this.handleFilesInput(data);
       return;
     }
     if (this.narrowed !== null && (data === "c" || data === "E" || data === "d")) {
       this.notice = { text: "comments are read-only in a single-commit view", error: false };
       return;
     }
-    if (data === "C") {
+    if (data === "N") {
       this.showComments();
       return;
     }
@@ -1140,6 +1152,11 @@ export class ChangesView implements Component {
         this.sidebar = !this.sidebar;
         return;
       case "\t":
+        if (!this.sidebar && this.commitsPane) {
+          this.paneFocus = true;
+          this.commitCursor = this.shownCommit();
+          return;
+        }
         this.sidebar = true;
         this.sideFocus = true;
         this.fileCursor = this.current().file;
@@ -1262,7 +1279,6 @@ export class ChangesView implements Component {
 
   private renderSidebar(height: number, w: number): string[] {
     if (this.sideMode === "comments") return this.renderCommentsSidebar(height, w);
-    if (this.sideMode === "commits") return this.renderCommitsSidebar(height, w);
     const files = this.packet.files;
     const out: string[] = [];
     const label = this.sideFocus ? C.accent : C.text;
@@ -1298,32 +1314,31 @@ export class ChangesView implements Component {
     return out;
   }
 
-  private renderCommitsSidebar(height: number, w: number): string[] {
+  private renderCommitsPane(height: number, w: number): string[] {
     const out: string[] = [];
-    const label = this.sideFocus ? C.accent : C.text;
+    const label = this.paneFocus ? C.accent : C.text;
     out.push(C.barBg + fit(` ${label}${BOLD}Commits${RESET}${C.barBg} ${C.dim}${this.commitList.length}`, w) + RESET);
     const listH = height - 1;
-    const shown = this.narrowed === null ? 0 : this.commitList.findIndex((c) => c.sha === this.narrowed?.sha) + 1;
-    const cur = this.sideFocus ? this.commitCursor : shown;
-    if (cur < this.sidebarOffset) this.sidebarOffset = cur;
-    if (cur >= this.sidebarOffset + listH) this.sidebarOffset = cur - listH + 1;
-    const now = Date.now();
-    for (let r = this.sidebarOffset; r <= this.commitList.length && out.length < height; r++) {
+    const shown = this.shownCommit();
+    const cur = this.paneFocus ? this.commitCursor : shown;
+    if (cur < this.paneOffset) this.paneOffset = cur;
+    if (cur >= this.paneOffset + listH) this.paneOffset = cur - listH + 1;
+    const authorW = Math.min(20, Math.max(6, ...this.commitList.map((c) => visibleWidth(c.author))));
+    for (let r = this.paneOffset; r <= this.commitList.length && out.length < height; r++) {
       const on = r === cur;
       const base = on ? C.selBg : "";
       const marker = on ? `${C.accent}▎` : " ";
       const mark = r === shown ? `${C.accent}● ` : "  ";
+      const text = on ? `${C.text}${BOLD}` : C.text;
       const c = this.commitList[r - 1];
       if (c === undefined) {
-        out.push(base + fit(`${marker}${mark}${on ? `${C.text}${BOLD}` : C.text}all commits`, w) + RESET);
+        out.push(base + fit(`${marker}${mark}${text}all commits`, w) + RESET);
         continue;
       }
-      const ago = commitAge(c.time, now);
       const sha = `${c.unpushed ? C.mod : C.dim}${c.sha.slice(0, 7)}`;
-      const subjW = Math.max(4, w - 13 - ago.length);
-      const subject = truncateToWidth(c.subject, subjW, "…");
-      const pad = " ".repeat(Math.max(1, w - 12 - visibleWidth(subject) - ago.length));
-      const line = `${marker}${mark}${sha} ${on ? `${C.text}${BOLD}` : C.text}${subject}${RESET}${base}${pad}${C.dim}${ago}`;
+      const author = truncateToWidth(c.author, authorW, "…");
+      const authorPad = " ".repeat(authorW - visibleWidth(author));
+      const line = `${marker}${mark}${sha}  ${C.dim}${commitDate(c.time)}  ${author}${authorPad}  ${text}${c.subject}`;
       out.push(base + fit(line, w) + RESET);
     }
     while (out.length < height) out.push(" ".repeat(w));
@@ -1332,7 +1347,8 @@ export class ChangesView implements Component {
 
   render(width: number): string[] {
     const total = Math.max(8, process.stdout.rows ?? 40);
-    const bodyH = total - 3;
+    const paneH = this.commitsPane ? Math.max(8, Math.floor((total - 3) / 4)) : 0;
+    const bodyH = total - 3 - paneH;
     this.lastHeight = bodyH;
     const p = this.packet;
     const adds = p.files.reduce((n, f) => n + f.additions, 0);
@@ -1360,18 +1376,20 @@ export class ChangesView implements Component {
       out.push(sideW > 0 ? `${diffCell}${C.faint}│${RESET}${side[r] ?? ""}` : diffCell);
     }
 
+    if (paneH > 0) out.push(...this.renderCommitsPane(paneH, width));
+
     const cur = this.current();
     const pos = `file ${cur.file + 1}/${p.files.length}  stop ${this.cursor + 1}/${this.stops.length} `;
     const k = (key: string, what: string): string => `${C.text}${key}${C.dim} ${what}  `;
-    const keys = this.sideFocus && this.sideMode === "commits"
-      ? ` ${k("j/k", "commit")}${k("enter", "show")}${k("^↑/^↓", "prev/next")}${k("L", "files")}${k("tab/esc", "back to diff")}`
+    const keys = this.paneFocus
+      ? ` ${k("j/k", "commit")}${k("enter", "show")}${k("[/]", "prev/next")}${k("C", "hide")}${k("tab/esc", "back to diff")}`
       : this.sideFocus && this.sideMode === "comments"
-      ? ` ${k("j/k", "comment")}${k("enter", "jump")}${k("E/d", "edit/delete")}${k("S", "submit all")}${k("C", "files")}${k("L", "commits")}${k("tab/esc", "back to diff")}`
+      ? ` ${k("j/k", "comment")}${k("enter", "jump")}${k("E/d", "edit/delete")}${k("S", "submit all")}${k("N", "files")}${k("tab/esc", "back to diff")}`
       : this.sideFocus
-      ? ` ${C.text}j/k${C.dim} file  ${C.text}enter${C.dim} jump  ${C.text}C${C.dim} comments  ${C.text}L${C.dim} commits  ${C.text}tab/esc${C.dim} back to diff`
+      ? ` ${C.text}j/k${C.dim} file  ${C.text}enter${C.dim} jump  ${C.text}N${C.dim} comments  ${C.text}C${C.dim} commits  ${C.text}tab/esc${C.dim} back to diff`
       : this.item !== null
       ? ` ${k("j/k", "line")}${k("V", this.anchor === null ? "range" : "end range")}${k("c", "comment")}${k("y", "copy loc")}${k("E/d", "edit/delete")}${k("e", "open")}${k("esc", this.anchor === null ? "chunks" : "clear range")}`
-      : ` ${C.text}j/k${C.dim} chunk  ${C.text}enter${C.dim} lines  ${C.text}c${C.dim} comment  ${C.text}y${C.dim} copy loc  ${C.text}C${C.dim} comments  ${C.text}^↑/^↓${C.dim} file  ${C.text}space${C.dim} fold  ${C.text}f${C.dim} ${this.focus ? "unfocus" : "focus"}  ${C.text}F${C.dim} fold file  ${this.opts.onRefresh === undefined ? "" : `${C.text}R${C.dim} refresh  `}${C.text}t${C.dim} top  ${C.text}⇧↑/⇧↓${C.dim} scroll  ${C.text}tab${C.dim} files  ${C.text}T${C.dim} hide  ${C.text}e${C.dim} open  ${C.text}q${C.dim} ${this.opts.quitLabel ?? "quit"}`;
+      : ` ${C.text}j/k${C.dim} chunk  ${C.text}enter${C.dim} lines  ${C.text}c${C.dim} comment  ${C.text}y${C.dim} copy loc  ${C.text}N${C.dim} comments  ${C.text}^↑/^↓${C.dim} file  ${C.text}space${C.dim} fold  ${C.text}f${C.dim} ${this.focus ? "unfocus" : "focus"}  ${C.text}F${C.dim} fold file  ${this.opts.onRefresh === undefined ? "" : `${C.text}R${C.dim} refresh  `}${C.text}t${C.dim} top  ${C.text}⇧↑/⇧↓${C.dim} scroll  ${C.text}tab${C.dim} files  ${C.text}T${C.dim} hide  ${C.text}e${C.dim} open  ${C.text}q${C.dim} ${this.opts.quitLabel ?? "quit"}`;
     const left = this.notice === null
       ? keys
       : truncateToWidth(` ${this.notice.error ? C.del : C.add}${this.notice.text}`, Math.max(1, width - pos.length - 2), "…");
