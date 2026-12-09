@@ -87,7 +87,7 @@ export async function ensureWorktree(repo: string, path: string, sha: string): P
   await runAsync(repo, ["worktree", "add", "-q", "--detach", path, sha]);
 }
 
-function highlights(repoPath: string, packet: Packet): Highlights {
+export function highlights(repoPath: string, packet: Packet): Highlights {
   const specs: string[] = [];
   const slots: { path: string; side: "old" | "new" }[] = [];
   for (const f of packet.files) {

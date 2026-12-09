@@ -1,0 +1,101 @@
+import assert from "node:assert/strict";
+import { execFileSync } from "node:child_process";
+import { mkdtempSync, writeFileSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
+import { test } from "node:test";
+import { stripTerminalSequences } from "@earendil-works/pi-tui";
+import { ChangesView } from "../src/changes.js";
+import { commitPacket, listCommits } from "../src/commits.js";
+import { Drafts } from "../src/drafts.js";
+import { emptyComments, emptyFolds } from "../src/state.js";
+
+function fixture(): { dir: string; git: (...args: string[]) => string; commit: (file: string) => string } {
+  const dir = mkdtempSync(join(tmpdir(), "station-commits-"));
+  const git = (...args: string[]): string => execFileSync("git", ["-C", dir, ...args], { encoding: "utf8" }).trim();
+  git("init", "-q", "-b", "master");
+  git("config", "user.name", "t");
+  git("config", "user.email", "t@t");
+  const commit = (file: string): string => {
+    writeFileSync(join(dir, file), `${file}\n`);
+    git("add", file);
+    git("commit", "-q", "-m", `add ${file}`);
+    return git("rev-parse", "HEAD");
+  };
+  return { dir, git, commit };
+}
+
+test("commits are listed newest first with those past the upstream marked unpushed", () => {
+  const { dir, git, commit } = fixture();
+  const base = commit("root.txt");
+  git("switch", "-q", "-c", "feat");
+  const a = commit("a.txt");
+  git("update-ref", "refs/remotes/origin/feat", a);
+  git("config", "branch.feat.remote", "origin");
+  git("config", "branch.feat.merge", "refs/heads/feat");
+  git("remote", "add", "origin", "https://example.com/r.git");
+  const b = commit("b.txt");
+  const list = listCommits(dir, base, b, false);
+  assert.deepEqual(list.map((c) => [c.sha, c.subject, c.unpushed]), [[b, "add b.txt", true], [a, "add a.txt", false]]);
+});
+
+test("without an upstream, commits on no remote ref are unpushed", () => {
+  const { dir, git, commit } = fixture();
+  const base = commit("root.txt");
+  git("switch", "-q", "-c", "feat");
+  const a = commit("a.txt");
+  git("update-ref", "refs/remotes/origin/other", a);
+  const b = commit("b.txt");
+  assert.deepEqual(listCommits(dir, base, b, false).map((c) => c.unpushed), [true, false]);
+});
+
+test("PR snapshots have no unpushed commits", () => {
+  const { dir, commit } = fixture();
+  const base = commit("root.txt");
+  const a = commit("a.txt");
+  assert.deepEqual(listCommits(dir, base, a, true).map((c) => c.unpushed), [false]);
+});
+
+test("a commit packet holds only that commit's diff, root commits included", () => {
+  const { dir, commit } = fixture();
+  const root = commit("root.txt");
+  commit("a.txt");
+  const b = commit("b.txt");
+  assert.deepEqual(commitPacket(dir, b).files.map((f) => f.path), ["b.txt"]);
+  assert.deepEqual(commitPacket(dir, root).files.map((f) => f.path), ["root.txt"]);
+});
+
+test("selecting a commit narrows the diff and all commits restores the range", () => {
+  const { dir, commit } = fixture();
+  const base = commit("root.txt");
+  commit("a.txt");
+  const b = commit("b.txt");
+  const full = commitPacket(dir, b);
+  const rangePacket = { ...full };
+  const v = new ChangesView({
+    title: "range", subtitle: "s", packet: rangePacket, folds: emptyFolds(), comments: emptyComments(), headMatches: true,
+    onQuit: () => {}, onFolds: () => { throw new Error("folds saved in commit view"); }, onComments: () => {}, onCompose: (_r, done) => done(null),
+    onOpen: () => {}, drafts: new Drafts((_rc, done) => done(true)), onCopy: () => {},
+    commits: () => listCommits(dir, base, b, false),
+    onCommit: (sha) => ({ packet: commitPacket(dir, sha) }),
+  });
+  const screen = (): string => v.render(120).map(stripTerminalSequences).join("\n");
+  v.handleInput("C");
+  assert.match(screen(), /Commits 2/);
+  assert.match(screen(), /all commits/);
+  assert.match(screen(), /[0-9a-f]{7}  \d{4}-\d{2}-\d{2}  t\s+add b\.txt/);
+  v.handleInput("}");
+  assert.match(screen(), /commit [0-9a-f]{7}  add b\.txt/);
+  v.handleInput("\t");
+  v.handleInput("\t");
+  v.handleInput("j");
+  v.handleInput("\r");
+  assert.match(screen(), /commit [0-9a-f]{7}  add a\.txt/);
+  assert.match(screen(), /1 files/);
+  v.handleInput("\t");
+  v.handleInput(" ");
+  v.handleInput("C");
+  assert.doesNotMatch(screen(), /Commits 2/);
+  assert.equal(v.handleEscape(), true);
+  assert.match(screen(), /^ range/);
+});

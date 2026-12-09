@@ -5,6 +5,7 @@ import type { Packet, PacketChunk, PacketFile } from "./packet.js";
 import { type Highlights, untab } from "./highlight.js";
 import type { DiffRoundComment } from "./round.js";
 import { CommentsPane, type Drafts } from "./drafts.js";
+import { commitDate, type Commit } from "./commits.js";
 import { chunkFingerprint, type CommentState, type DraftComment, type FoldState } from "./state.js";
 
 export const RESET = "\x1b[0m";
@@ -98,6 +99,8 @@ export interface ChangesOptions {
   drafts: Drafts;
   onCopy: (text: string) => void;
   onRefresh?: () => void;
+  commits?: () => Commit[];
+  onCommit?: (sha: string) => { packet: Packet; highlights?: Highlights };
 }
 
 /** A newer state of the reviewed range, swapped into an open changes view. */
@@ -168,6 +171,19 @@ export class ChangesView implements Component {
   private openChunk: number | null = null;
   private sideFocus = false;
   private sideMode: "files" | "comments" = "files";
+  private commitsPane = false;
+  private paneFocus = false;
+  private paneOffset = 0;
+  private commitList: Commit[] = [];
+  private commitCursor = 0;
+  private narrowed: {
+    sha: string;
+    title: string;
+    packet: Packet;
+    highlights?: Highlights;
+    folds: FoldState;
+    comments: CommentState;
+  } | null = null;
   private readonly pane: CommentsPane;
   private fileCursor = 0;
   private lastHeight = 20;
@@ -215,14 +231,21 @@ export class ChangesView implements Component {
 
   /** Shows a newer state of the range, keeping drafts, folds and the cursor's file and chunk where they still exist. */
   update(next: ChangesUpdate): void {
+    if (this.narrowed !== null) this.showAll();
+    const same = next.packet.head_sha === this.packet.head_sha && next.packet.base_sha === this.packet.base_sha;
+    this.opts = { ...this.opts, ...next };
+    this.swap(next.packet, next.comments, next.folds);
+    const range = `${next.packet.base_sha.slice(0, 7)}..${next.packet.head_sha.slice(0, 7)}`;
+    this.notice = { text: same ? `already up to date at ${range}` : `refreshed to ${range}`, error: false };
+  }
+
+  private swap(packet: Packet, comments?: CommentState, folds?: FoldState): void {
     const at = this.current();
     const path = this.packet.files[at.file]?.path;
     const fingerprint = at.chunk === null ? undefined : this.fingerprints[at.chunk];
-    const same = next.packet.head_sha === this.packet.head_sha && next.packet.base_sha === this.packet.base_sha;
-    this.opts = { ...this.opts, ...next };
-    this.packet = inTreeOrder(next.packet);
-    if (next.comments !== undefined) this.comments = next.comments;
-    if (next.folds !== undefined) this.folds = next.folds;
+    this.packet = inTreeOrder(packet);
+    if (comments !== undefined) this.comments = comments;
+    if (folds !== undefined) this.folds = folds;
     this.index();
     this.item = null;
     this.anchor = null;
@@ -237,8 +260,38 @@ export class ChangesView implements Component {
     this.refold();
     this.fileCursor = this.current().file;
     this.reveal();
-    const range = `${next.packet.base_sha.slice(0, 7)}..${next.packet.head_sha.slice(0, 7)}`;
-    this.notice = { text: same ? `already up to date at ${range}` : `refreshed to ${range}`, error: false };
+  }
+
+  private showCommit(sha: string): void {
+    const load = this.opts.onCommit;
+    if (load === undefined) return;
+    let next: { packet: Packet; highlights?: Highlights };
+    try {
+      next = load(sha);
+    } catch (e) {
+      this.notice = { text: `commit ${sha.slice(0, 7)}: ${e instanceof Error ? e.message : String(e)}`, error: true };
+      return;
+    }
+    const full = this.narrowed ?? {
+      sha: "",
+      title: this.opts.title,
+      packet: this.packet,
+      highlights: this.opts.highlights,
+      folds: this.folds,
+      comments: this.comments,
+    };
+    const c = this.commitList.find((x) => x.sha === sha);
+    this.narrowed = { ...full, sha };
+    this.opts = { ...this.opts, highlights: next.highlights, title: `commit ${sha.slice(0, 7)}  ${c?.subject ?? next.packet.briefing.title}` };
+    this.swap(next.packet, { ...this.comments, comments: [] }, { ...this.folds, files: [], chunks: [] });
+  }
+
+  private showAll(): void {
+    const full = this.narrowed;
+    if (full === null) return;
+    this.narrowed = null;
+    this.opts = { ...this.opts, highlights: full.highlights, title: full.title };
+    this.swap(full.packet, full.comments, full.folds);
   }
 
   /** Shows a transient message in the key bar, e.g. the progress or failure of a refresh. */
@@ -473,7 +526,7 @@ export class ChangesView implements Component {
   }
 
   private afterFold(): void {
-    this.opts.onFolds(this.folds);
+    if (this.narrowed === null) this.opts.onFolds(this.folds);
     this.rebuild();
     this.reveal();
   }
@@ -686,7 +739,7 @@ export class ChangesView implements Component {
         files: this.folds.files.filter((p) => p !== path),
         chunks: this.folds.chunks.filter((f) => f !== fp),
       };
-      this.opts.onFolds(this.folds);
+      if (this.narrowed === null) this.opts.onFolds(this.folds);
       this.rebuild();
     }
     this.anchor = null;
@@ -732,6 +785,76 @@ export class ChangesView implements Component {
     this.sideMode = "comments";
     const it = this.item;
     this.pane.select(it !== null && "comment" in it ? it.comment : null);
+  }
+
+  private loadCommits(): boolean {
+    if (this.opts.commits === undefined) return false;
+    try {
+      this.commitList = this.opts.commits();
+    } catch (e) {
+      this.notice = { text: `commits: ${e instanceof Error ? e.message : String(e)}`, error: true };
+      return false;
+    }
+    this.commitCursor = this.shownCommit();
+    return true;
+  }
+
+  private shownCommit(): number {
+    return this.narrowed === null ? 0 : this.commitList.findIndex((c) => c.sha === this.narrowed?.sha) + 1;
+  }
+
+  private toggleCommits(): void {
+    if (this.commitsPane) {
+      this.commitsPane = false;
+      this.paneFocus = false;
+      return;
+    }
+    if (this.loadCommits()) this.commitsPane = true;
+  }
+
+  private selectCommit(i: number): void {
+    const c = this.commitList[i - 1];
+    if (c === undefined) this.showAll();
+    else this.showCommit(c.sha);
+  }
+
+  private stepCommit(delta: number): void {
+    if (this.commitList.length === 0 && !this.loadCommits()) return;
+    const at = Math.max(0, Math.min(this.commitList.length, this.shownCommit() + delta));
+    this.commitCursor = at;
+    this.selectCommit(at);
+  }
+
+  private handleCommitsInput(data: string): void {
+    const n = this.commitList.length + 1;
+    switch (data) {
+      case "j":
+      case "\x1b[B":
+        this.commitCursor = Math.min(n - 1, this.commitCursor + 1);
+        return;
+      case "k":
+      case "\x1b[A":
+        this.commitCursor = Math.max(0, this.commitCursor - 1);
+        return;
+      case "g":
+        this.commitCursor = 0;
+        return;
+      case "G":
+        this.commitCursor = n - 1;
+        return;
+      case "\r":
+        this.selectCommit(this.commitCursor);
+        return;
+      case "\t":
+        this.paneFocus = false;
+        return;
+      case "q":
+      case "\x03":
+        this.opts.onQuit();
+        return;
+      default:
+        return;
+    }
   }
 
   private showFiles(): void {
@@ -780,11 +903,19 @@ export class ChangesView implements Component {
   }
 
   handleEscape(): boolean {
+    if (this.paneFocus) {
+      this.paneFocus = false;
+      return true;
+    }
     if (this.sideFocus) {
       this.sideFocus = false;
       return true;
     }
-    if (this.item === null) return false;
+    if (this.item === null) {
+      if (this.narrowed === null) return false;
+      this.showAll();
+      return true;
+    }
     if (this.anchor !== null) this.anchor = null;
     else this.exitLines();
     return true;
@@ -865,12 +996,8 @@ export class ChangesView implements Component {
       case "\t":
         this.sideFocus = false;
         return;
-      case "C":
+      case "N":
         this.showComments();
-        return;
-      case "T":
-        this.sideFocus = false;
-        this.sidebar = false;
         return;
       case "q":
       case "\x03":
@@ -891,15 +1018,11 @@ export class ChangesView implements Component {
       return;
     }
     switch (data) {
-      case "C":
+      case "N":
         this.showFiles();
         return;
       case "\t":
         this.sideFocus = false;
-        return;
-      case "T":
-        this.sideFocus = false;
-        this.sidebar = false;
         return;
       case "q":
       case "\x03":
@@ -912,12 +1035,39 @@ export class ChangesView implements Component {
 
   handleInput(data: string): void {
     this.notice = null;
+    if (data === "{" || data === "}") {
+      this.stepCommit(data === "}" ? 1 : -1);
+      return;
+    }
+    if (data === "C") {
+      this.toggleCommits();
+      return;
+    }
+    if (data === "T") {
+      this.sidebar = !this.sidebar;
+      this.sideFocus = false;
+      return;
+    }
+    if (this.paneFocus) {
+      this.handleCommitsInput(data);
+      return;
+    }
     if (this.sideFocus) {
+      if (data === "\t" && this.commitsPane) {
+        this.sideFocus = false;
+        this.paneFocus = true;
+        this.commitCursor = this.shownCommit();
+        return;
+      }
       if (this.sideMode === "comments") this.handleCommentsInput(data);
       else this.handleFilesInput(data);
       return;
     }
-    if (data === "C") {
+    if (this.narrowed !== null && (data === "c" || data === "E" || data === "d")) {
+      this.notice = { text: "comments are read-only in a single-commit view", error: false };
+      return;
+    }
+    if (data === "N") {
       this.showComments();
       return;
     }
@@ -992,10 +1142,12 @@ export class ChangesView implements Component {
       case "Z":
         this.foldFile();
         return;
-      case "T":
-        this.sidebar = !this.sidebar;
-        return;
       case "\t":
+        if (!this.sidebar && this.commitsPane) {
+          this.paneFocus = true;
+          this.commitCursor = this.shownCommit();
+          return;
+        }
         this.sidebar = true;
         this.sideFocus = true;
         this.fileCursor = this.current().file;
@@ -1153,9 +1305,41 @@ export class ChangesView implements Component {
     return out;
   }
 
+  private renderCommitsPane(height: number, w: number): string[] {
+    const out: string[] = [];
+    const label = this.paneFocus ? C.accent : C.text;
+    out.push(C.barBg + fit(` ${label}${BOLD}Commits${RESET}${C.barBg} ${C.dim}${this.commitList.length}`, w) + RESET);
+    const listH = height - 1;
+    const shown = this.shownCommit();
+    const cur = this.paneFocus ? this.commitCursor : shown;
+    if (cur < this.paneOffset) this.paneOffset = cur;
+    if (cur >= this.paneOffset + listH) this.paneOffset = cur - listH + 1;
+    const authorW = Math.min(20, Math.max(6, ...this.commitList.map((c) => visibleWidth(c.author))));
+    for (let r = this.paneOffset; r <= this.commitList.length && out.length < height; r++) {
+      const on = r === cur;
+      const base = on ? C.selBg : "";
+      const marker = on ? `${C.accent}▎` : " ";
+      const mark = r === shown ? `${C.accent}● ` : "  ";
+      const text = on ? `${C.text}${BOLD}` : C.text;
+      const c = this.commitList[r - 1];
+      if (c === undefined) {
+        out.push(base + fit(`${marker}${mark}${text}all commits`, w) + RESET);
+        continue;
+      }
+      const sha = `${c.unpushed ? C.mod : C.dim}${c.sha.slice(0, 7)}`;
+      const author = truncateToWidth(c.author, authorW, "…");
+      const authorPad = " ".repeat(authorW - visibleWidth(author));
+      const line = `${marker}${mark}${sha}  ${C.dim}${commitDate(c.time)}  ${author}${authorPad}  ${text}${c.subject}`;
+      out.push(base + fit(line, w) + RESET);
+    }
+    while (out.length < height) out.push(" ".repeat(w));
+    return out;
+  }
+
   render(width: number): string[] {
     const total = Math.max(8, process.stdout.rows ?? 40);
-    const bodyH = total - 3;
+    const paneH = this.commitsPane ? Math.max(8, Math.floor((total - 3) / 4)) : 0;
+    const bodyH = total - 3 - paneH;
     this.lastHeight = bodyH;
     const p = this.packet;
     const adds = p.files.reduce((n, f) => n + f.additions, 0);
@@ -1183,16 +1367,20 @@ export class ChangesView implements Component {
       out.push(sideW > 0 ? `${diffCell}${C.faint}│${RESET}${side[r] ?? ""}` : diffCell);
     }
 
+    if (paneH > 0) out.push(...this.renderCommitsPane(paneH, width));
+
     const cur = this.current();
     const pos = `file ${cur.file + 1}/${p.files.length}  stop ${this.cursor + 1}/${this.stops.length} `;
     const k = (key: string, what: string): string => `${C.text}${key}${C.dim} ${what}  `;
-    const keys = this.sideFocus && this.sideMode === "comments"
-      ? ` ${k("j/k", "comment")}${k("enter", "jump")}${k("E/d", "edit/delete")}${k("S", "submit all")}${k("C", "files")}${k("tab/esc", "back to diff")}`
+    const keys = this.paneFocus
+      ? ` ${k("j/k", "commit")}${k("enter", "show")}${k("{/}", "prev/next")}${k("C", "hide")}${k("tab/esc", "back to diff")}`
+      : this.sideFocus && this.sideMode === "comments"
+      ? ` ${k("j/k", "comment")}${k("enter", "jump")}${k("E/d", "edit/delete")}${k("S", "submit all")}${k("N", "files")}${k("tab/esc", "back to diff")}`
       : this.sideFocus
-      ? ` ${C.text}j/k${C.dim} file  ${C.text}enter${C.dim} jump  ${C.text}C${C.dim} comments  ${C.text}tab/esc${C.dim} back to diff`
+      ? ` ${C.text}j/k${C.dim} file  ${C.text}enter${C.dim} jump  ${C.text}N${C.dim} comments  ${C.text}C${C.dim} commits  ${C.text}tab/esc${C.dim} back to diff`
       : this.item !== null
       ? ` ${k("j/k", "line")}${k("V", this.anchor === null ? "range" : "end range")}${k("c", "comment")}${k("y", "copy loc")}${k("E/d", "edit/delete")}${k("e", "open")}${k("esc", this.anchor === null ? "chunks" : "clear range")}`
-      : ` ${C.text}j/k${C.dim} chunk  ${C.text}enter${C.dim} lines  ${C.text}c${C.dim} comment  ${C.text}y${C.dim} copy loc  ${C.text}C${C.dim} comments  ${C.text}^↑/^↓${C.dim} file  ${C.text}space${C.dim} fold  ${C.text}f${C.dim} ${this.focus ? "unfocus" : "focus"}  ${C.text}F${C.dim} fold file  ${this.opts.onRefresh === undefined ? "" : `${C.text}R${C.dim} refresh  `}${C.text}t${C.dim} top  ${C.text}⇧↑/⇧↓${C.dim} scroll  ${C.text}tab${C.dim} files  ${C.text}T${C.dim} hide  ${C.text}e${C.dim} open  ${C.text}q${C.dim} ${this.opts.quitLabel ?? "quit"}`;
+      : ` ${C.text}j/k${C.dim} chunk  ${C.text}enter${C.dim} lines  ${C.text}c${C.dim} comment  ${C.text}y${C.dim} copy loc  ${C.text}N${C.dim} comments  ${C.text}^↑/^↓${C.dim} file  ${C.text}space${C.dim} fold  ${C.text}f${C.dim} ${this.focus ? "unfocus" : "focus"}  ${C.text}F${C.dim} fold file  ${this.opts.onRefresh === undefined ? "" : `${C.text}R${C.dim} refresh  `}${C.text}t${C.dim} top  ${C.text}⇧↑/⇧↓${C.dim} scroll  ${C.text}tab${C.dim} files  ${C.text}T${C.dim} hide  ${C.text}e${C.dim} open  ${C.text}q${C.dim} ${this.opts.quitLabel ?? "quit"}`;
     const left = this.notice === null
       ? keys
       : truncateToWidth(` ${this.notice.error ? C.del : C.add}${this.notice.text}`, Math.max(1, width - pos.length - 2), "…");
