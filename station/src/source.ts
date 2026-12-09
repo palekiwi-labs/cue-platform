@@ -181,14 +181,6 @@ export async function fromPr(cwd: string, number: string): Promise<Review> {
   };
 }
 
-function defaultBase(repo: string): string {
-  try {
-    return run(repo, ["rev-parse", "--abbrev-ref", "origin/HEAD"]).trim();
-  } catch {
-    return "origin/master";
-  }
-}
-
 function refExists(repo: string, ref: string): boolean {
   try {
     run(repo, ["rev-parse", "--verify", "-q", `${ref}^{commit}`]);
@@ -207,13 +199,39 @@ function isAncestor(repo: string, ancestor: string, descendant: string): boolean
   }
 }
 
+export type BaseSource = "config" | "default" | "local" | "broken" | "none";
+
 export interface BranchBase {
-  ref: string;
-  source: "config" | "default";
+  ref: string | null;
+  source: BaseSource;
 }
 
-/** Base of a branch: `branch.<name>.base`, preferring `origin/<base>` when it is ahead, else origin/HEAD. */
-export function branchBase(repo: string, branch: string | null): BranchBase {
+/** Repo default base: the first resolving origin/HEAD, origin/main, origin/master, else the local default branch. */
+export function defaultBase(repo: string): BranchBase {
+  const remotes: string[] = [];
+  try {
+    remotes.push(run(repo, ["rev-parse", "--abbrev-ref", "origin/HEAD"]).trim());
+  } catch {}
+  remotes.push("origin/main", "origin/master");
+  for (const ref of remotes) {
+    if (ref !== "" && ref !== "origin/HEAD" && refExists(repo, `refs/remotes/${ref}`)) return { ref, source: "default" };
+  }
+  const locals: string[] = [];
+  try {
+    locals.push(run(repo, ["config", "--get", "init.defaultBranch"]).trim());
+  } catch {}
+  locals.push("main", "master");
+  for (const ref of locals) {
+    if (ref !== "" && refExists(repo, `refs/heads/${ref}`)) return { ref, source: "local" };
+  }
+  return { ref: null, source: "none" };
+}
+
+/**
+ * Base of a branch: `branch.<name>.base`, preferring `origin/<base>` when it is ahead, else the repo default base.
+ * A configured base that does not resolve is reported as broken; a branch is never its own local base.
+ */
+export function branchBase(repo: string, branch: string | null, fallback?: BranchBase): BranchBase {
   let configured = "";
   if (branch !== null) {
     try {
@@ -231,8 +249,11 @@ export function branchBase(repo: string, branch: string | null): BranchBase {
     }
     const ref = local ?? remote;
     if (ref !== null) return { ref, source: "config" };
+    return { ref: configured, source: "broken" };
   }
-  return { ref: defaultBase(repo), source: "default" };
+  const base = fallback ?? defaultBase(repo);
+  if (base.source === "local" && base.ref === branch) return { ref: null, source: "none" };
+  return base;
 }
 
 export function fromRange(cwd: string, range: string | undefined): Review {
@@ -244,6 +265,12 @@ export function fromRange(cwd: string, range: string | undefined): Review {
   if (range === undefined) {
     headRef = "HEAD";
     const base = branchBase(repo, branch === "HEAD" ? null : branch);
+    if (base.source === "broken") {
+      throw new Error(`branch.${branch}.base = ${base.ref} does not resolve`);
+    }
+    if (base.ref === null) {
+      throw new Error(`no base for ${branch}: set branch.${branch}.base or push the default branch to origin`);
+    }
     baseRef = run(repo, ["merge-base", base.ref, "HEAD"]).trim();
     baseLabel = `  base ${base.ref} (${base.source})`;
   } else {
