@@ -295,7 +295,9 @@ test("listWorktrees hides station snapshots and supervisor runs, keeps legacy re
   delete process.env.XDG_CACHE_HOME;
   try {
     const key = join("local", dir);
-    const add = (path: string): void => git("worktree", "add", "-q", "--detach", path, "master");
+    const add = (path: string): void => {
+      git("worktree", "add", "-q", "--detach", path, "master");
+    };
     add(join(home, ".cache", "station", key, "pr-7"));
     add(join(home, ".cache", "cue", "runs", key, "run-1"));
     add(join(dir, "worktrees", "review", "pr-8"));
