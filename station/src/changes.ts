@@ -1035,8 +1035,8 @@ export class ChangesView implements Component {
 
   handleInput(data: string): void {
     this.notice = null;
-    if (data === "[" || data === "]") {
-      this.stepCommit(data === "]" ? 1 : -1);
+    if (data === "{" || data === "}") {
+      this.stepCommit(data === "}" ? 1 : -1);
       return;
     }
     if (data === "C") {
@@ -1373,7 +1373,7 @@ export class ChangesView implements Component {
     const pos = `file ${cur.file + 1}/${p.files.length}  stop ${this.cursor + 1}/${this.stops.length} `;
     const k = (key: string, what: string): string => `${C.text}${key}${C.dim} ${what}  `;
     const keys = this.paneFocus
-      ? ` ${k("j/k", "commit")}${k("enter", "show")}${k("[/]", "prev/next")}${k("C", "hide")}${k("tab/esc", "back to diff")}`
+      ? ` ${k("j/k", "commit")}${k("enter", "show")}${k("{/}", "prev/next")}${k("C", "hide")}${k("tab/esc", "back to diff")}`
       : this.sideFocus && this.sideMode === "comments"
       ? ` ${k("j/k", "comment")}${k("enter", "jump")}${k("E/d", "edit/delete")}${k("S", "submit all")}${k("N", "files")}${k("tab/esc", "back to diff")}`
       : this.sideFocus

@@ -84,7 +84,7 @@ test("selecting a commit narrows the diff and all commits restores the range", (
   assert.match(screen(), /Commits 2/);
   assert.match(screen(), /all commits/);
   assert.match(screen(), /[0-9a-f]{7}  \d{4}-\d{2}-\d{2}  t\s+add b\.txt/);
-  v.handleInput("]");
+  v.handleInput("}");
   assert.match(screen(), /commit [0-9a-f]{7}  add b\.txt/);
   v.handleInput("\t");
   v.handleInput("\t");
