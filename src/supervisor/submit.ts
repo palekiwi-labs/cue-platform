@@ -10,12 +10,120 @@ import {
   type TranslatedBatch,
 } from "../pi/lib/cue-agent-compat";
 import { parseAgentList } from "../pi/lib/delegate-helpers";
-import { isTerminal, supervisorRoster } from "../pi/lib/supervisor-client";
-import { connectSupervisor, fetchRuns, submitWithRetry } from "../pi/lib/supervisor-nats";
+import { isTerminal, supervisorRoster, type SupervisorRunState } from "../pi/lib/supervisor-client";
+import {
+  connectSupervisor,
+  fetchRuns,
+  submitWithRetry,
+  SupervisorError,
+  type SupervisorClient,
+} from "../pi/lib/supervisor-nats";
+import { parseBatchSpec, SpecError, type BatchSpec } from "./spec";
 import type { TerminationEvidence } from "./result";
 import { readJsonIfExists, runsDir, stateRoot } from "./store";
 
+interface BatchStatus {
+  batchId: string;
+  label?: string;
+  job?: string;
+  runs: SupervisorRunState[];
+}
+
 const POLL_MS = 2_000;
+
+async function waitForBatch(
+  client: SupervisorClient,
+  batchId: string,
+  runIds: string[],
+  signal: AbortSignal,
+): Promise<SupervisorRunState[] | null> {
+  let states = await fetchRuns(client, batchId, runIds);
+  while (!states.every(isTerminal)) {
+    if (signal.aborted) {
+      await client.request("cancel", { kind: "batch", batchId }).catch(() => undefined);
+      console.error(`interrupted; cancellation requested for batch ${batchId}`);
+      return null;
+    }
+    await new Promise((resolve) => setTimeout(resolve, POLL_MS));
+    states = await fetchRuns(client, batchId, runIds);
+  }
+  return states;
+}
+
+export interface SubmitOptions {
+  input: string;
+  detach: boolean;
+  requestId?: string;
+}
+
+function readInput(input: string): string {
+  return readFileSync(input === "-" ? 0 : input, "utf8");
+}
+
+function failureExit(error: SupervisorError): number {
+  console.error(`${error.code}: ${error.message}`);
+  return ["invalid_request", "conflict"].includes(error.code) ? 2 : 3;
+}
+
+/**
+ * `submit [--detach] [--request-id <id>] [<file>|-]`: submit a batch spec
+ * to the daemon. Without --detach, waits and prints the batch status as
+ * the receipt. Exit codes: 0 all runs succeeded, 1 a run did not, 2 the
+ * spec was rejected, 3 the supervisor was unreachable or failed, 130
+ * interrupted (the batch is cancelled first).
+ */
+export async function submitNative(options: SubmitOptions): Promise<number> {
+  let spec: BatchSpec;
+  try {
+    spec = parseBatchSpec(JSON.parse(readInput(options.input)));
+  } catch (error) {
+    if (error instanceof SpecError || error instanceof SyntaxError) {
+      console.error(`invalid spec: ${error.message}`);
+      return 2;
+    }
+    throw error;
+  }
+  let client: SupervisorClient;
+  try {
+    client = await connectSupervisor();
+  } catch (error) {
+    if (error instanceof SupervisorError) return failureExit(error);
+    throw error;
+  }
+  const interrupted = new AbortController();
+  const onSignal = () => interrupted.abort();
+  process.on("SIGINT", onSignal);
+  process.on("SIGTERM", onSignal);
+  try {
+    const requestId = options.requestId ?? `submit-${randomUUID()}`;
+    const accepted = await submitWithRetry(client, requestId, spec);
+    if (options.detach) {
+      console.log(JSON.stringify(accepted));
+      return 0;
+    }
+    console.error(`batch ${accepted.batchId}: ${accepted.runIds.join(" ")}`);
+    const states = await waitForBatch(client, accepted.batchId, accepted.runIds, interrupted.signal);
+    if (states === null) return 130;
+    const receipt = await client
+      .request<BatchStatus>("status", { kind: "batch", batchId: accepted.batchId })
+      .catch((error) => {
+        if (error instanceof SupervisorError && error.code === "response_too_large") {
+          return { ...accepted, runs: states };
+        }
+        throw error;
+      });
+    console.log(JSON.stringify({ ...receipt, batchId: accepted.batchId }, null, 2));
+    if (interrupted.signal.aborted) return 130;
+    return states.every((s) => s.result?.outcome === "succeeded") ? 0 : 1;
+  } catch (error) {
+    if (error instanceof SupervisorError) return failureExit(error);
+    throw error;
+  } finally {
+    process.off("SIGINT", onSignal);
+    process.off("SIGTERM", onSignal);
+    await client.close();
+  }
+}
 
 function loadSpec(path: string): TranslatedBatch {
   const roster = supervisorRoster(
@@ -59,16 +167,8 @@ export async function submitCommand(specPath: string, requestId: string = random
   try {
     const { batchId, runIds } = await submitWithRetry(client, `submit-${requestId}`, { runs: batch.runs });
     console.error(`batch ${batchId}: ${runIds.join(" ")}`);
-    let states = await fetchRuns(client, batchId, runIds);
-    while (!states.every(isTerminal)) {
-      if (interrupted.signal.aborted) {
-        await client.request("cancel", { kind: "batch", batchId }).catch(() => undefined);
-        console.error(`interrupted; cancellation requested for batch ${batchId}`);
-        return 130;
-      }
-      await new Promise((resolve) => setTimeout(resolve, POLL_MS));
-      states = await fetchRuns(client, batchId, runIds);
-    }
+    const states = await waitForBatch(client, batchId, runIds, interrupted.signal);
+    if (states === null) return 130;
     const root = runsDir(stateRoot());
     const runs = states.map((state, i) => {
       const runPath = join(root, state.runId);

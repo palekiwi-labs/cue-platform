@@ -1,4 +1,6 @@
 import { describe, expect, test } from "bun:test";
+import { mkdtempSync, writeFileSync } from "node:fs";
+import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { TEST_ROSTER, writeRoster } from "./test-roster";
 
@@ -25,5 +27,46 @@ describe("cue-supervisor agents", () => {
     const out = agents(path);
     expect(out.exitCode).toBe(2);
     expect(out.stderr).toContain(`roster ${path}: roster.timeoutSec`);
+  });
+});
+
+function submit(args: string[], stdin?: string) {
+  const proc = Bun.spawnSync([process.execPath, CLI, "submit", ...args], {
+    env: { PATH: process.env.PATH, CUE_NATS_URL: "nats://127.0.0.1:1" },
+    stdin: stdin === undefined ? "ignore" : Buffer.from(stdin),
+    stdout: "pipe",
+    stderr: "pipe",
+  });
+  return { exitCode: proc.exitCode, stdout: proc.stdout.toString(), stderr: proc.stderr.toString() };
+}
+
+const VALID_SPEC = JSON.stringify({ runs: [{ cwd: "/tmp", context: "c", prompt: "p", agent: "explore" }] });
+
+describe("cue-supervisor submit", () => {
+  test("an invalid spec on stdin exits 2 before connecting", () => {
+    const out = submit(["-"], JSON.stringify({ runs: [], extra: 1 }));
+    expect(out.exitCode).toBe(2);
+    expect(out.stderr).toContain("invalid spec");
+  });
+
+  test("malformed JSON in a file exits 2", () => {
+    const path = join(mkdtempSync(join(tmpdir(), "sup-cli-")), "spec.json");
+    writeFileSync(path, "{");
+    const out = submit([path]);
+    expect(out.exitCode).toBe(2);
+    expect(out.stderr).toContain("invalid spec");
+  });
+
+  test("an unreachable supervisor exits 3", () => {
+    const out = submit(["--detach"], VALID_SPEC);
+    expect(out.exitCode).toBe(3);
+    expect(out.stderr).toContain("unavailable");
+    expect(out.stdout).toBe("");
+  });
+
+  test("unknown arguments print usage and exit 2", () => {
+    const out = submit(["--bogus"]);
+    expect(out.exitCode).toBe(2);
+    expect(out.stderr).toContain("usage:");
   });
 });

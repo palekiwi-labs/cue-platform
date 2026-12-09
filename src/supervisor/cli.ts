@@ -8,10 +8,10 @@ import { loadRoster, ResolveError, RosterError } from "./roster";
 import { launchBatch, waitForResults } from "./run";
 import { parseBatchSpec, SpecError } from "./spec";
 import { stateRoot } from "./store";
-import { submitCommand } from "./submit";
+import { submitCommand, submitNative, type SubmitOptions } from "./submit";
 
 const USAGE =
-  "usage: cue-supervisor run [--detach] <spec.json> | agents | submit --wait --spec <cue-agent-spec.json> | cancel run|batch <id> | daemon | reconcile | finalize <run-dir>";
+  "usage: cue-supervisor submit [--detach] [--request-id <id>] [<spec.json>|-] | run [--detach] <spec.json> | agents | submit --wait --spec <cue-agent-spec.json> | cancel run|batch <id> | daemon | reconcile | finalize <run-dir>";
 
 function which(name: string): string {
   const path = Bun.which(name);
@@ -54,6 +54,20 @@ async function run(specPath: string, detach: boolean): Promise<number> {
   const results = await waitForResults(batch);
   console.log(JSON.stringify({ batchId: batch.batchId, runs: results }, null, 2));
   return results.every((r) => r.result.outcome === "succeeded") ? 0 : 1;
+}
+
+function submitOptions(args: string[]): SubmitOptions | null {
+  const options: SubmitOptions = { input: "-", detach: false };
+  let input: string | undefined;
+  for (let i = 0; i < args.length; i++) {
+    const arg = args[i];
+    if (arg === "--detach" && !options.detach) options.detach = true;
+    else if (arg === "--request-id" && options.requestId === undefined && args[i + 1]) options.requestId = args[++i];
+    else if (input === undefined && (arg === "-" || !arg.startsWith("-"))) input = arg;
+    else return null;
+  }
+  if (input !== undefined) options.input = input;
+  return options;
 }
 
 function agents(): number {
@@ -109,6 +123,10 @@ async function main(argv: string[]): Promise<number> {
   }
   if (command === "submit" && arg === "--wait" && extra === "--spec" && argv[3] && argv.length === 4) {
     return submitCommand(argv[3]);
+  }
+  if (command === "submit") {
+    const options = submitOptions(argv.slice(1));
+    if (options) return submitNative(options);
   }
   if (command === "reconcile") {
     console.log(JSON.stringify(reconcile(stateRoot()), null, 2));
