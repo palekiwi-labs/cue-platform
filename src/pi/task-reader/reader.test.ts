@@ -35,11 +35,14 @@ describe("tasks", () => {
 })
 
 describe("TaskReader", () => {
-  test("list rows: icon, kind, slug and status right-aligned", () => {
+  test("list rows: icon, status, slug and kind right-aligned", () => {
     const lines = reader().render(60).map(plain)
     const row = lines.find((l) => l.includes(" low"))!
-    expect(row).toMatch(/│\s+build\s+low\s+open\s+│$/)
-    expect(lines.find((l) => l.includes(" high"))).toMatch(/│\s+› build\s+high/)
+    expect(row).toMatch(/│\s+open\s+low\s+build\s+│$/)
+    expect(lines.find((l) => l.includes(" high"))).toMatch(/│\s+› in-progress\s+high/)
+    const kinds = lines.filter((l) => /build\s+│$/.test(l))
+    expect(kinds.length).toBe(3)
+    expect(new Set(kinds.map((l) => l.indexOf("build"))).size).toBe(1)
     expect(lines.some((l) => l.includes("n.md") || l.includes("note"))).toBe(false)
   })
 
