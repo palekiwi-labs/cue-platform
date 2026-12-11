@@ -5,12 +5,19 @@ import {
   getMarkdownTheme,
   getSelectListTheme,
 } from "@earendil-works/pi-coding-agent"
-import { Editor, matchesKey } from "@earendil-works/pi-tui"
+import { mkdtempSync, rmSync, writeFileSync } from "node:fs"
+import { tmpdir } from "node:os"
+import { join, relative } from "node:path"
+import { Editor, Input, matchesKey } from "@earendil-works/pi-tui"
+import { currentContext } from "../lib/current-context"
+import { storeRoot } from "../lib/store-root"
 import { copyText } from "../turn-reader/chunks"
 import { appendReply, replyText, TurnComments } from "../turn-reader/comments"
 import { editExternally, editorCommand, type EditOutcome, turnMarkdown } from "../turn-reader/external-editor"
 import { branchTurns, type ReaderMessage } from "../turn-reader/latest-turn"
 import {
+  ARTIFACT_KEY,
+  type ArtifactRequest,
   COMMENT_KEY,
   COPY_KEY,
   DELETE_KEY,
@@ -146,16 +153,54 @@ export async function copyChunk(ctx: ExtensionContext, text: string, copy: Clipb
   return "copied"
 }
 
-/** Edits Markdown in the external editor while the TUI is suspended. */
-export type TurnEditor = (content: string) => Promise<EditOutcome>
+/** Edits text in the external editor while the TUI is suspended, in a temp file named `name`. */
+export type TurnEditor = (content: string, name?: string) => Promise<EditOutcome>
 
-let edit: TurnEditor = (content) => editExternally(editorCommand(undefined), content)
+let edit: TurnEditor = (content, name) => editExternally(editorCommand(undefined), content, undefined, name)
 
 /** Replace how the reader edits a turn externally; returns the previous editor. */
 export function setTurnEditor(next: TurnEditor): TurnEditor {
   const previous = edit
   edit = next
   return previous
+}
+
+/** Creates an artifact in the cue context `context`, running cue in `cwd`; resolves to its canonical address. */
+export type ArtifactWriter = (
+  cwd: string,
+  context: string,
+  type: ArtifactRequest["type"],
+  filename: string,
+  content: string,
+) => Promise<{ address: string } | { error: string }>
+
+let writeArtifact: ArtifactWriter = async () => ({ error: "artifacts are not available" })
+
+/** Replace how the reader creates artifacts; returns the previous writer. */
+export function setArtifactWriter(next: ArtifactWriter): ArtifactWriter {
+  const previous = writeArtifact
+  writeArtifact = next
+  return previous
+}
+
+/** An artifact writer running `cue add` through `exec`, with the content in a temp file. */
+export function cueArtifactWriter(pi: Pick<ExtensionAPI, "exec">): ArtifactWriter {
+  return async (cwd, context, type, filename, content) => {
+    const dir = mkdtempSync(join(tmpdir(), "pi-artifact-"))
+    try {
+      const file = join(dir, "content")
+      writeFileSync(file, content + "\n", "utf-8")
+      const status = type === "task" || type === "plan" ? ["-f", "status=open"] : []
+      const r = await pi.exec("cue", ["add", "--type", type, "--context", context, ...status, "--file", file, filename], { cwd })
+      const path = r.stdout.trim().split("\n").pop() ?? ""
+      if (r.code !== 0 || !path.startsWith("/")) {
+        return { error: (r.stderr || r.stdout).trim() || `cue add failed (${r.code})` }
+      }
+      return { address: relative(storeRoot(cwd), path) }
+    } finally {
+      rmSync(dir, { recursive: true, force: true })
+    }
+  }
 }
 
 export async function openTurnReader(
@@ -230,14 +275,49 @@ export async function openTurnReader(
         reader.showFlash(outcome.status === "unchanged" ? "no changes" : "edit failed")
         tui.requestRender(true)
       }
+      const createArtifact = async (request: ArtifactRequest, context: string) => {
+        editing = true
+        tui.stop()
+        let outcome: EditOutcome
+        try {
+          outcome = await edit("", request.filename)
+        } catch (error) {
+          outcome = { status: "failed", reason: error instanceof Error ? error.message : String(error) }
+        } finally {
+          tui.start()
+          editing = false
+        }
+        if (outcome.status !== "saved" || outcome.text.trim() === "") {
+          if (outcome.status === "failed") ctx.ui.notify(`Could not edit the artifact: ${outcome.reason}`, "error")
+          reader.showFlash(outcome.status === "failed" ? "edit failed" : "empty, nothing created")
+          return tui.requestRender(true)
+        }
+        const result = await writeArtifact(ctx.cwd, context, request.type, request.filename, outcome.text)
+        if ("error" in result) {
+          ctx.ui.notify(`Could not create the artifact: ${result.error}`, "error")
+          reader.showFlash("create failed")
+        } else {
+          reader.attachArtifact(request.key, request.quote, result.address)
+          reader.showFlash(`created ${result.address}`)
+        }
+        tui.requestRender(true)
+      }
       return {
         render: (width) => reader.render(width),
         invalidate: () => reader.invalidate(),
-        dispose: () => reader.cancelComment(),
+        dispose: () => {
+          reader.cancelComment()
+          reader.closePrompt()
+        },
         handleInput(data: string) {
           if (editing) return
           reader.clearFlash()
-          if (reader.composing()) {
+          if (reader.prompting()) {
+            const request = reader.promptInput(data)
+            const context = currentContext(ctx.sessionManager.getBranch())
+            if (request && context) return void createArtifact(request, context)
+          }
+          else if (reader.composing()) {
             if (kb.matches(data, "tui.select.cancel")) reader.cancelComment()
             else reader.composeInput(data)
           }
@@ -246,6 +326,10 @@ export async function openTurnReader(
             return close()
           }
           else if (matchesKey(data, EDITOR_KEY)) return void openInEditor()
+          else if (data === ARTIFACT_KEY) {
+            if (!currentContext(ctx.sessionManager.getBranch())) reader.showFlash("no linked cue context")
+            else reader.artifact(new Input())
+          }
           else if (data === COMMENT_KEY) reader.comment(new Editor(tui, editorTheme))
           else if (data === NOTE_KEY) reader.note(new Editor(tui, editorTheme))
           else if (data === DELETE_KEY) reader.deleteComment()
@@ -303,9 +387,10 @@ export async function openTurnReader(
 }
 
 export function registerTurnReader(pi: ExtensionAPI, speaker?: TurnSpeaker): void {
-  setTurnEditor((content) =>
-    editExternally(editorCommand((pi.getSettings() as { externalEditor?: unknown }).externalEditor), content),
+  setTurnEditor((content, name) =>
+    editExternally(editorCommand((pi.getSettings() as { externalEditor?: unknown }).externalEditor), content, undefined, name),
   )
+  setArtifactWriter(cueArtifactWriter(pi))
   pi.on("message_start", (event) => {
     live = event.message.role === "assistant" ? (event.message as ReaderMessage) : undefined
   })

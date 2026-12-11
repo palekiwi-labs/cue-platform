@@ -3,7 +3,7 @@ import { setKittyProtocolActive } from "@earendil-works/pi-tui"
 import { type ExtensionAPI, type ExtensionContext, initTheme } from "@earendil-works/pi-coding-agent"
 import type { SpeakResult } from "../speech"
 import { COPY_KEY } from "../turn-reader/reader"
-import { nearestTurn, openTurnReader, resetReaderSpots, READER_SHORTCUT, setTurnEditor, type TurnEditor, READER_SPEAK_KEY, registerTurnReader } from "./turn-reader"
+import { type ArtifactWriter, nearestTurn, openTurnReader, resetReaderSpots, READER_SHORTCUT, setArtifactWriter, setTurnEditor, type TurnEditor, READER_SPEAK_KEY, registerTurnReader } from "./turn-reader"
 
 initTheme("dark", false)
 
@@ -108,7 +108,7 @@ describe("speaking from the reader", () => {
     expect(rendered().at(-1)).toContain("s speak")
   })
 
-  test("s speaks the last message, or all after toggling with a", async () => {
+  test("s speaks the last message, or all after toggling with A", async () => {
     const two = [...turn, { type: "message", message: { role: "assistant", content: [{ type: "text", text: "more" }] } }]
     const last = fakeCtx(two)
     const s1 = speaker("sent")
@@ -119,7 +119,7 @@ describe("speaking from the reader", () => {
     resetReaderSpots()
     const all = fakeCtx(two)
     const s2 = speaker("sent")
-    all.keys.push("f", "a", READER_SPEAK_KEY, "q")
+    all.keys.push("f", "A", READER_SPEAK_KEY, "q")
     await openTurnReader(all.ctx, s2)
     expect(s2.requests).toEqual([["answer", "more"]])
   })
@@ -528,7 +528,7 @@ describe("editing the turn in the external editor", () => {
   test("ctrl+e opens the last message, then all messages, with the TUI suspended", async () => {
     const { ctx, keys, events } = fakeCtx(twoMessages())
     const { seen, edit } = editor(() => ({ status: "unchanged" }))
-    keys.push(CTRL_E, "a", CTRL_E, "q")
+    keys.push(CTRL_E, "A", CTRL_E, "q")
     await withEditor(ctx, edit)
     expect(seen).toEqual(["second\n\nmore", "first\n\n---\n\nsecond\n\nmore"])
     expect(events.filter((e) => e === "stop" || e === "start")).toEqual(["stop", "start", "stop", "start"])
@@ -537,7 +537,7 @@ describe("editing the turn in the external editor", () => {
   test("ctrl+e opens a navigated turn", async () => {
     const { ctx, keys } = fakeCtx([...twoMessages("old"), ...twoMessages("new")])
     const { seen, edit } = editor(() => ({ status: "unchanged" }))
-    keys.push("\x1b[D", "a", CTRL_E, "q")
+    keys.push("\x1b[D", "A", CTRL_E, "q")
     await withEditor(ctx, edit)
     expect(seen).toEqual(["old\n\n---\n\nsecond\n\nmore"])
   })
@@ -716,7 +716,7 @@ describe("turn navigation in the reader", () => {
 
   test("the last or all messages mode is kept across turns", async () => {
     const { ctx, keys, frames } = fakeCtx(branch())
-    keys.push("a", LEFT, RIGHT, "q")
+    keys.push("A", LEFT, RIGHT, "q")
     await openTurnReader(ctx)
     expect(head(frames[0])).toContain("all 2 messages")
     expect(head(frames[1])).toContain("1 message")
@@ -835,5 +835,97 @@ describe("nearestTurn", () => {
     expect(nearestTurn(turns, all, "zz")).toBe(1)
     expect(nearestTurn(turns, all)).toBe(1)
     expect(nearestTurn([{ key: "c" }], all, "a")).toBe(0)
+  })
+})
+
+describe("artifact comments from the reader", () => {
+  const ENTER = "\r"
+  let n = 0
+  const linked = (text = "one\n\ntwo") => [
+    { type: "custom", customType: "cue-context", data: { address: "o/r/ctx" } },
+    { type: "message", id: `art-${++n}`, message: { role: "user", content: "q" } },
+    { type: "message", message: { role: "assistant", content: [{ type: "text", text }] } },
+  ]
+  const run = async (ctx: ExtensionContext, body: string | undefined, writer?: ArtifactWriter) => {
+    const edits: (string | undefined)[] = []
+    const writes: unknown[][] = []
+    const prevEdit = setTurnEditor(async (_c, name) => {
+      edits.push(name)
+      return body === undefined ? { status: "unchanged" } : { status: "saved", text: body }
+    })
+    const prevWrite = setArtifactWriter(writer ?? (async (...args) => (writes.push(args), { address: `o/r/ctx/tmp/x/${args[3]}` })))
+    try {
+      await openTurnReader(ctx)
+    } finally {
+      setTurnEditor(prevEdit)
+      setArtifactWriter(prevWrite)
+    }
+    return { edits, writes }
+  }
+
+  test("a picks tmp, names the file, edits it and comments the address on the chunk", async () => {
+    const { ctx, keys, frames, editor } = fakeCtx(linked(), true, "")
+    keys.push("a", ENTER, ..."out.json", ENTER, ENTER)
+    const { edits, writes } = await run(ctx, "{\"k\": 1}")
+    expect(edits).toEqual(["out.json"])
+    expect(writes).toEqual([[ctx.cwd, "o/r/ctx", "tmp", "out.json", "{\"k\": 1}"]])
+    expect(frames.some((f) => f.some((l) => l.includes("created o/r/ctx/tmp/x/out.json")))).toBe(true)
+    expect(editor.text).toBe("> one\n\no/r/ctx/tmp/x/out.json")
+  })
+
+  test("right picks the next type and markdown names get .md", async () => {
+    const { ctx, keys } = fakeCtx(linked())
+    keys.push("a", "\x1b[C", ENTER, ..."My Note", ENTER, "q")
+    const { writes } = await run(ctx, "body")
+    expect(writes.map((w) => [w[2], w[3]])).toEqual([["note", "my-note.md"]])
+  })
+
+  test("left wraps to the last type and h steps back", async () => {
+    const { ctx, keys } = fakeCtx(linked())
+    keys.push("a", "\x1b[D", "h", ENTER, ..."p", ENTER, "q")
+    const { writes } = await run(ctx, "body")
+    expect(writes.map((w) => w[2])).toEqual(["plan"])
+  })
+
+  test("the address is appended to an existing comment", async () => {
+    const { ctx, keys, editor } = fakeCtx(linked())
+    keys.push("c", ..."see", ENTER, "a", ENTER, ..."o.txt", ENTER, ENTER)
+    await run(ctx, "out")
+    expect(editor.text).toBe("> one\n\nsee\n\no/r/ctx/tmp/x/o.txt")
+  })
+
+  test("an unchanged edit creates nothing", async () => {
+    const { ctx, keys, frames } = fakeCtx(linked())
+    keys.push("a", ENTER, ..."o.txt", ENTER, "q")
+    const { writes } = await run(ctx, undefined)
+    expect(writes).toEqual([])
+    expect(frames.some((f) => f.at(-1)!.includes("empty, nothing created"))).toBe(true)
+  })
+
+  test("a failed create is reported and leaves no comment", async () => {
+    const { ctx, keys, notes, frames } = fakeCtx(linked())
+    keys.push("a", ENTER, ..."o.txt", ENTER, "q")
+    await run(ctx, "out", async () => ({ error: "boom" }))
+    expect(notes).toEqual(["Could not create the artifact: boom"])
+    expect(frames.at(-2)![0]).not.toContain("comment")
+  })
+
+  test("without a linked context a flashes and opens no prompt", async () => {
+    const { ctx, keys, frames } = fakeCtx(linked().slice(1))
+    keys.push("a", "q")
+    const { edits } = await run(ctx, "out")
+    expect(frames[0]!.at(-1)).toContain(" no linked cue context ")
+    expect(edits).toEqual([])
+  })
+
+  test("esc steps back from the name to the type, then closes the prompt", async () => {
+    const { ctx, keys, frames, events } = fakeCtx(linked())
+    keys.push("a", ENTER, ESC, ESC, "q")
+    const { edits } = await run(ctx, "out")
+    expect(frames[1]!.some((l) => l.includes("tmp name:"))).toBe(true)
+    expect(frames[2]!.some((l) => l.includes("artifact type:"))).toBe(true)
+    expect(frames[3]!.some((l) => l.includes("artifact type:"))).toBe(false)
+    expect(events.filter((e) => e === "done")).toHaveLength(1)
+    expect(edits).toEqual([])
   })
 })

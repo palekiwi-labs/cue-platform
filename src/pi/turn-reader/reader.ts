@@ -8,6 +8,7 @@ import {
   wrapTextWithAnsi,
 } from "@earendil-works/pi-tui"
 import { anchorLinks, headingTitle, matchHeading, questionsSection, type SourceChunk, sourceChunks } from "./chunks"
+import { artifactFilename } from "../browser/model"
 import { chunkKey, TURN_NOTE, TurnComments } from "./comments"
 
 /** Prose width the reader formats Markdown to, matching the editor's textwidth. */
@@ -80,7 +81,11 @@ export function faint(line: string): string {
 }
 
 /** Reader key that toggles between the last message and all messages. */
-export const MODE_KEY = "a"
+export const MODE_KEY = "A"
+/** Reader key that writes a new cue artifact and comments its address on the focused chunk. */
+export const ARTIFACT_KEY = "a"
+/** Artifact types the reader offers, in menu order. */
+export const ARTIFACT_TYPES = ["tmp", "note", "trace", "task", "plan", "spec"] as const
 /** Reader key that toggles chunk focus. */
 export const FOCUS_KEY = "f"
 /** Reader key that composes or edits the comment on the focused chunk. */
@@ -150,6 +155,31 @@ interface ViewSpot {
   current: number
 }
 
+/** The one-line text input the artifact prompt reads the filename from. */
+export interface PromptInput {
+  focused: boolean
+  getValue(): string
+  handleInput(data: string): void
+  render(width: number): string[]
+}
+
+/** A new artifact to write and comment on the chunk with `key`. */
+export interface ArtifactRequest {
+  key: string
+  quote: string
+  type: (typeof ARTIFACT_TYPES)[number]
+  filename: string
+}
+
+interface ArtifactPrompt {
+  key: string
+  quote: string
+  step: "type" | "name"
+  typeIndex: number
+  input: PromptInput
+  error: string
+}
+
 interface Composer {
   editor: CommentEditor
   key: string
@@ -199,6 +229,7 @@ export class TurnReader implements Component {
   private current = 0
   private cache?: Body
   private composer?: Composer
+  private prompt?: ArtifactPrompt
   private composeRows = 0
   private revealNext = false
   private revealNote = false
@@ -692,6 +723,77 @@ export class TurnReader implements Component {
     return this.composer !== undefined
   }
 
+  /** Whether the artifact prompt is open. */
+  prompting(): boolean {
+    return this.prompt !== undefined
+  }
+
+  /**
+   * Open the artifact prompt on the focused chunk, turning focus on first if
+   * needed: pick a type, then enter a filename in `input`.
+   */
+  artifact(input: PromptInput): boolean {
+    if (this.composer || this.prompt) return false
+    if (!this.focus) this.toggleFocus()
+    const chunk = this.cache?.chunks[this.current]
+    if (!chunk) return false
+    input.focused = true
+    this.prompt = { key: chunk.key, quote: chunk.quote, step: "type", typeIndex: 0, input, error: "" }
+    return true
+  }
+
+  /**
+   * Feed a key to the artifact prompt. Left and right (or h and l) pick the
+   * type, enter moves on to the filename and then submits it, esc steps
+   * back. Returns the request when a valid filename was submitted; the
+   * prompt then closes.
+   */
+  promptInput(data: string): ArtifactRequest | undefined {
+    const p = this.prompt
+    if (!p) return undefined
+    if (matchesKey(data, "escape")) {
+      if (p.step === "name") p.step = "type"
+      else this.closePrompt()
+      return undefined
+    }
+    if (p.step === "type") {
+      const n = ARTIFACT_TYPES.length
+      if (matchesKey(data, "left") || data === "h") p.typeIndex = (p.typeIndex + n - 1) % n
+      else if (matchesKey(data, "right") || data === "l") p.typeIndex = (p.typeIndex + 1) % n
+      else if (matchesKey(data, "enter")) p.step = "name"
+      return undefined
+    }
+    if (matchesKey(data, "enter")) {
+      const type = ARTIFACT_TYPES[p.typeIndex]!
+      const filename = artifactFilename(p.input.getValue(), true, type !== "tmp")
+      if (!filename) {
+        p.error = "enter a name"
+        return undefined
+      }
+      this.closePrompt()
+      return { key: p.key, quote: p.quote, type, filename }
+    }
+    p.input.handleInput(data)
+    p.error = ""
+    return undefined
+  }
+
+  /** Close the artifact prompt without writing anything. */
+  closePrompt(): void {
+    if (!this.prompt) return
+    this.prompt.input.focused = false
+    this.prompt = undefined
+    this.composeRows = 0
+  }
+
+  /** Append `address` to the comment on the chunk with `key`, as its own paragraph. */
+  attachArtifact(key: string, quote: string, address: string): void {
+    const old = this.comments.get(key)
+    const text = old ? `${old.text}\n\n${address}` : address
+    this.comments.save(key, quote, text, old?.pasted)
+    this.revealNext = true
+  }
+
   /**
    * Compose the comment on the focused chunk in `editor`, turning focus on
    * first if needed. The editor starts from the last unsaved text on the
@@ -781,9 +883,9 @@ export class TurnReader implements Component {
     const t = this.theme
     const inner = Math.max(1, width - CHROME_X)
     const { lines: body, owner, lead, chunks, note } = this.body(inner)
-    const editor = this.composer?.editor.render(inner) ?? []
+    const editor = this.composer?.editor.render(inner) ?? this.promptLines(inner)
     this.composeRows = editor.length
-    if (this.composer || this.revealNext) this.reveal()
+    if (this.composer || this.prompt || this.revealNext) this.reveal()
     this.revealNext = false
     this.revealNote = false
     const height = this.pin > 0 ? this.viewport() : Math.min(body.length, this.viewport())
@@ -826,6 +928,25 @@ export class TurnReader implements Component {
     return [top, ...blank, ...rows, ...composed, ...blank, bottom].map((l) => truncateToWidth(l, width))
   }
 
+  private promptLines(width: number): string[] {
+    const p = this.prompt
+    if (!p) return []
+    const t = this.theme
+    const fit = (s: string) => {
+      const cut = truncateToWidth(s, width, "…")
+      return cut + " ".repeat(Math.max(0, width - visibleWidth(cut)))
+    }
+    const rule = fit(t.fg("borderMuted", "─".repeat(width)))
+    const type = ARTIFACT_TYPES[p.typeIndex]!
+    if (p.step === "type") {
+      const types = ARTIFACT_TYPES.map((x, i) => (i === p.typeIndex ? t.fg("accent", t.bold(`[${x}]`)) : ` ${x} `)).join(" ")
+      return [rule, fit(`${t.fg("muted", "artifact type:")} ${types}`)]
+    }
+    const name = artifactFilename(p.input.getValue(), true, type !== "tmp")
+    const below = p.error !== "" ? t.fg("error", p.error) : name ? t.fg("dim", `-> ${type}/${name}`) : ""
+    return [rule, fit(t.fg("muted", `${type} name:`)), fit(p.input.render(width)[0] ?? ""), fit(below)]
+  }
+
   private turnLabel(): string {
     const p = this.position
     if (!p) return "latest turn"
@@ -837,9 +958,13 @@ export class TurnReader implements Component {
     const n = this.messages.length
     const turns = (this.position?.total ?? 1) > 1
     const scrolls = position !== ""
-    if (this.flash !== "" && !this.composer) return ` ${truncateToWidth(this.flash, Math.max(1, width - 6), "…")} `
+    if (this.flash !== "" && !this.composer && !this.prompt) return ` ${truncateToWidth(this.flash, Math.max(1, width - 6), "…")} `
     const chunk = this.focus && (this.cache?.chunks.length ?? 0) > 0
-    const hints: [string, number][] = this.composer
+    const hints: [string, number][] = this.prompt
+      ? this.prompt.step === "type"
+        ? [["←→ type", 9], ["enter next", 9], ["esc cancel", 9]]
+        : [["enter edit", 9], ["esc back", 9]]
+      : this.composer
       ? [["enter save", 9], ["alt+enter newline", 1], ["esc cancel", 9]]
       : [
           [position, 2],
@@ -851,6 +976,7 @@ export class TurnReader implements Component {
           [`${FOCUS_KEY} ${this.focus ? "unfocus" : "focus"}`, 9],
           [chunk ? `${COPY_KEY} copy` : "", 1],
           [chunk ? `${COMMENT_KEY} comment` : "", 9],
+          [chunk ? `${ARTIFACT_KEY} artifact` : "", 0.9],
           [this.focusedComment() ? `${DELETE_KEY} delete` : "", 9],
           [`${NOTE_KEY} note`, 0.75],
           [this.comments.size > 0 || this.comments.note() ? `${REPLY_KEY} reply` : "", 9],
@@ -863,7 +989,7 @@ export class TurnReader implements Component {
           [this.focus || scrolls ? "esc" : "esc close", 6],
         ]
     let foot = ""
-    for (const drop of [0, 0.5, 0.75, 1, 2, 3, 4, 5, 6, 7, 8]) {
+    for (const drop of [0, 0.5, 0.75, 0.9, 1, 2, 3, 4, 5, 6, 7, 8]) {
       foot = ` ${hints.filter(([h, keep]) => h !== "" && keep > drop).map(([h]) => h).join(" · ")} `
       if (visibleWidth(foot) <= width - 4) break
     }
