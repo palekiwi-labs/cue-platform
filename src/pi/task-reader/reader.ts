@@ -16,7 +16,7 @@ import {
 const PAD_X = 2
 const CHROME_X = 2 + 2 * PAD_X
 const CHROME_Y = 2
-const KIND_WIDTH = 8
+const STATUS_WIDTH = Math.max(...STATUSES.map((status) => status.length))
 const TYPE_WIDTH = 7
 const ACTIVE_MARK = "◆"
 const CURRENT_MARK = "✓"
@@ -32,7 +32,7 @@ export type TaskReaderView = "list" | "details"
 
 /**
  * Boxed task list of one context at the turn reader's width, one line per
- * task: priority icon, kind, slug and a right-aligned status, the
+ * task: priority icon, status, slug and a right-aligned kind, the
  * session's active task marked. The details view lists the highlighted
  * task's parent, children, plans, hand-offs, refs and referrers.
  */
@@ -153,15 +153,15 @@ export class TaskReader {
     const isActive = task.address === this.active
     const caret = PRIORITY_ICONS[task.priority]
     const icon = caret ? t.fg(PRIORITY_COLORS[task.priority]!, caret) : " "
-    const kind = task.kind ? t.fg(KIND_COLORS[task.kind] ?? "muted", task.kind.padEnd(KIND_WIDTH)) : t.fg("dim", "-".padEnd(KIND_WIDTH))
+    const status = t.fg(STATUS_COLORS[task.status] ?? "muted", task.status.padEnd(STATUS_WIDTH))
     const mark = isActive ? ` ${t.fg("accent", ACTIVE_MARK)}` : ""
-    const status = t.fg(STATUS_COLORS[task.status] ?? "muted", task.status)
-    const left = `${icon} ${kind} `
-    const room = Math.max(1, inner - visibleWidth(left) - visibleWidth(mark) - task.status.length - 1)
+    const kind = task.kind ? t.fg(KIND_COLORS[task.kind] ?? "muted", task.kind) : t.fg("dim", "-")
+    const left = `${icon} ${status} `
+    const room = Math.max(1, inner - visibleWidth(left) - visibleWidth(mark) - visibleWidth(kind) - 1)
     const slug = truncateToWidth(task.name, room, "…")
     const name = selected || isActive || header ? t.bold(slug) : slug
-    const gap = " ".repeat(Math.max(1, inner - visibleWidth(left) - visibleWidth(slug) - visibleWidth(mark) - task.status.length))
-    const line = `${left}${name}${mark}${gap}${status}`
+    const gap = " ".repeat(Math.max(1, inner - visibleWidth(left) - visibleWidth(slug) - visibleWidth(mark) - visibleWidth(kind)))
+    const line = `${left}${name}${mark}${gap}${kind}`
     return selected ? t.bg("selectedBg", line) : line
   }
 
