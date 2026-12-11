@@ -72,10 +72,12 @@ test("selecting a commit narrows the diff and all commits restores the range", (
   const b = commit("b.txt");
   const full = commitPacket(dir, b);
   const rangePacket = { ...full };
+  const copied: string[] = [];
+  const commits = listCommits(dir, base, b, false);
   const v = new ChangesView({
     title: "range", subtitle: "s", packet: rangePacket, folds: emptyFolds(), comments: emptyComments(), headMatches: true,
     onQuit: () => {}, onFolds: () => { throw new Error("folds saved in commit view"); }, onComments: () => {}, onCompose: (_r, done) => done(null),
-    onOpen: () => {}, drafts: new Drafts((_rc, done) => done(true)), onCopy: () => {},
+    onOpen: () => {}, drafts: new Drafts((_rc, done) => done(true)), onCopy: (t) => copied.push(t),
     commits: () => listCommits(dir, base, b, false),
     onCommit: (sha) => ({ packet: commitPacket(dir, sha) }),
   });
@@ -89,6 +91,9 @@ test("selecting a commit narrows the diff and all commits restores the range", (
   v.handleInput("\t");
   v.handleInput("\t");
   v.handleInput("j");
+  v.handleInput("y");
+  assert.deepEqual(copied, [commits[1]?.sha]);
+  assert.match(screen(), /copied [0-9a-f]{40}/);
   v.handleInput("\r");
   assert.match(screen(), /commit [0-9a-f]{7}  add a\.txt/);
   assert.match(screen(), /1 files/);

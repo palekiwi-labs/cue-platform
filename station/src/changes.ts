@@ -845,6 +845,12 @@ export class ChangesView implements Component {
       case "\r":
         this.selectCommit(this.commitCursor);
         return;
+      case "y": {
+        const c = this.commitList[this.commitCursor - 1];
+        if (c === undefined) return;
+        this.copy(c.sha);
+        return;
+      }
       case "\t":
         this.paneFocus = false;
         return;
@@ -1373,7 +1379,7 @@ export class ChangesView implements Component {
     const pos = `file ${cur.file + 1}/${p.files.length}  stop ${this.cursor + 1}/${this.stops.length} `;
     const k = (key: string, what: string): string => `${C.text}${key}${C.dim} ${what}  `;
     const keys = this.paneFocus
-      ? ` ${k("j/k", "commit")}${k("enter", "show")}${k("{/}", "next/prev")}${k("C", "hide")}${k("tab/esc", "back to diff")}`
+      ? ` ${k("j/k", "commit")}${k("enter", "show")}${k("y", "copy hash")}${k("{/}", "next/prev")}${k("C", "hide")}${k("tab/esc", "back to diff")}`
       : this.sideFocus && this.sideMode === "comments"
       ? ` ${k("j/k", "comment")}${k("enter", "jump")}${k("E/d", "edit/delete")}${k("S", "submit all")}${k("N", "files")}${k("tab/esc", "back to diff")}`
       : this.sideFocus
