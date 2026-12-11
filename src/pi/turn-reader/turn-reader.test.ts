@@ -1320,14 +1320,14 @@ describe("TurnReader comment navigation", () => {
     reader.toggleFocus()
     expect(reader.jumpComment(1)).toBe(false)
     const none = reader.render(86)
-    expect(foot(none)).toContain(" no comments here · 1 in earlier messages (a all) ")
+    expect(foot(none)).toContain(" no comments here · 1 in earlier messages (A all) ")
     expect(reader.focused()).toBe(false)
 
     comments.save("1:1", "b2", "late")
     reader.jumpComment(1)
     const one = reader.render(80)
     expect(head(one)).toBe("chunk 2/2")
-    expect(foot(one)).toContain(" comment 1/1 · 1 hidden (a all) ")
+    expect(foot(one)).toContain(" comment 1/1 · 1 hidden (A all) ")
 
     reader.toggle()
     reader.render(80)
