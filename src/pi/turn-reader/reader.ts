@@ -743,7 +743,7 @@ export class TurnReader implements Component {
   }
 
   /**
-   * Feed a key to the artifact prompt. Up and down (or k and j) pick the
+   * Feed a key to the artifact prompt. Left and right (or h and l) pick the
    * type, enter moves on to the filename and then submits it, esc steps
    * back. Returns the request when a valid filename was submitted; the
    * prompt then closes.
@@ -758,8 +758,8 @@ export class TurnReader implements Component {
     }
     if (p.step === "type") {
       const n = ARTIFACT_TYPES.length
-      if (matchesKey(data, "up") || data === "k") p.typeIndex = (p.typeIndex + n - 1) % n
-      else if (matchesKey(data, "down") || data === "j") p.typeIndex = (p.typeIndex + 1) % n
+      if (matchesKey(data, "left") || data === "h") p.typeIndex = (p.typeIndex + n - 1) % n
+      else if (matchesKey(data, "right") || data === "l") p.typeIndex = (p.typeIndex + 1) % n
       else if (matchesKey(data, "enter")) p.step = "name"
       return undefined
     }
@@ -962,7 +962,7 @@ export class TurnReader implements Component {
     const chunk = this.focus && (this.cache?.chunks.length ?? 0) > 0
     const hints: [string, number][] = this.prompt
       ? this.prompt.step === "type"
-        ? [["↑↓ type", 9], ["enter next", 9], ["esc cancel", 9]]
+        ? [["←→ type", 9], ["enter next", 9], ["esc cancel", 9]]
         : [["enter edit", 9], ["esc back", 9]]
       : this.composer
       ? [["enter save", 9], ["alt+enter newline", 1], ["esc cancel", 9]]

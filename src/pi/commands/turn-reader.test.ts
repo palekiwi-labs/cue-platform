@@ -873,11 +873,18 @@ describe("artifact comments from the reader", () => {
     expect(editor.text).toBe("> one\n\no/r/ctx/tmp/x/out.json")
   })
 
-  test("down picks the next type and markdown names get .md", async () => {
+  test("right picks the next type and markdown names get .md", async () => {
     const { ctx, keys } = fakeCtx(linked())
-    keys.push("a", "j", ENTER, ..."My Note", ENTER, "q")
+    keys.push("a", "\x1b[C", ENTER, ..."My Note", ENTER, "q")
     const { writes } = await run(ctx, "body")
     expect(writes.map((w) => [w[2], w[3]])).toEqual([["note", "my-note.md"]])
+  })
+
+  test("left wraps to the last type and h steps back", async () => {
+    const { ctx, keys } = fakeCtx(linked())
+    keys.push("a", "\x1b[D", "h", ENTER, ..."p", ENTER, "q")
+    const { writes } = await run(ctx, "body")
+    expect(writes.map((w) => w[2])).toEqual(["plan"])
   })
 
   test("the address is appended to an existing comment", async () => {
