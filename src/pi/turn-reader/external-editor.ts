@@ -1,7 +1,7 @@
 import { spawn } from "node:child_process"
 import { mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs"
 import { tmpdir } from "node:os"
-import { join } from "node:path"
+import { basename, join } from "node:path"
 
 /** Outcome of editing text in the external editor. */
 export type EditOutcome =
@@ -31,13 +31,18 @@ const runInTerminal: EditorRunner = (command, args) =>
   })
 
 /**
- * Open `content` in a temp Markdown file with the editor `command` and read
- * it back. A non-zero exit or text equal to `content` leaves it unchanged;
- * the temp file is removed either way.
+ * Open `content` in a temp file named `name` (a Markdown file by default)
+ * with the editor `command` and read it back. A non-zero exit or text equal
+ * to `content` leaves it unchanged; the temp file is removed either way.
  */
-export async function editExternally(command: string, content: string, run: EditorRunner = runInTerminal): Promise<EditOutcome> {
+export async function editExternally(
+  command: string,
+  content: string,
+  run: EditorRunner = runInTerminal,
+  name = "turn.md",
+): Promise<EditOutcome> {
   const dir = mkdtempSync(join(tmpdir(), "pi-turn-"))
-  const file = join(dir, "turn.md")
+  const file = join(dir, basename(name) || "turn.md")
   try {
     writeFileSync(file, content + "\n", "utf-8")
     const [bin, ...args] = command.trim().split(/\s+/)

@@ -47,6 +47,12 @@ describe("editExternally", () => {
     expect(await editExternally("nope", "x", async () => null)).toEqual({ status: "failed", reason: "could not start nope" })
   })
 
+  test("names the temp file after the given name", async () => {
+    const { calls, run } = editing(() => "{}")
+    expect(await editExternally("vi", "", run, "out/data.json")).toEqual({ status: "saved", text: "{}" })
+    expect(calls[0]!.args.at(-1)).toEndWith("/data.json")
+  })
+
   test("the temp file is removed when the runner throws", async () => {
     let file = ""
     const run = async (_c: string, args: string[]) => {
