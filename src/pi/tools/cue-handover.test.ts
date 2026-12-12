@@ -17,8 +17,6 @@ import {
 
 let store: string
 let calls: { cmd: string; args: string[] }[]
-let confirmed: { title: string; message: string }[]
-let answer: boolean
 let statusFile: string
 let exitEarly: string | undefined
 let slept: number[]
@@ -35,8 +33,6 @@ beforeEach(async () => {
   await mkdir(join(store, "o/r/c/task"), { recursive: true })
   await writeFile(join(store, task), "---\nstatus: open\n---\n")
   calls = []
-  confirmed = []
-  answer = true
   exitEarly = undefined
   slept = []
   emitted = []
@@ -57,12 +53,7 @@ beforeEach(async () => {
   } as unknown as ExtensionAPI
   ctx = {
     cwd: store,
-    hasUI: true,
     ui: {
-      confirm: async (title: string, message: string) => {
-        confirmed.push({ title, message })
-        return answer
-      },
       notify: () => {},
     },
     sessionManager: { getSessionId: () => "s-old" },
@@ -123,12 +114,8 @@ describe("successorCommand", () => {
 })
 
 describe("handover", () => {
-  test("confirms, writes the trace, opens the window, waits, reports the successor", async () => {
+  test("writes the trace, opens the window, waits, reports the successor", async () => {
     const r = await run({ dir: store })
-    expect(confirmed).toHaveLength(1)
-    expect(confirmed[0]!.message).toContain(`task: ${task}`)
-    expect(confirmed[0]!.message).toContain("description: ship it")
-    expect(confirmed[0]!.message).toContain(`dir: ${store}`)
     const add = calls.find((c) => c.cmd === "env")!
     expect(add.args).toContain("cue")
     expect(add.args.slice(add.args.indexOf("add"))).toEqual([
@@ -203,13 +190,6 @@ describe("handover", () => {
     expect(tmux.args.at(-1)).not.toContain("Wait for my confirmation")
   })
 
-  test("declining writes nothing and opens nothing", async () => {
-    answer = false
-    const r = await run()
-    expect(r.details.declined).toBe(true)
-    expect(calls).toEqual([])
-  })
-
   test("pi exiting within the liveness window is an error", async () => {
     exitEarly = "1"
     await expect(run()).rejects.toThrow("pi exited early with status 1 (window %42 kept open)")
@@ -221,15 +201,13 @@ describe("handover", () => {
   const none = () => {}
   test.each<[string, () => void, string, Partial<Parameters<typeof handover>[2]>]>([
     ["outside tmux", () => { deps.env = {} }, "not inside tmux", {}],
-    ["without UI", () => { ctx.hasUI = false }, "no UI", {}],
     ["on a non-task address", none, "not a task address", { task: "o/r/c" }],
     ["on a missing task", none, "no such task", { task: "o/r/c/task/nope.md" }],
     ["on an empty description", none, "description is empty", { description: "  " }],
     ["on a missing dir", none, "no such directory", { dir: "/nonexistent/x" }],
-  ])("fails %s before confirming", async (_n, arrange, message, over) => {
+  ])("fails %s before doing anything", async (_n, arrange, message, over) => {
     arrange()
     await expect(run(over)).rejects.toThrow(message)
-    expect(confirmed).toEqual([])
     expect(calls).toEqual([])
   })
 })

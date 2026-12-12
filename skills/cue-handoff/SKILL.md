@@ -51,12 +51,11 @@ that task as its active task.
    the task address, the hand-off content (written by the rules in
    "Hand-Off Trace" below, without frontmatter), a short description,
    and a `prompt` only when the operator wants something other than the
-   default "reply and wait for confirmation". The operator confirms
-   before anything is written or opened.
+   default "reply and wait for confirmation". No operator
+   approval is requested.
 3. **Log the hand-over** with `cue-log`, attaching the trace address the
    tool returns. If the tool fails after saving the trace (its error
    names the trace), still log with that trace and report the failure.
-   If the operator declines, nothing was written: ask how to proceed.
 4. **Emit the final summary**, naming the successor session id and
    tmux pane from the tool result.
 

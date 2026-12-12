@@ -116,9 +116,7 @@ export interface HandoverArgs {
 
 export interface HandoverCtx {
   cwd: string
-  hasUI: boolean
   ui: {
-    confirm(title: string, message: string): Promise<boolean>
     notify(message: string, level?: "info" | "warning" | "error"): void
   }
   sessionManager: { getSessionId(): string }
@@ -178,7 +176,7 @@ function isDir(path: string): boolean {
 }
 
 /**
- * Hand over to a successor session: after the operator confirms, save
+ * Hand over to a successor session: save
  * the hand-off trace in the task's context and open pi in a background
  * tmux window with the task and the hand-off injected and the prompt
  * submitted. Once the successor survives LIVENESS_MS, records a
@@ -194,7 +192,6 @@ export async function handover(
   deps: HandoverDeps = defaultDeps(),
 ): Promise<HandoverResult> {
   if (!deps.env.TMUX) throw new Error("cue-handover: not inside tmux")
-  if (!ctx.hasUI) throw new Error("cue-handover: no UI to confirm the hand-over")
   const task = normalizeTaskAddress(args.task)
   if (!task) {
     throw new Error(
@@ -211,16 +208,6 @@ export async function handover(
 
   const context = taskContextOf(task)!
   const name = handoffName(task, deps.now())
-  const ok = await ctx.ui.confirm(
-    "Hand over to a new session?",
-    [`task: ${task}`, `description: ${description}`, `dir: ${dir}`, `hand-off: trace/${name}`].join("\n"),
-  )
-  if (!ok) {
-    return {
-      text: "Hand-over declined by the operator: no trace written, no session started.",
-      details: { task, declined: true },
-    }
-  }
 
   const revision = await revisionFlags(pi, dir)
   await withTempFile(args.handoff, "cue-handover", "md", (file) =>
@@ -296,7 +283,7 @@ export function cueHandoverTool(pi: ExtensionAPI): ToolDefinition<typeof paramet
     label: "cue handover",
     description:
       "Hand the current task over to a successor session: saves the hand-off " +
-      "as a trace in the task's context and, after the operator confirms, " +
+      "as a trace in the task's context and " +
       "opens a new pi session in a background tmux window with the task " +
       "active, the hand-off injected and the prompt submitted. Use only " +
       "when the operator asks for a hand-over.",
