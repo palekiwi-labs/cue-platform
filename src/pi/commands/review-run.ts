@@ -1,5 +1,6 @@
 import type { ExtensionAPI } from "@earendil-works/pi-coding-agent"
 import { composeMessage, sendPrompt } from "./common"
+import { currentWorkdir } from "../lib/session-workdir"
 
 /**
  * Workflow prompt for the automated multi-agent code diff review.
@@ -169,7 +170,7 @@ export function registerReviewRunCommand(pi: ExtensionAPI): void {
         ctx,
         composeMessage([
           args ? `<arguments>\n${args}\n</arguments>` : "",
-          `PWD: ${ctx.cwd}`,
+          `PWD: ${currentWorkdir(ctx)}`,
           REVIEW_RUN_PROMPT,
         ]),
       )

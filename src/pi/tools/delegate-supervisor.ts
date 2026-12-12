@@ -15,6 +15,7 @@ import {
   toBatchReceipt,
 } from "../lib/supervisor-client"
 import { connectSupervisor, fetchRuns, submitWithRetry } from "../lib/supervisor-nats"
+import { currentWorkdir } from "../lib/session-workdir"
 
 export const BACKEND_ENV = "CUE_DELEGATE_BACKEND"
 
@@ -32,7 +33,7 @@ export function delegateContext(explicit: string | undefined, ctx: ExtensionCont
   let fromCue: string | undefined
   try {
     fromCue = parseStatusAddress(
-      execFileSync("cue", ["status", "--json"], { cwd: ctx.cwd, encoding: "utf8", stdio: ["ignore", "pipe", "ignore"] }),
+      execFileSync("cue", ["status", "--json"], { cwd: currentWorkdir(ctx), encoding: "utf8", stdio: ["ignore", "pipe", "ignore"] }),
     )
   } catch {
     fromCue = undefined

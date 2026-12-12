@@ -28,6 +28,7 @@ import { currentContext } from "../lib/current-context"
 import { defaultTarget } from "../lib/default-target"
 import { fetchDetail, PreviewCache } from "../prs/preview"
 import { PrSource } from "../prs/source"
+import { currentWorkdir } from "../lib/session-workdir"
 
 /** Open the GitHub PR browser. */
 export const PRS_SHORTCUT = "alt+p"
@@ -183,7 +184,7 @@ async function link(
 async function openPrs(pi: ExtensionAPI, ctx: ExtensionContext, previews: PreviewCache): Promise<void> {
   if (!ctx.hasUI) return
   const exec: Exec = (cmd, args, opts) => pi.exec(cmd, args, opts)
-  const cwd = ctx.cwd
+  const cwd = currentWorkdir(ctx)
   const [origin, ghOrgs] = await Promise.all([
     lines(exec, cwd, "git", ["remote", "get-url", "origin"]),
     lines(exec, cwd, "git", ["config", "--get-all", "cue.gh-org"]),

@@ -8,6 +8,7 @@ import { fuzzySelect, type PickItem } from "../lib/fuzzy-select"
 import { publishTmuxSession, syncSessionState } from "../lib/session-task"
 import { applySessionTask } from "../tools/cue-session-task"
 import { cueBestEffort } from "./common"
+import { currentWorkdir } from "../lib/session-workdir"
 
 const CLEAR = "\0clear"
 
@@ -33,7 +34,7 @@ async function pickTask(
     ctx.ui.notify("cue: link a context first, or pass a task address", "warning")
     return undefined
   }
-  const json = await cueBestEffort(pi, ctx.cwd, [
+  const json = await cueBestEffort(pi, currentWorkdir(ctx), [
     "list", "--context", context, "--type", "task", "--json", "--frontmatter",
   ])
   const choice = await fuzzySelect(ctx.ui, "Active task", taskItems(json, context), {

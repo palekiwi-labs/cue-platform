@@ -3,6 +3,7 @@ import { isAbsolute } from "node:path"
 import { Type } from "typebox"
 import type { BranchEntry } from "./lib/current-context"
 import {
+  branchOf,
   currentWorkdir,
   isDirectory,
   missingNotice,
@@ -64,7 +65,7 @@ function sync(pi: ExtensionAPI, ctx: WorkdirCtx): void {
   const state = workdirState(ctx)
   publishTmuxWorkdir(state.workdir)
   if (!state.missing || !state.recorded) return
-  if (noticeShown(ctx.sessionManager.getBranch(), state.recorded)) return
+  if (noticeShown(branchOf(ctx), state.recorded)) return
   pi.sendMessage({
     customType: WORKDIR_NOTICE_TYPE,
     content: missingNotice(state.recorded, state.anchor),

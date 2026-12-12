@@ -27,7 +27,20 @@ export interface SessionWorkdirData {
 
 export interface WorkdirCtx {
   cwd: string
-  sessionManager: { getCwd?(): string; getBranch(): readonly BranchEntry[] }
+  sessionManager?: object
+}
+
+interface WorkdirSession {
+  getCwd?(): string
+  getBranch?(): readonly BranchEntry[]
+}
+
+function sessionOf(ctx: WorkdirCtx): WorkdirSession {
+  return (ctx.sessionManager ?? {}) as WorkdirSession
+}
+
+export function branchOf(ctx: WorkdirCtx): readonly BranchEntry[] {
+  return sessionOf(ctx).getBranch?.() ?? []
 }
 
 export interface WorkdirState {
@@ -57,7 +70,7 @@ export function recordedWorkdir(branch: readonly BranchEntry[]): string | undefi
 }
 
 export function anchorOf(ctx: WorkdirCtx): string {
-  return ctx.sessionManager.getCwd?.() ?? ctx.cwd
+  return sessionOf(ctx).getCwd?.() ?? ctx.cwd
 }
 
 export function workdirState(
@@ -65,7 +78,7 @@ export function workdirState(
   exists: (path: string) => boolean = isDirectory,
 ): WorkdirState {
   const anchor = anchorOf(ctx)
-  const recorded = recordedWorkdir(ctx.sessionManager.getBranch())
+  const recorded = recordedWorkdir(branchOf(ctx))
   if (recorded && exists(recorded)) return { workdir: recorded, anchor, recorded, missing: false }
   return { workdir: anchor, anchor, recorded, missing: recorded !== undefined }
 }

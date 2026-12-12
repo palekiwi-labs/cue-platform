@@ -5,6 +5,7 @@ import { agentEnv } from "../agent-actor"
 import { runCue } from "../lib/cue-exec"
 import { frontmatterFlags } from "../lib/frontmatter"
 import { withTempFile } from "../lib/temp"
+import { currentWorkdir } from "../lib/session-workdir"
 
 /**
  * The single write door for review artifacts in pi sessions.
@@ -94,7 +95,7 @@ export function cueReviewTool(pi: ExtensionAPI): ToolDefinition<typeof parameter
 
       return withTempFile(args.content, "cue-review", "json", async (tempPath) => {
         const flags = [
-          ...dirFlag(args.dir, ctx.cwd),
+          ...dirFlag(args.dir, currentWorkdir(ctx)),
           ...storeFlag(args.store),
           ...contextFlag(args.context),
           ...provenanceFlags(ctx.sessionManager.getSessionId()),
@@ -103,7 +104,7 @@ export function cueReviewTool(pi: ExtensionAPI): ToolDefinition<typeof parameter
         const output = await runCue(
           pi,
           ["add", ...flags, "--type", "review", "--file", tempPath, args.filename],
-          ctx.cwd,
+          currentWorkdir(ctx),
           agentEnv(toolCallId),
         )
         return { content: [{ type: "text", text: output }], details: {} }

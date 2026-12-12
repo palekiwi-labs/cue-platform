@@ -6,6 +6,7 @@ import { runCue } from "../lib/cue-exec"
 import { taskFrontmatter } from "../lib/cue-task-helpers"
 import { frontmatterFlags } from "../lib/frontmatter"
 import { withTempFile } from "../lib/temp"
+import { currentWorkdir } from "../lib/session-workdir"
 
 const parameters = Type.Object({
   filename: Type.String({
@@ -110,7 +111,7 @@ export function cueTaskTool(pi: ExtensionAPI): ToolDefinition<typeof parameters>
     async execute(toolCallId, args, _signal, _onUpdate, ctx) {
       return withTempFile(args.content, "cue-task", "md", async (tempPath) => {
         const flags = [
-          ...dirFlag(args.dir, ctx.cwd),
+          ...dirFlag(args.dir, currentWorkdir(ctx)),
           ...storeFlag(args.store),
           ...contextFlag(args.context),
           ...provenanceFlags(ctx.sessionManager.getSessionId()),
@@ -119,7 +120,7 @@ export function cueTaskTool(pi: ExtensionAPI): ToolDefinition<typeof parameters>
         const output = await runCue(
           pi,
           ["add", ...flags, "--type", "task", "--file", tempPath, args.filename],
-          ctx.cwd,
+          currentWorkdir(ctx),
           agentEnv(toolCallId),
         )
         return { content: [{ type: "text", text: output }], details: {} }

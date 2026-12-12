@@ -4,6 +4,7 @@ import type { ExtensionAPI } from "@earendil-works/pi-coding-agent"
 import { cueFailureMessage } from "./cue-exec"
 import { provenanceFlags } from "./cue-args"
 import { currentContext } from "./current-context"
+import { currentWorkdir } from "./session-workdir"
 
 /**
  * Harness-side producers for cue context activity (`cue activity add`).
@@ -71,11 +72,11 @@ export async function recordActivity(
       details,
       ctx.sessionManager.getSessionId(),
     )
-    const r = await pi.exec("cue", argv, { cwd: ctx.cwd })
+    const r = await pi.exec("cue", argv, { cwd: currentWorkdir(ctx) })
     if (r.code !== 0) {
       warn(
         ctx,
-        `cue: activity not recorded: ${cueFailureMessage(argv, ctx.cwd, r.code, r.stderr, r.stdout)}`,
+        `cue: activity not recorded: ${cueFailureMessage(argv, currentWorkdir(ctx), r.code, r.stderr, r.stdout)}`,
       )
     }
   } catch (err) {
@@ -287,7 +288,7 @@ export function registerActivityRecording(pi: ExtensionAPI): void {
     if (typeof command !== "string" || !isGitCommit(command)) return
     if (!currentContext(ctx.sessionManager.getBranch())) return
     const before = new Map<string, string | null>()
-    for (const dir of commitDirs(command, ctx.cwd)) {
+    for (const dir of commitDirs(command, currentWorkdir(ctx))) {
       before.set(dir, await git(pi, dir, ["rev-parse", "--verify", "--quiet", "HEAD"]))
     }
     heads.set(event.toolCallId, before)
@@ -301,7 +302,7 @@ export function registerActivityRecording(pi: ExtensionAPI): void {
     if (typeof command !== "string" || !isGitCommit(command)) return
     const address = currentContext(ctx.sessionManager.getBranch())
     if (!address) return
-    const dirs = commitDirs(command, ctx.cwd)
+    const dirs = commitDirs(command, currentWorkdir(ctx))
     const lines = commitLines(outputText(event.content))
     if (lines.length > 0) {
       const seen = new Set<string>()

@@ -4,6 +4,7 @@ import { dirFlag, storeFlag } from "../lib/cue-args"
 import { contextCreateFlags } from "../lib/cue-context-helpers"
 import { agentEnv } from "../agent-actor"
 import { runCue } from "../lib/cue-exec"
+import { currentWorkdir } from "../lib/session-workdir"
 
 const parameters = Type.Object({
   name: Type.String({
@@ -96,11 +97,11 @@ export function cueContextTool(pi: ExtensionAPI): ToolDefinition<typeof paramete
     parameters,
     async execute(toolCallId, args, _signal, _onUpdate, ctx) {
       const flags = [
-        ...dirFlag(args.dir, ctx.cwd),
+        ...dirFlag(args.dir, currentWorkdir(ctx)),
         ...storeFlag(args.store),
         ...contextCreateFlags(args),
       ]
-      const output = await runCue(pi, ["context", "create", ...flags, args.name], ctx.cwd, agentEnv(toolCallId))
+      const output = await runCue(pi, ["context", "create", ...flags, args.name], currentWorkdir(ctx), agentEnv(toolCallId))
       return { content: [{ type: "text", text: output }], details: {} }
     },
   }

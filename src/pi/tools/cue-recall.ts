@@ -1,5 +1,6 @@
 import type { ExtensionAPI, ToolDefinition } from "@earendil-works/pi-coding-agent"
 import { Type } from "typebox"
+import { currentWorkdir } from "../lib/session-workdir"
 
 /**
  * Recall: "have we already discussed this?" over the cue store.
@@ -110,14 +111,14 @@ export function cueRecallTool(pi: ExtensionAPI): ToolDefinition<typeof parameter
     parameters,
     async execute(_toolCallId, args, signal, _onUpdate, ctx) {
       const result = await pi.exec(RECALL_COMMAND, recallArgv(args), {
-        cwd: ctx.cwd,
+        cwd: currentWorkdir(ctx),
         signal,
         timeout: RECALL_TIMEOUT_MS,
       })
       if (result.code !== 0 || result.killed) {
         throw new Error(
           recallFailureMessage(
-            ctx.cwd,
+            currentWorkdir(ctx),
             result.code,
             result.stderr,
             result.stdout,

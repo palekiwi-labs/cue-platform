@@ -4,6 +4,7 @@ import { readFile } from "node:fs/promises"
 import { runCue } from "./lib/cue-exec"
 import { currentTask } from "./lib/session-task"
 import { taskKind } from "./lib/task-kind"
+import { currentWorkdir } from "./lib/session-workdir"
 
 /** Name of the foundational skill injected into every session. */
 export const CUE_SKILL_NAME = "cue"
@@ -105,7 +106,7 @@ export function registerCueSkillInjection(pi: ExtensionAPI): void {
     }
 
     const task = currentTask(ctx.sessionManager.getBranch())
-    const status = task ? null : await cueStatus(pi, ctx.cwd)
+    const status = task ? null : await cueStatus(pi, currentWorkdir(ctx))
     const block = buildCueSkillBlock(body, skill.filePath, sessionState(status, task, task ? taskKind(task) : undefined))
     return { systemPrompt: `${event.systemPrompt}\n\n${block}` }
   })

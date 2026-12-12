@@ -14,6 +14,7 @@ import { runCue } from "../lib/cue-exec"
 import { normalizeTaskAddress, taskContextOf, taskSlug } from "../lib/session-task"
 import { storeRoot } from "../lib/store-root"
 import { withTempFile } from "../lib/temp"
+import { currentWorkdir } from "../lib/session-workdir"
 
 const parameters = Type.Object({
   task: Type.String({
@@ -201,12 +202,12 @@ export async function handover(
       `cue-handover: not a task address: ${args.task} (expected <org>/<repo>/<context>/task/<name>.md)`,
     )
   }
-  const store = deps.root(ctx.cwd)
+  const store = deps.root(currentWorkdir(ctx))
   if (!existsSync(join(store, task))) throw new Error(`cue-handover: no such task: ${task} (store ${store})`)
   const description = args.description.trim()
   if (!description) throw new Error("cue-handover: description is empty")
   if (!args.handoff.trim()) throw new Error("cue-handover: hand-off content is empty")
-  const dir = args.dir?.trim() || ctx.cwd
+  const dir = args.dir?.trim() || currentWorkdir(ctx)
   if (!isDir(dir)) throw new Error(`cue-handover: no such directory: ${dir}`)
 
   const context = taskContextOf(task)!
@@ -233,7 +234,7 @@ export async function handover(
         ...revision,
         "--type", "trace", "--file", file, name,
       ],
-      ctx.cwd,
+      currentWorkdir(ctx),
       agentEnv(toolCallId),
     ),
   )

@@ -1,5 +1,6 @@
 import type { ExtensionAPI } from "@earendil-works/pi-coding-agent"
 import { composeMessage, sendPrompt } from "./common"
+import { currentWorkdir } from "../lib/session-workdir"
 
 export const IDEA_INSTRUCTIONS =
   "Load the `cue-idea` skill and follow it for the idea in `<idea>`."
@@ -17,7 +18,7 @@ export function registerIdeaCommand(pi: ExtensionAPI): void {
         ctx,
         composeMessage([
           `<idea>\n${args}\n</idea>`,
-          `PWD: ${ctx.cwd}`,
+          `PWD: ${currentWorkdir(ctx)}`,
           IDEA_INSTRUCTIONS,
         ]),
       )

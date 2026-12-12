@@ -8,6 +8,7 @@ import { NO_CONTEXT, recentSessions, sessionHeadline, type SessionRow } from "./
 import type { ContextRow } from "./browser/model"
 import { loadSessions, SESSIONS_SHORTCUT, storedRecencyDays } from "./commands/cue-browser"
 import { cueBestEffort } from "./commands/common"
+import { currentWorkdir } from "./lib/session-workdir"
 
 export const HEADER_SESSIONS = 8
 
@@ -79,7 +80,7 @@ export function headerLines(
 export function registerWelcomeHeader(pi: ExtensionAPI): void {
   pi.on("session_start", (_event, ctx: ExtensionContext) => {
     if (ctx.mode !== "tui") return
-    const days = RECENCY_STEPS[recencyIndex(storedRecencyDays(ctx.cwd))]!
+    const days = RECENCY_STEPS[recencyIndex(storedRecencyDays(currentWorkdir(ctx)))]!
     let recent: Recent | undefined
     let rerender: (() => void) | undefined
     ctx.ui.setHeader((tui, theme) => {
@@ -91,8 +92,8 @@ export function registerWelcomeHeader(pi: ExtensionAPI): void {
       }
     })
     void Promise.all([
-      cueBestEffort(pi, ctx.cwd, ["context", "tree", "--sort", "recency", "--json"]),
-      loadSessions(pi, ctx.cwd),
+      cueBestEffort(pi, currentWorkdir(ctx), ["context", "tree", "--sort", "recency", "--json"]),
+      loadSessions(pi, currentWorkdir(ctx)),
     ]).then(([tree, sessions]) => {
       recent = recentSessions(parseContextTree(tree), sessions, Math.floor(Date.now() / 1000), days, HEADER_SESSIONS)
       rerender?.()

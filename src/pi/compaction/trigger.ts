@@ -8,6 +8,7 @@ import { liveFiles } from "./log-files"
 import { cacheRoot } from "./lock"
 import { logDir } from "./prepare"
 import { type CompactionLimits, DEFAULT_LIMITS } from "./split"
+import { currentWorkdir } from "../lib/session-workdir"
 
 /**
  * Starts background compaction after a successful cue-log tool call that
@@ -83,7 +84,7 @@ export function registerCompactionTrigger(pi: ExtensionAPI, spawner: Spawner = s
   pi.on("tool_result", async (event, ctx) => {
     if (event.toolName !== "cue-log" || event.isError) return
     try {
-      const paths = await resolvePaths(pi, event.input as Record<string, unknown>, ctx.cwd)
+      const paths = await resolvePaths(pi, event.input as Record<string, unknown>, currentWorkdir(ctx))
       if (paths) maybeCompact(paths, spawner)
     } catch (err) {
       const message = `cue: compaction not started: ${(err as Error).message ?? err}`

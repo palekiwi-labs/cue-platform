@@ -5,6 +5,7 @@ import type {
 import { currentContext } from "../lib/current-context"
 import { cueBestEffort } from "./common"
 import { injectContext } from "./context-pins"
+import { currentWorkdir } from "../lib/session-workdir"
 
 /**
  * Canonical address from `cue status --json`, or undefined when cue
@@ -33,7 +34,7 @@ export async function resolveActiveContext(
   const fromSession = currentContext(ctx.sessionManager.getBranch())
   if (fromSession) return fromSession
   return parseStatusAddress(
-    await cueBestEffort(pi, ctx.cwd, ["status", "--json"]),
+    await cueBestEffort(pi, currentWorkdir(ctx), ["status", "--json"]),
   )
 }
 

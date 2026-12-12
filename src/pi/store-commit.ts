@@ -1,6 +1,7 @@
 import { realpathSync } from "node:fs"
 import type { ExtensionAPI } from "@earendil-works/pi-coding-agent"
 import { resolvePaths } from "./compaction/trigger"
+import { currentWorkdir } from "./lib/session-workdir"
 
 const LOCK_ATTEMPTS = 5
 const LOCK_RETRY_MS = 200
@@ -18,11 +19,11 @@ export function registerStoreCommit(pi: ExtensionAPI): void {
     if (event.toolName !== "cue-log" || event.isError) return
     try {
       const input = event.input as Record<string, unknown>
-      const paths = await resolvePaths(pi, input, ctx.cwd)
+      const paths = await resolvePaths(pi, input, currentWorkdir(ctx))
       if (!paths) return
       const git = async (...args: string[]) => {
         for (let attempt = 1; ; attempt++) {
-          const r = await pi.exec("git", ["--no-optional-locks", "-C", paths.store, ...args], { cwd: ctx.cwd })
+          const r = await pi.exec("git", ["--no-optional-locks", "-C", paths.store, ...args], { cwd: currentWorkdir(ctx) })
           if (r.code === 0 || !r.stderr.includes("index.lock") || attempt >= LOCK_ATTEMPTS) return r
           await new Promise((resolve) => setTimeout(resolve, LOCK_RETRY_MS * attempt))
         }
