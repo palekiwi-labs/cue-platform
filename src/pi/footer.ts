@@ -10,6 +10,7 @@ import { existsSync } from "node:fs";
 import { isAbsolute, relative, resolve, sep } from "node:path";
 import { scopeOf, scopeOfRemote } from "./browser/sessions";
 import { currentContext } from "./lib/current-context";
+import { currentWorkdir } from "./lib/session-workdir";
 import { buildReport, type Thresholds } from "./lib/context-usage";
 import { saturationText } from "./lib/saturation-color";
 import type { HasSession } from "./lib/session-thresholds";
@@ -50,6 +51,17 @@ function cwdScope(cwd: string): string | undefined {
     cwdScopes.set(cwd, scope);
   }
   return cwdScopes.get(cwd);
+}
+
+const BRANCH_TTL_MS = 5000;
+const workdirBranches = new Map<string, { at: number; branch: string | undefined }>();
+function workdirBranch(dir: string): string | undefined {
+  const cached = workdirBranches.get(dir);
+  if (cached && Date.now() - cached.at < BRANCH_TTL_MS) return cached.branch;
+  const r = spawnSync("git", ["-C", dir, "rev-parse", "--abbrev-ref", "HEAD"], { encoding: "utf8" });
+  const branch = r.status === 0 ? r.stdout.trim() || undefined : undefined;
+  workdirBranches.set(dir, { at: Date.now(), branch });
+  return branch;
 }
 
 function formatCwd(cwd: string, home: string | undefined): string {
@@ -138,10 +150,11 @@ export function registerFooter(pi: ExtensionAPI, thresholds: (ctx: HasSession) =
           const model = ctx.model;
           const dim = (s: string) => theme.fg("dim", s);
 
-          // Line 1: cwd (branch)    ...    (provider) model • level
-          const cwd = ctx.sessionManager.getCwd();
+          // Line 1: workdir (branch)    ...    (provider) model • level
+          const anchor = ctx.sessionManager.getCwd();
+          const cwd = currentWorkdir(ctx);
           let pwd = formatCwd(cwd, process.env.HOME);
-          const branch = footerData.getGitBranch();
+          const branch = cwd === anchor ? footerData.getGitBranch() : workdirBranch(cwd);
           if (branch) pwd = `${pwd} (${branch})`;
 
           const modelName = model?.id || "no-model";
