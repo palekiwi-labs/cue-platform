@@ -33,9 +33,13 @@ export function workdirTool(pi: ExtensionAPI): ToolDefinition<typeof parameters>
     name: "workdir",
     label: "workdir",
     description:
-      "Change the session's working directory. bash, relative paths of the " +
-      "file tools and the cue tools follow it, and it survives resume. " +
-      "Use it instead of cd, which does not persist between bash calls.",
+      "Set the directory this session works in: the repository or worktree " +
+      "where the current context or task lives. bash, relative paths of the " +
+      "file tools and the cue tools run there from now on, and the setting " +
+      "persists across turns and resume. Change it only when the work itself " +
+      "moves, such as starting on a task in another repository or entering " +
+      "its worktree. For a single command elsewhere, keep using cd within " +
+      "that bash call, or git -C / cue -C.",
     parameters,
     executionMode: "sequential",
     async execute(_toolCallId, args, _signal, _onUpdate, ctx) {
