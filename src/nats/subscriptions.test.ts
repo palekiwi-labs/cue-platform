@@ -4,9 +4,10 @@ import { connect } from "@nats-io/transport-node"
 import { createNatsClient } from "./client"
 import { storeSubject } from "./store-events"
 import { formatSubscriptions, registerSessionSubscriptions, subscriptionsStatus } from "./subscriptions"
+import { registerSessionMove } from "../pi/session-move"
 import { natsServerBin, startJetStreamServer, waitFor } from "./test-server"
 
-function harness(url: string, initial: string | undefined, sessionId: string = crypto.randomUUID()) {
+function harness(url: string, initial: string | undefined, sessionId: string = crypto.randomUUID(), follow = false) {
   const handlers = new Map<string, Function>()
   const commands = new Map<string, { handler: Function }>()
   const eventHandlers = new Map<string, (data: unknown) => void>()
@@ -14,11 +15,20 @@ function harness(url: string, initial: string | undefined, sessionId: string = c
   const statuses: (string | undefined)[] = []
   const notes: string[] = []
   const pi = {
-    on: (name: string, fn: Function) => handlers.set(name, fn),
+    on: (name: string, fn: Function) => {
+      const prev = handlers.get(name)
+      handlers.set(name, prev ? (e: unknown, c: unknown) => { const r = prev(e, c); return fn(e, c) ?? r } : fn)
+    },
+    appendEntry: (customType: string, data: { address?: string }) => {
+      if (customType === "cue-context" && data.address) address = data.address
+    },
+    setSessionName: () => {},
+    exec: async () => ({ stdout: "", stderr: "", code: 0, killed: false }),
     registerCommand: (name: string, options: { handler: Function }) => commands.set(name, options),
     events: {
       on: (name: string, fn: (data: unknown) => void) => {
-        eventHandlers.set(name, fn)
+        const prev = eventHandlers.get(name)
+        eventHandlers.set(name, prev ? (d: unknown) => { prev(d); fn(d) } : fn)
         return () => { eventHandlers.delete(name) }
       },
       emit: (name: string, data: unknown) => { eventHandlers.get(name)?.(data) },
@@ -36,7 +46,9 @@ function harness(url: string, initial: string | undefined, sessionId: string = c
     },
   } as unknown as ExtensionContext
   registerSessionSubscriptions(pi, options => createNatsClient({ ...options, url }))
+  if (follow) registerSessionMove(pi, {})
   return {
+    address: () => address,
     statuses,
     notes,
     emit: (name: string, event = {}) => handlers.get(name)!(event, ctx),
@@ -202,4 +214,44 @@ test("a task_set by the session's own agent is not injected; the operator's is",
   expect(h.emit("before_agent_start", { messageType: "user" }).message.content)
     .toContain("[cue] set active task: org/repo/hooks/task/t.md")
   h.emit("session_shutdown")
+})
+
+test.skipIf(!natsServerBin)("a context move relinks the session and keeps the pending events", async () => {
+  const server = await startJetStreamServer()
+  const a = "org/repo/before"
+  const b = "org/repo/after"
+  const self = harness(server.url, a, "self-session", true)
+  const pub = await connect({ servers: server.url })
+  const send = async (data: Record<string, unknown>) => {
+    pub.publish(storeSubject(data.context as string, data.event as string), JSON.stringify(data))
+    await pub.flush()
+    await Bun.sleep(100)
+  }
+  const base = (context: string, id: string) => ({
+    v: 1, event_id: id, occurred_at: new Date().toISOString(), context, title: null,
+    origin_session: "self-session", parent_event_id: null, root_event_id: id, depth: 1,
+  })
+  try {
+    self.emit("session_start")
+    await Bun.sleep(200)
+    await send({ ...base(a, "n1"), event: "artifact_create", address: `${a}/note/x.md`, type: "note", origin_session: "w" })
+    await send({ ...base(a, "m1"), event: "move", address: a, type: "context", actor: "agent", kind: "context", old: a, new: b, rewritten: [] })
+    expect(self.address()).toBe(b)
+    expect(await self.list()).toContain(`context  ${b}`)
+    await send({ ...base(b, "n2"), event: "artifact_create", address: `${b}/note/y.md`, type: "note", origin_session: "w" })
+    expect(self.emit("before_agent_start", { messageType: "user" }).message.content).toBe([
+      "<session-events>",
+      `[cue] created: ${a}/note/x.md`,
+      `[cue] session relinked after move: ${b}`,
+      `[cue] created: ${b}/note/y.md`,
+      "</session-events>",
+    ].join("\n"))
+    await send({ ...base(b, "n3"), event: "artifact_create", address: `${b}/note/z.md`, type: "note", origin_session: "w" })
+    self.link(a)
+    expect(self.emit("before_agent_start", { messageType: "user" })).toBeUndefined()
+  } finally {
+    await self.emit("session_shutdown")
+    await pub.close()
+    await server.stop()
+  }
 })

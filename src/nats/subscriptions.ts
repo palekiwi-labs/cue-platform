@@ -88,8 +88,11 @@ export function registerSessionSubscriptions(
             if (event.event === "move") {
               movedTo = event.new!.split("/").slice(0, 3).join("/")
               const note = (line: string) => { pending.add(`${event.event_id}:relink`, line) }
-              pi.events.emit(MOVED_EVENT, { kind: event.kind!, old: event.address, new: event.new!, note } satisfies MovedData)
-              movedTo = undefined
+              try {
+                pi.events.emit(MOVED_EVENT, { kind: event.kind!, old: event.address, new: event.new!, note } satisfies MovedData)
+              } finally {
+                movedTo = undefined
+              }
             }
           } catch {}
         },

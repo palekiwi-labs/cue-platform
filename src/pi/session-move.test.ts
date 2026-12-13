@@ -23,6 +23,7 @@ describe("relinkTarget", () => {
     expect(relinkTarget(ctxA, `${ctxA}/task/t.md`, moved)).toEqual({ context: ctxB, task: `${ctxB}/task/u.md` })
     expect(relinkTarget(ctxA, `${ctxA}/task/other.md`, moved)).toBeUndefined()
     expect(relinkTarget(ctxA, undefined, { ...moved, new: `${ctxB}/note/u.md` })).toBeUndefined()
+    expect(relinkTarget(ctxA, `${ctxA}/task/t.md`, { ...moved, new: `${ctxB}/note/u.md` })).toEqual({ context: ctxA, task: null })
   })
 })
 
@@ -44,15 +45,16 @@ test("a linked session follows its context and tells the agent", () => {
       emit: (n: string, d: unknown) => { if (n === "cue:context-linked") linked.push(d); bus.get(n)?.(d) },
     },
   } as unknown as ExtensionAPI
-  const env = { ...process.env }
-  delete env.TMUX
-  registerSessionMove(pi)
+  const env: NodeJS.ProcessEnv = {}
+  registerSessionMove(pi, env)
   handlers.get("session_start")!({}, { hasUI: false, sessionManager: { getBranch: () => entries } })
   const notes: string[] = []
   bus.get(MOVED_EVENT)!({ kind: "context", old: ctxA, new: ctxB, note: (l: string) => notes.push(l) })
   expect(entries.slice(2).map(e => e.data)).toEqual([{ address: ctxB }, { address: `${ctxB}/task/t.md` }])
   expect(linked).toEqual([{ address: ctxB }])
   expect(notes).toEqual([`[cue] session relinked after move: ${ctxB}, active task ${ctxB}/task/t.md`])
+  expect(env.CUE_CONTEXT).toBe(ctxB)
+  expect(env.CUE_TASK).toBe(`${ctxB}/task/t.md`)
   bus.get(MOVED_EVENT)!({ kind: "context", old: "o/r/zzz", new: "o/r/y", note: (l: string) => notes.push(l) })
   expect(notes.length).toBe(1)
 })

@@ -31,11 +31,12 @@ export function relinkTarget(
   context: string | undefined,
   task: string | undefined,
   moved: Pick<MovedData, "kind" | "old" | "new">,
-): { context: string; task?: string } | undefined {
+): { context: string; task?: string | null } | undefined {
   const nextTask = task ? movedAddress(task, moved.old, moved.new) : undefined
   if (nextTask) {
     const target = taskContextOf(nextTask)
-    return target ? { context: target, task: nextTask } : undefined
+    if (target) return { context: target, task: nextTask }
+    return context ? { context, task: null } : undefined
   }
   if (moved.kind !== "context" || !context) return undefined
   const target = movedAddress(context, moved.old, moved.new)
@@ -48,7 +49,7 @@ export function relinkTarget(
  * subscription, and leave one line for the agent. No activity is
  * recorded and no task_set is published; nothing changed but names.
  */
-export function registerSessionMove(pi: ExtensionAPI): void {
+export function registerSessionMove(pi: ExtensionAPI, env: NodeJS.ProcessEnv = process.env): void {
   let ctx: SessionStateCtx | undefined
   pi.on("session_start", (_e, c) => { ctx = c })
   pi.on("before_agent_start", (_e, c) => { ctx = c })
@@ -63,11 +64,15 @@ export function registerSessionMove(pi: ExtensionAPI): void {
     if (target.context !== context) {
       pi.appendEntry(CUE_CONTEXT_TYPE, { address: target.context } satisfies CueContextDetails)
     }
-    if (target.task) pi.appendEntry(SESSION_TASK_TYPE, { address: target.task } satisfies SessionTaskData)
-    syncSessionState(ctx)
+    if (target.task !== undefined) pi.appendEntry(SESSION_TASK_TYPE, { address: target.task } satisfies SessionTaskData)
+    syncSessionState(ctx, env)
     if (target.context !== context) {
       pi.events.emit("cue:context-linked", { address: target.context })
-      void applyContextName(pi, target.context)
+      void applyContextName(pi, target.context, env)
+    }
+    if (target.task === null) {
+      moved.note(`[cue] active task cleared: ${moved.old} moved to ${moved.new}`)
+      return
     }
     const what = target.task ? `${target.context}, active task ${target.task}` : target.context
     moved.note(`[cue] session relinked after move: ${what}`)
