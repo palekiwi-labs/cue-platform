@@ -14,6 +14,8 @@ let
         || pkgs.lib.hasPrefix "nats/" rel
         || (type == "directory" && (rel == "pi" || rel == "pi/lib"))
         || pkgs.lib.hasPrefix "pi/lib/" rel
+        || rel == "pi/session-move.ts"
+        || rel == "pi/session-name.ts"
       );
   };
   dependencies = import ./npm-deps.nix { inherit pkgs; };
