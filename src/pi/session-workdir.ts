@@ -10,6 +10,7 @@ import {
   PATH_TOOLS,
   publishTmuxWorkdir,
   resolveFrom,
+  SEARCH_TOOLS,
   SESSION_WORKDIR_TYPE,
   type SessionWorkdirData,
   type WorkdirCtx,
@@ -86,7 +87,11 @@ export function registerSessionWorkdir(pi: ExtensionAPI): void {
   pi.on("tool_call", async (event, ctx) => {
     if (!(PATH_TOOLS as readonly string[]).includes(event.toolName)) return
     const input = event.input as { path?: unknown }
-    if (typeof input.path !== "string" || input.path === "" || isAbsolute(input.path)) return
+    if (typeof input.path !== "string" || input.path === "") {
+      if ((SEARCH_TOOLS as readonly string[]).includes(event.toolName)) input.path = currentWorkdir(ctx)
+      return
+    }
+    if (isAbsolute(input.path)) return
     input.path = resolveFrom(currentWorkdir(ctx), input.path)
   })
 

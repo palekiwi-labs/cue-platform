@@ -21,6 +21,9 @@ export const TMUX_WORKDIR_OPTION = "@pi_workdir"
 /** Tools whose relative `path` input resolves against the workdir. */
 export const PATH_TOOLS = ["read", "edit", "write", "grep", "find", "ls"] as const
 
+/** Tools that search the cwd when `path` is omitted. */
+export const SEARCH_TOOLS = ["grep", "find", "ls"] as const
+
 export interface SessionWorkdirData {
   path: string
 }

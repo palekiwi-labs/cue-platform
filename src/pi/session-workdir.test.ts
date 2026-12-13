@@ -82,3 +82,16 @@ test("a vanished workdir is announced once", async () => {
   expect(sent[0].customType).toBe(WORKDIR_NOTICE_TYPE)
   expect(sent[0].content).toContain(join(root, "gone"))
 })
+
+test("search tools without a path search the workdir", async () => {
+  branch.push({ type: "custom", customType: SESSION_WORKDIR_TYPE, data: { path: "/tmp" } })
+  const grep = { toolName: "grep", input: { pattern: "x" } as any }
+  const ls = { toolName: "ls", input: { path: "" } }
+  const read = { toolName: "read", input: {} as any }
+  await fire("tool_call", grep)
+  await fire("tool_call", ls)
+  await fire("tool_call", read)
+  expect(grep.input.path).toBe("/tmp")
+  expect(ls.input.path).toBe("/tmp")
+  expect(read.input.path).toBeUndefined()
+})
