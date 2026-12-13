@@ -37,6 +37,7 @@ export function workdirTool(pi: ExtensionAPI): ToolDefinition<typeof parameters>
       "file tools and the cue tools follow it, and it survives resume. " +
       "Use it instead of cd, which does not persist between bash calls.",
     parameters,
+    executionMode: "sequential",
     async execute(_toolCallId, args, _signal, _onUpdate, ctx) {
       const previous = currentWorkdir(ctx)
       const target = resolveFrom(previous, args.path)

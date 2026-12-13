@@ -109,3 +109,7 @@ test("a workdir vanishing mid-session is announced once at the next turn", async
   expect(sent.length).toBe(1)
   expect(sent[0].customType).toBe(WORKDIR_NOTICE_TYPE)
 })
+
+test("workdir runs sequentially so sibling calls see the new directory", () => {
+  expect(tools[0]!.executionMode).toBe("sequential")
+})
