@@ -9,16 +9,16 @@
         ]
       },
       "locked": {
-        "lastModified": 1795454352,
-        "narHash": "sha256-lgWWsyaCQ0ggxhTqo/P2a8OgYz6AnsXldu+LNpiJWh8=",
+        "lastModified": 1797010577,
+        "narHash": "sha256-GdZGEx3W56eNEPa2RrzBjYWGYrvUt1hhVUk7vx/Br8M=",
         "owner": "palekiwi-labs",
         "repo": "cue",
-        "rev": "25b8d9c0b4c32cf451e0c0aa239871cb2eff65e2",
+        "rev": "594ed7f3ece5061cb074200f85be6508cd324116",
         "type": "github"
       },
       "original": {
         "owner": "palekiwi-labs",
-        "ref": "feat/cue-hooks",
+        "ref": "master",
         "repo": "cue",
         "type": "github"
       }
