@@ -20,6 +20,9 @@ log entries `trace`. Lineage is also sent as the headers
 
 `context_update` is enriched as a context, just like `context_create`.
 Mutation fields (`mutation_id`, `field`, `old`, `new`) pass through unchanged.
+`move` events publish on the old address's context subject with type
+`context` for a context move, else the artifact type; `kind`, `old`,
+`new` and `rewritten` pass through. Linked sessions follow the move.
 Update subjects have no field suffix. The publisher does not infer session
 attribution from its own environment.
 

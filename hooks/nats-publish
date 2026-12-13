@@ -18,6 +18,7 @@ fields=$(jq -er '
   (.address | split("/")) as $p
   | [.event, .address, ($p[0:3] | join("/")),
      (if .event == "context_create" or .event == "context_update" then "context"
+      elif .event == "move" and ($p | length) == 3 then "context"
       elif .event == "log_entry_add" then "log"
       else ($p[3] // "") end),
      ($p[4:] | join("/"))]
@@ -44,7 +45,7 @@ case $event in
   log_entry_add)
     extra=$(jq -c '{title: (.title // null), trace: (.trace // null)}' \
       "$store/$address" 2>/dev/null) ;;
-  tmp|bin) ;;
+  move|tmp|bin) ;;
   *)
     extra=$(cue_read list --context "$context" --type "$type" --frontmatter \
       | jq -c --arg name "$name" '

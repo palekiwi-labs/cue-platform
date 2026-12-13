@@ -20,7 +20,7 @@ printf 'body\n' >"$store/$context/note/plain.md"
 printf '{"timestamp":1,"title":"Log one","trace":null}\n' \
   >"$store/$context/log/01.json"
 
-"$nats_bin" sub -s "$nats_url" "cue.evt.v1.>" --count 7 --dump="$work/dump" \
+"$nats_bin" sub -s "$nats_url" "cue.evt.v1.>" --count 8 --dump="$work/dump" \
   >/dev/null 2>&1 &
 sub_pid=$!
 sleep 0.5
@@ -44,9 +44,13 @@ ROOT=e1 DEPTH=2 run log_entry_add "$context/log/01.json" e4 \
 run context_update "$context" e5 PI_SESSION_ID=not-the-origin
 run artifact_create "$context/note/plain.md" e7 CUE_ACTOR=agent CUE_TOOL_CALL_ID=call-1
 run artifact_create "$context/note/plain.md" e8 "CUE_ACTOR=Not Valid" CUE_TOOL_CALL_ID=call-2
+printf '{"v":1,"event":"move","event_id":"e9","address":"%s","occurred_at":"2026-01-01T00:00:00Z","session_id":null,"mutation_id":"m1","kind":"context","old":"%s","new":"%s-new","rewritten":[]}' \
+  "$context" "$context" "$context" \
+  | env -u CUE_HOOK_PARENT_EVENT_ID -u PI_SESSION_ID -u CUE_ACTOR -u CUE_TOOL_CALL_ID \
+    CUE_STORE="$store" CUE_NATS_URL="$nats_url" CUE_HOOK_DEPTH=1 "$hook"
 
 for _ in $(seq 50); do
-  [ "$(ls "$work/dump" | wc -l)" -ge 7 ] && break
+  [ "$(ls "$work/dump" | wc -l)" -ge 8 ] && break
   sleep 0.1
 done
 
@@ -67,7 +71,7 @@ check() {
   fi
 }
 
-check "seven messages" 'length == 7'
+check "eight messages" 'length == 8'
 check "context_update and payload session" '.[4] | .subject == "\($subject).context_update"
   and .body.type == "context" and .body.kind == "work"
   and .body.title == "Demo ctx" and .body.origin_session == null'
@@ -85,7 +89,10 @@ check "artifact title and session" '.[1] | .subject == "\($subject).artifact_cre
   and .body.occurred_at == "2026-01-01T00:00:00Z"'
 check "artifact title falls back to filename" '.[2].body.title == "plain.md"'
 check "agent actor and tool call" '.[5].body.actor == "agent" and .[5].body.tool_call_id == "call-1"'
-check "untagged and invalid actors are omitted" '[.[0,1,2,3,4,6].body | has("actor") or has("tool_call_id")] | any | not'
+check "untagged and invalid actors are omitted" '[.[0,1,2,3,4,6,7].body | has("actor") or has("tool_call_id")] | any | not'
+check "context move" '.[7] | .subject == "\($subject).move"
+  and .body.type == "context" and .body.kind == "context"
+  and .body.old == $ctx and .body.new == "\($ctx)-new" and .body.mutation_id == "m1"'
 check "log entry lineage" '.[3] | .subject == "\($subject).log_entry_add"
   and .body.type == "log" and .body.title == "Log one"
   and .body.parent_event_id == "e3" and .body.root_event_id == "e1"
