@@ -17,6 +17,7 @@ import {
   WORKDIR_NOTICE_TYPE,
   withWorkdirSection,
   workdirState,
+  type WorkdirState,
 } from "./lib/session-workdir"
 
 const parameters = Type.Object({
@@ -62,17 +63,18 @@ function noticeShown(branch: readonly BranchEntry[], recorded: string): boolean 
   return false
 }
 
-function sync(pi: ExtensionAPI, ctx: WorkdirCtx): void {
+function sync(pi: ExtensionAPI, ctx: WorkdirCtx): WorkdirState {
   const state = workdirState(ctx)
   publishTmuxWorkdir(state.workdir)
-  if (!state.missing || !state.recorded) return
-  if (noticeShown(branchOf(ctx), state.recorded)) return
+  if (!state.missing || !state.recorded) return state
+  if (noticeShown(branchOf(ctx), state.recorded)) return state
   pi.sendMessage({
     customType: WORKDIR_NOTICE_TYPE,
     content: missingNotice(state.recorded, state.anchor),
     display: true,
     details: { path: state.recorded, anchor: state.anchor },
   })
+  return state
 }
 
 /**
@@ -96,7 +98,7 @@ export function registerSessionWorkdir(pi: ExtensionAPI): void {
   })
 
   pi.on("before_agent_start", async (event, ctx) => {
-    const state = workdirState(ctx)
+    const state = sync(pi, ctx)
     const anchor = event.systemPromptOptions?.cwd ?? state.anchor
     const systemPrompt = withWorkdirSection(event.systemPrompt, anchor, state.workdir)
     return systemPrompt === event.systemPrompt ? undefined : { systemPrompt }

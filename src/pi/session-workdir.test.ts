@@ -95,3 +95,17 @@ test("search tools without a path search the workdir", async () => {
   expect(ls.input.path).toBe("/tmp")
   expect(read.input.path).toBeUndefined()
 })
+
+test("a workdir vanishing mid-session is announced once at the next turn", async () => {
+  const dir = join(root, "w")
+  mkdirSync(dir)
+  await workdir("w")
+  const start = { systemPrompt: `<cwd>\n${root}\n</cwd>`, systemPromptOptions: { cwd: root } }
+  await fire("before_agent_start", start)
+  expect(sent).toEqual([])
+  rmSync(dir, { recursive: true })
+  await fire("before_agent_start", start)
+  await fire("before_agent_start", start)
+  expect(sent.length).toBe(1)
+  expect(sent[0].customType).toBe(WORKDIR_NOTICE_TYPE)
+})
