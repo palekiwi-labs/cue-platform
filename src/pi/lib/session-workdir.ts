@@ -99,6 +99,18 @@ export function resolveFrom(base: string, path: string): string {
   return resolve(base, p)
 }
 
+/**
+ * Resolve a file tool `path` input against the workdir the way pi
+ * resolves it against its cwd: one leading "@" stripped, "~" expanded,
+ * whitespace kept.
+ */
+export function resolveToolPath(base: string, path: string): string {
+  const p = path.startsWith("@") ? path.slice(1) : path
+  if (p === "~") return homedir()
+  if (p.startsWith("~/")) return resolve(homedir(), p.slice(2))
+  return resolve(base, p)
+}
+
 /** System prompt with its `<cwd>` section naming the workdir instead of the anchor. */
 export function withWorkdirSection(systemPrompt: string, anchor: string, workdir: string): string {
   if (anchor === workdir) return systemPrompt

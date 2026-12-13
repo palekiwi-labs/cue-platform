@@ -5,6 +5,7 @@ import {
   publishTmuxWorkdir,
   recordedWorkdir,
   resolveFrom,
+  resolveToolPath,
   SESSION_WORKDIR_TYPE,
   TMUX_WORKDIR_OPTION,
   withWorkdirSection,
@@ -68,4 +69,12 @@ test("publishes the window option and refreshes the status line", () => {
     ["set-option", "-wq", "-t", "%3", TMUX_WORKDIR_OPTION, "/w", ";", "refresh-client", "-S"],
     ["set-option", "-wqu", "-t", "%3", TMUX_WORKDIR_OPTION, ";", "refresh-client", "-S"],
   ])
+})
+
+test("resolveToolPath strips one leading @ and keeps whitespace", () => {
+  expect(resolveToolPath("/w", "@src/a.ts")).toBe("/w/src/a.ts")
+  expect(resolveToolPath("/w", "@/abs")).toBe("/abs")
+  expect(resolveToolPath("/w", "@@x")).toBe("/w/@x")
+  expect(resolveToolPath("/w", " a ")).toBe("/w/ a ")
+  expect(resolveToolPath("/w", "@~/x")).toBe(`${homedir()}/x`)
 })

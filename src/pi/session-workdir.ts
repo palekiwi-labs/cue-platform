@@ -1,5 +1,4 @@
 import type { ExtensionAPI, ToolDefinition } from "@earendil-works/pi-coding-agent"
-import { isAbsolute } from "node:path"
 import { Type } from "typebox"
 import type { BranchEntry } from "./lib/current-context"
 import {
@@ -10,6 +9,7 @@ import {
   PATH_TOOLS,
   publishTmuxWorkdir,
   resolveFrom,
+  resolveToolPath,
   SEARCH_TOOLS,
   SESSION_WORKDIR_TYPE,
   type SessionWorkdirData,
@@ -94,8 +94,7 @@ export function registerSessionWorkdir(pi: ExtensionAPI): void {
       if ((SEARCH_TOOLS as readonly string[]).includes(event.toolName)) input.path = currentWorkdir(ctx)
       return
     }
-    if (isAbsolute(input.path)) return
-    input.path = resolveFrom(currentWorkdir(ctx), input.path)
+    input.path = resolveToolPath(currentWorkdir(ctx), input.path)
   })
 
   pi.on("before_agent_start", async (event, ctx) => {
