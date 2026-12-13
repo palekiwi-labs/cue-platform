@@ -23,6 +23,7 @@ import { fallbackDescription, inScopes, parseSession, type SessionRow, scopeOfRe
 import { loadSessionRows, sessionFiles, type SessionRowsProgress } from "../lib/session-files"
 import { currentContext, slugOf } from "../lib/current-context"
 import { storeRoot } from "../lib/store-root"
+import { currentWorkdir } from "../lib/session-workdir"
 
 export { storeRoot }
 import { cueBestEffort } from "./common"
@@ -102,7 +103,7 @@ export function newSession(
   const args = injectArgs(address, { note, task })
   if (target === "tmux") {
     const inject = `/cue:context:inject ${args}`
-    return tmuxWindow(slugOf(address) || "pi", ctx.cwd, `pi ${shellQuote(inject)}`)
+    return tmuxWindow(slugOf(address) || "pi", currentWorkdir(ctx), `pi ${shellQuote(inject)}`)
   }
   if (!ctx.isIdle()) return "wait for the agent to finish to start a session here"
   pi.sendUserMessage(`/resume-open new ${args}`, { expandPromptTemplates: true })
@@ -118,7 +119,7 @@ export function resumeSession(
 ): string | undefined {
   if (target === "tmux") {
     const name = session.address ? slugOf(session.address) : "pi"
-    return tmuxWindow(name || "pi", session.cwd || ctx.cwd, `pi --session ${shellQuote(session.path)}`)
+    return tmuxWindow(name || "pi", session.cwd || currentWorkdir(ctx), `pi --session ${shellQuote(session.path)}`)
   }
   if (!ctx.isIdle()) return "wait for the agent to finish to resume here"
   pi.sendUserMessage(`/resume-open ${session.path}`, { expandPromptTemplates: true })
@@ -303,42 +304,42 @@ export async function openBrowser(
       const deps: BrowserDeps = {
         loadContexts: async (archived, repoScope) =>
           parseContextTree(
-            await cueBestEffort(pi, ctx.cwd, [
+            await cueBestEffort(pi, currentWorkdir(ctx), [
               "context", "tree", "--sort", "recency", "--json", ...(archived ? ["--archived"] : []),
               ...(repoScope ? ["--scope", "repo"] : []),
             ]),
           ),
-        recencyDays: () => storedRecencyDays(ctx.cwd),
-        saveRecencyDays: (days) => saveRecencyDays(ctx.cwd, days),
+        recencyDays: () => storedRecencyDays(currentWorkdir(ctx)),
+        saveRecencyDays: (days) => saveRecencyDays(currentWorkdir(ctx), days),
         loadArtifacts: async (address) =>
           parseArtifacts(
-            await cueBestEffort(pi, ctx.cwd, [
+            await cueBestEffort(pi, currentWorkdir(ctx), [
               "list", "--context", address, "--json", "--frontmatter",
             ]),
           ),
         sessionAddress,
         createContext: async (parent, slug) => {
           const r = await pi.exec("cue", ["context", "create", "--parent", parent, slug], {
-            cwd: ctx.cwd,
+            cwd: currentWorkdir(ctx),
           })
           return r.code === 0 ? undefined : r.stderr.trim() || "cue context create failed"
         },
         setPinned: async (address, pinned) => {
           const r = await pi.exec("cue", ["context", pinned ? "pin" : "unpin", address], {
-            cwd: ctx.cwd,
+            cwd: currentWorkdir(ctx),
           })
           return r.code === 0 ? undefined : r.stderr.trim() || `cue context ${pinned ? "pin" : "unpin"} failed`
         },
         setArchived: async (address, archived) => {
           const cmd = archived ? "archive" : "unarchive"
-          const r = await pi.exec("cue", ["context", cmd, address], { cwd: ctx.cwd })
+          const r = await pi.exec("cue", ["context", cmd, address], { cwd: currentWorkdir(ctx) })
           return r.code === 0 ? undefined : r.stderr.trim() || `cue context ${cmd} failed`
         },
         link: (address) => linkContext(pi, ctx, address),
         setTask: async (address) => {
           const normalized = normalizeTaskAddress(address)
           if (!normalized) return `not a task address: ${address}`
-          if (!existsSync(join(storeRoot(ctx.cwd), normalized))) return `no such task: ${normalized}`
+          if (!existsSync(join(storeRoot(currentWorkdir(ctx)), normalized))) return `no such task: ${normalized}`
           const context = taskContextOf(normalized)!
           if (sessionAddress() !== context) await linkContext(pi, ctx, context)
           setSessionTask(pi, ctx, normalized)
@@ -352,10 +353,10 @@ export async function openBrowser(
         openInTmux,
         copy: copyToClipboard,
         create: (address, type, filename) =>
-          createArtifact(pi, ctx.cwd, address, type, filename),
+          createArtifact(pi, currentWorkdir(ctx), address, type, filename),
         newSession: (address, target, task) =>
           newSession(pi, ctx, address, target, undefined, task),
-        loadSessions: (repoScope, onProgress) => loadSessions(pi, ctx.cwd, repoScope, onProgress),
+        loadSessions: (repoScope, onProgress) => loadSessions(pi, currentWorkdir(ctx), repoScope, onProgress),
         currentSession: () => ctx.sessionManager.getSessionFile(),
         currentCwd: () => {
           const cwd = ctx.sessionManager.getCwd()
@@ -379,13 +380,13 @@ export async function openBrowser(
         loadActivity: async (address) =>
           sortActivity(
             parseActivity(
-              await cueBestEffort(pi, ctx.cwd, ["activity", "list", "--context", address, "--json"]),
+              await cueBestEffort(pi, currentWorkdir(ctx), ["activity", "list", "--context", address, "--json"]),
             ),
           ),
         loadLog: async (address) =>
-          sortLog(parseLog(await cueBestEffort(pi, ctx.cwd, ["log", "list", "--context", address]))),
+          sortLog(parseLog(await cueBestEffort(pi, currentWorkdir(ctx), ["log", "list", "--context", address]))),
         gitShow,
-        storeRoot: () => storeRoot(ctx.cwd),
+        storeRoot: () => storeRoot(currentWorkdir(ctx)),
         sessionFile,
       }
       const view = new CueBrowser(tui, theme, kb, deps, () => done(), start, target)

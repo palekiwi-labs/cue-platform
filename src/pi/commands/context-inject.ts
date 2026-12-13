@@ -4,6 +4,7 @@ import type {
 } from "@earendil-works/pi-coding-agent"
 import { ExploreError, handoffBriefing, taskBriefing } from "../lib/context-explore"
 import { injectContext } from "./context-pins"
+import { currentWorkdir } from "../lib/session-workdir"
 
 const USAGE =
   "cue: usage /cue:context:inject <org>/<repo>/<context> " +
@@ -102,7 +103,7 @@ async function handler(
     return
   }
   const status = await pi.exec("cue", ["status", "--context", address], {
-    cwd: ctx.cwd,
+    cwd: currentWorkdir(ctx),
   })
   if (status.code !== 0) {
     ctx.ui.notify(`cue: no such context ${address}`, "error")
@@ -116,7 +117,7 @@ async function handler(
   let selectedHandoff: { address: string; briefing: string } | undefined
   if (task) {
     try {
-      selectedTask = await taskBriefing(pi, ctx.cwd, address, task)
+      selectedTask = await taskBriefing(pi, currentWorkdir(ctx), address, task)
     } catch (e) {
       if (!(e instanceof ExploreError)) throw e
       ctx.ui.notify(`cue: task not injected: ${e.message}`, "error")
@@ -125,7 +126,7 @@ async function handler(
   }
   if (handoff) {
     try {
-      selectedHandoff = await handoffBriefing(pi, ctx.cwd, address, handoff)
+      selectedHandoff = await handoffBriefing(pi, currentWorkdir(ctx), address, handoff)
     } catch (e) {
       if (!(e instanceof ExploreError)) throw e
       ctx.ui.notify(`cue: hand-off not injected: ${e.message}`, "error")

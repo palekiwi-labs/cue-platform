@@ -1,6 +1,7 @@
 import type { ExtensionAPI, ToolDefinition } from "@earendil-works/pi-coding-agent"
 import { Type } from "typebox"
 import { exploreContext, parseDetail } from "../lib/context-explore"
+import { currentWorkdir } from "../lib/session-workdir"
 
 const parameters = Type.Object({
   address: Type.String({
@@ -38,7 +39,7 @@ export function cueContextExploreTool(pi: ExtensionAPI): ToolDefinition<typeof p
       "not apply unless the session works in it.",
     parameters,
     async execute(_toolCallId, args, _signal, _onUpdate, ctx) {
-      const text = await exploreContext(pi, ctx.cwd, args.address, parseDetail(args.detail))
+      const text = await exploreContext(pi, currentWorkdir(ctx), args.address, parseDetail(args.detail))
       return { content: [{ type: "text", text }], details: {} }
     },
   }

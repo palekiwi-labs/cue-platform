@@ -21,6 +21,7 @@ import { parseTree, treePrefix, type TreeEntry } from "../lib/context-tree"
 import { fuzzySelect, type PickItem } from "../lib/fuzzy-select"
 import { formatGitContext, gitContext } from "../lib/git-context"
 import { composeMessage, cueBestEffort } from "./common"
+import { currentWorkdir } from "../lib/session-workdir"
 
 /**
  * Gather the orientation block for a context: the session facts (header,
@@ -62,7 +63,7 @@ export async function injectContext(
   handoff?: { address: string; briefing: string },
   task?: { address: string; briefing: string },
 ): Promise<void> {
-  const orientation = await contextOrientation(pi, ctx.cwd, address)
+  const orientation = await contextOrientation(pi, currentWorkdir(ctx), address)
   clearTaskOutside(pi, ctx, address)
   const content = [orientation, task?.briefing, handoff?.briefing, note].filter(Boolean).join("\n\n")
   const details: CueContextDetails = { address, summary: summarizeInjection(content) }
@@ -139,7 +140,7 @@ async function handler(
   ctx: ExtensionContext,
 ): Promise<void> {
   const entries = parseTree(
-    await cueBestEffort(pi, ctx.cwd, [
+    await cueBestEffort(pi, currentWorkdir(ctx), [
       "context",
       "tree",
       "--pinned",

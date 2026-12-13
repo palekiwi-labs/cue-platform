@@ -5,6 +5,7 @@ import { agentEnv } from "../agent-actor"
 import { runCue } from "../lib/cue-exec"
 import { frontmatterFlags } from "../lib/frontmatter"
 import { withTempFile } from "../lib/temp"
+import { currentWorkdir } from "../lib/session-workdir"
 
 const parameters = Type.Object({
   filename: Type.String({
@@ -76,7 +77,7 @@ export function cuePlanTool(pi: ExtensionAPI): ToolDefinition<typeof parameters>
           frontmatter.parent = args.parent
         }
         const flags = [
-          ...dirFlag(args.dir, ctx.cwd),
+          ...dirFlag(args.dir, currentWorkdir(ctx)),
           ...storeFlag(args.store),
           ...contextFlag(args.context),
           ...provenanceFlags(ctx.sessionManager.getSessionId()),
@@ -85,7 +86,7 @@ export function cuePlanTool(pi: ExtensionAPI): ToolDefinition<typeof parameters>
         const output = await runCue(
           pi,
           ["add", ...flags, "--type", "plan", "--file", tempPath, args.filename],
-          ctx.cwd,
+          currentWorkdir(ctx),
           agentEnv(toolCallId),
         )
         return { content: [{ type: "text", text: output }], details: {} }

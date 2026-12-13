@@ -114,6 +114,13 @@ describe("successorCommand", () => {
 })
 
 describe("handover", () => {
+  test("a relative dir resolves against the session workdir", async () => {
+    await mkdir(join(store, "sub"))
+    await run({ dir: "sub" })
+    const tmux = calls.find((c) => c.cmd === "tmux")!
+    expect(tmux.args.slice(5, 7)).toEqual(["-c", join(store, "sub")])
+  })
+
   test("writes the trace, opens the window, waits, reports the successor", async () => {
     const r = await run({ dir: store })
     const add = calls.find((c) => c.cmd === "env")!

@@ -122,6 +122,7 @@ describe("cuePlugins registration", () => {
       "delegate",
       "delegate-status",
       "save-branch-diff",
+      "workdir",
     ])
   })
 })

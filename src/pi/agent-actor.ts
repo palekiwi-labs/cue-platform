@@ -1,5 +1,6 @@
 import { createBashToolDefinition, type ExtensionAPI } from "@earendil-works/pi-coding-agent"
 import { AGENT_ACTOR } from "../nats/store-events"
+import { currentWorkdir } from "./lib/session-workdir"
 
 /** Environment variable naming who ran a command; `agent` for the model's tool calls. */
 export const ACTOR_ENV = "CUE_ACTOR"
@@ -13,8 +14,8 @@ export function agentEnv(toolCallId: string): Record<string, string> {
 
 /**
  * Replace the built-in bash tool with one that runs every command under
- * agentEnv. A tag inherited by this pi process is dropped, so only the
- * agent's tool calls carry it.
+ * agentEnv, in the session workdir. A tag inherited by this pi process is
+ * dropped, so only the agent's tool calls carry it.
  */
 export function registerAgentBash(pi: ExtensionAPI, env: NodeJS.ProcessEnv = process.env): void {
   delete env[ACTOR_ENV]
@@ -24,10 +25,15 @@ export function registerAgentBash(pi: ExtensionAPI, env: NodeJS.ProcessEnv = pro
     ...base,
     async execute(toolCallId, params, signal, onUpdate, ctx) {
       const settings = pi.getSettings()
+      const workdir = currentWorkdir(ctx)
       const tool = createBashToolDefinition(ctx.cwd, {
         commandPrefix: settings.shellCommandPrefix,
         shellPath: settings.shellPath,
-        spawnHook: spawn => ({ ...spawn, env: { ...spawn.env, ...agentEnv(toolCallId) } }),
+        spawnHook: spawn => ({
+          ...spawn,
+          cwd: workdir,
+          env: { ...spawn.env, PWD: workdir, ...agentEnv(toolCallId) },
+        }),
       })
       return tool.execute(toolCallId, params, signal, onUpdate, ctx)
     },

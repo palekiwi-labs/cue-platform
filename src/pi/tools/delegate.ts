@@ -21,6 +21,7 @@ import {
 } from "../lib/delegate-helpers"
 import { supervisorRoster } from "../lib/supervisor-client"
 import { delegateStatusTool, executeSupervisorDelegate, supervisorBackendSelected } from "./delegate-supervisor"
+import { currentWorkdir } from "../lib/session-workdir"
 
 const BINARY = "cue-agent"
 
@@ -212,7 +213,7 @@ export function delegateTool(cwd: string = process.cwd()) {
             tasks: args.tasks.map((t) => ({
               agent: t.agent,
               prompt: t.prompt ?? args.prompt ?? "",
-              cwd: t.dir && !t.worktree ? resolve(ctx.cwd, t.dir) : ctx.cwd,
+              cwd: t.dir && !t.worktree ? resolve(currentWorkdir(ctx), t.dir) : currentWorkdir(ctx),
               ...(t.model ? { model: t.model } : {}),
               ...(t.worktree ? { worktree: t.worktree === true ? { base: "HEAD" } : t.worktree } : {}),
             })),
@@ -250,17 +251,17 @@ export function delegateTool(cwd: string = process.cwd()) {
               ...(args.context ? { context: args.context } : {}),
             })),
           },
-          ctx.cwd,
+          currentWorkdir(ctx),
         ),
       }
       if (args.background) {
-        const { jobId, dir } = launchBackground(spec, ctx.cwd)
+        const { jobId, dir } = launchBackground(spec, currentWorkdir(ctx))
         return {
           content: [{ type: "text", text: formatBackgroundHandle(jobId, dir) }],
           details: { job_id: jobId, dir },
         }
       }
-      const { code, stdout, stderr } = await runBatch(spec, ctx.cwd, signal)
+      const { code, stdout, stderr } = await runBatch(spec, currentWorkdir(ctx), signal)
 
       let batch: BatchReceipt
       try {

@@ -6,6 +6,7 @@ import { agentEnv } from "../agent-actor"
 import { runCue } from "../lib/cue-exec"
 import { buildReport, contextNote, type Thresholds } from "../lib/context-usage"
 import { withTempFile } from "../lib/temp"
+import { currentWorkdir } from "../lib/session-workdir"
 
 const parameters = Type.Object({
   title: Type.String({
@@ -114,11 +115,11 @@ export function cueLogTool(
 
       const output = await withTempFile(payload, "cue-log", "json", async (tempPath) => {
         const flags = [
-          ...dirFlag(args.dir, ctx.cwd),
+          ...dirFlag(args.dir, currentWorkdir(ctx)),
           ...storeFlag(args.store),
           ...contextFlag(args.context),
         ]
-        return runCue(pi, ["log", "add", ...flags, "--file", tempPath], ctx.cwd, agentEnv(toolCallId))
+        return runCue(pi, ["log", "add", ...flags, "--file", tempPath], currentWorkdir(ctx), agentEnv(toolCallId))
       })
 
       const note = contextStateLine(ctx, thresholds(ctx))

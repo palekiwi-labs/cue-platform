@@ -29,6 +29,7 @@ import { registerFooter } from "./footer"
 import { registerWelcomeHeader } from "./header"
 import { registerSessionLabel } from "./session-label"
 import { registerSessionEnv } from "./session-env"
+import { registerSessionWorkdir } from "./session-workdir"
 import { registerStoreCommit } from "./store-commit"
 import { registerCueSkillInjection } from "./skill-injection"
 import { registerInjectionRenderer } from "./injection-render"
@@ -62,6 +63,7 @@ export default function cuePlatform(pi: ExtensionAPI): void {
   // ToolDefinition, so a homogeneous loop would widen to an incompatible union.
   registerConfig(pi)
   registerAgentBash(pi)
+  registerSessionWorkdir(pi)
   pi.registerTool(cueAddTool(pi))
   pi.registerTool(cueContextTool(pi))
   pi.registerTool(cueContextExploreTool(pi))

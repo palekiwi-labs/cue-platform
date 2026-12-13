@@ -1,5 +1,6 @@
 import type { ExtensionAPI } from "@earendil-works/pi-coding-agent"
 import { addressOf, missTrace, saveTranscript, writeMissTrace } from "../review-miss/report"
+import { currentWorkdir } from "../lib/session-workdir"
 
 /**
  * Register `/review:miss [comment]`: file a review miss report with a
@@ -20,13 +21,13 @@ export function registerReviewMissCommand(pi: ExtensionAPI): void {
         const transcript = sessionFile ? await saveTranscript(sessionFile) : undefined
         const trace = missTrace({
           comment,
-          cwd: ctx.cwd,
+          cwd: currentWorkdir(ctx),
           date: new Date(),
           sessionFile,
           sessionId: ctx.sessionManager.getSessionId(),
           transcript,
         })
-        const path = await writeMissTrace(ctx.cwd, trace)
+        const path = await writeMissTrace(currentWorkdir(ctx), trace)
         ctx.ui.notify(`Review miss recorded: ${addressOf(path.split("\n").pop()!.trim())}`, "info")
       } catch (err) {
         ctx.ui.notify(`review:miss failed: ${(err as Error).message}`, "error")

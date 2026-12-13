@@ -7,6 +7,7 @@ import { storeRoot } from "../commands/cue-browser"
 import { currentContext } from "../lib/current-context"
 import { linkGuardError } from "../lib/session-task"
 import { applyContextName } from "../session-name"
+import { currentWorkdir } from "../lib/session-workdir"
 
 const parameters = Type.Object({
   address: Type.String({
@@ -52,7 +53,7 @@ export function cueSessionLinkTool(pi: ExtensionAPI): ToolDefinition<typeof para
             "(expected <org>/<repo>/<context>[/<type>/<name>])",
         )
       }
-      const root = storeRoot(ctx.cwd)
+      const root = storeRoot(currentWorkdir(ctx))
       if (!existsSync(join(root, address, "context.md"))) {
         throw new Error(`no such context: ${address} (store ${root})`)
       }

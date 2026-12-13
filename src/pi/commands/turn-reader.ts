@@ -42,6 +42,7 @@ import {
 } from "../turn-reader/reader"
 import type { SpeakResult, Speech } from "../speech"
 import { dropBackdrop, releaseBackdrop, showBackdrop } from "../lib/backdrop"
+import { currentWorkdir } from "../lib/session-workdir"
 
 /** Open the turn reader on the latest turn. */
 export const READER_SHORTCUT = "ctrl+u"
@@ -292,7 +293,7 @@ export async function openTurnReader(
           reader.showFlash(outcome.status === "failed" ? "edit failed" : "empty, nothing created")
           return tui.requestRender(true)
         }
-        const result = await writeArtifact(ctx.cwd, context, request.type, request.filename, outcome.text)
+        const result = await writeArtifact(currentWorkdir(ctx), context, request.type, request.filename, outcome.text)
         if ("error" in result) {
           ctx.ui.notify(`Could not create the artifact: ${result.error}`, "error")
           reader.showFlash("create failed")

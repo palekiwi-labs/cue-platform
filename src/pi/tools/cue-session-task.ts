@@ -14,6 +14,7 @@ import {
   setSessionTask,
   taskContextOf,
 } from "../lib/session-task"
+import { currentWorkdir } from "../lib/session-workdir"
 
 const parameters = Type.Object({
   address: Type.Optional(
@@ -55,7 +56,7 @@ export async function applySessionTask(
       `not a task address: ${rawAddress} (expected <org>/<repo>/<context>/task/<name>.md)`,
     )
   }
-  const store = root(ctx.cwd)
+  const store = root(currentWorkdir(ctx))
   if (!existsSync(join(store, address))) {
     throw new Error(`no such task: ${address} (store ${store})`)
   }

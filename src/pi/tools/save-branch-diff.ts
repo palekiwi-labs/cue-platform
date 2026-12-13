@@ -7,6 +7,7 @@ import { provenanceFlags } from "../lib/cue-args"
 import { agentEnv } from "../agent-actor"
 import { runCue } from "../lib/cue-exec"
 import { withTempFile } from "../lib/temp"
+import { currentWorkdir } from "../lib/session-workdir"
 
 const parameters = Type.Object({
   context: Type.String({
@@ -83,7 +84,7 @@ export function saveBranchDiffTool(pi: ExtensionAPI): ToolDefinition<typeof para
     parameters,
     async execute(toolCallId, args, _signal, _onUpdate, ctx) {
       // 1. Pick the git tree to operate on
-      const targetDir = resolveTargetDir(args.dir, ctx.cwd) ?? ctx.cwd
+      const targetDir = resolveTargetDir(args.dir, currentWorkdir(ctx)) ?? currentWorkdir(ctx)
 
       // 2. Current branch (empty string on detached HEAD)
       const branch = await gitText(pi, ["branch", "--show-current"], targetDir)

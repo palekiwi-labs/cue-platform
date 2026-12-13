@@ -5,11 +5,12 @@
 // - up-arrow shows total input (input + cacheRead + cacheWrite).
 // The plan-usage status is right-aligned on its own line; other statuses
 // render left-aligned as in pi.
-import { spawnSync } from "node:child_process";
+import { execFile, spawnSync } from "node:child_process";
 import { existsSync } from "node:fs";
 import { isAbsolute, relative, resolve, sep } from "node:path";
 import { scopeOf, scopeOfRemote } from "./browser/sessions";
 import { currentContext } from "./lib/current-context";
+import { currentWorkdir } from "./lib/session-workdir";
 import { buildReport, type Thresholds } from "./lib/context-usage";
 import { saturationText } from "./lib/saturation-color";
 import type { HasSession } from "./lib/session-thresholds";
@@ -50,6 +51,47 @@ function cwdScope(cwd: string): string | undefined {
     cwdScopes.set(cwd, scope);
   }
   return cwdScopes.get(cwd);
+}
+
+const BRANCH_TTL_MS = 5000;
+
+export type BranchLookup = (dir: string) => Promise<string | undefined>;
+
+const gitBranch: BranchLookup = (dir) =>
+  new Promise((done) => {
+    execFile("git", ["-C", dir, "rev-parse", "--abbrev-ref", "HEAD"], { encoding: "utf8" }, (err, out) =>
+      done(err ? undefined : out.trim() || undefined),
+    );
+  });
+
+/**
+ * Git branch of one directory at a time, looked up in the background.
+ * `get` answers from the cache and starts a refresh when the directory
+ * changed or the entry is older than the TTL; `onUpdate` fires when a
+ * refresh changes the answer.
+ */
+export function workdirBranchCache(
+  onUpdate: () => void,
+  lookup: BranchLookup = gitBranch,
+  now: () => number = Date.now,
+) {
+  let entry: { dir: string; at: number; branch: string | undefined } | undefined;
+  let pending: string | undefined;
+  return {
+    get(dir: string): string | undefined {
+      const fresh = entry?.dir === dir && now() - entry.at < BRANCH_TTL_MS;
+      if (!fresh && pending !== dir) {
+        pending = dir;
+        lookup(dir).then((branch) => {
+          if (pending === dir) pending = undefined;
+          const changed = entry?.dir !== dir || entry.branch !== branch;
+          entry = { dir, at: now(), branch };
+          if (changed) onUpdate();
+        });
+      }
+      return entry?.dir === dir ? entry.branch : undefined;
+    },
+  };
 }
 
 function formatCwd(cwd: string, home: string | undefined): string {
@@ -129,6 +171,7 @@ export function registerFooter(pi: ExtensionAPI, thresholds: (ctx: HasSession) =
     if (!ctx.hasUI) return;
     ctx.ui.setFooter((tui, theme, footerData) => {
       const unsub = footerData.onBranchChange(() => tui.requestRender());
+      const workdirBranches = workdirBranchCache(() => tui.requestRender());
       return {
         dispose: unsub,
         invalidate() {},
@@ -138,10 +181,11 @@ export function registerFooter(pi: ExtensionAPI, thresholds: (ctx: HasSession) =
           const model = ctx.model;
           const dim = (s: string) => theme.fg("dim", s);
 
-          // Line 1: cwd (branch)    ...    (provider) model • level
-          const cwd = ctx.sessionManager.getCwd();
+          // Line 1: workdir (branch)    ...    (provider) model • level
+          const anchor = ctx.sessionManager.getCwd();
+          const cwd = currentWorkdir(ctx);
           let pwd = formatCwd(cwd, process.env.HOME);
-          const branch = footerData.getGitBranch();
+          const branch = cwd === anchor ? footerData.getGitBranch() : workdirBranches.get(cwd);
           if (branch) pwd = `${pwd} (${branch})`;
 
           const modelName = model?.id || "no-model";

@@ -12,6 +12,7 @@ import { describeResult, type MutationResult, updateStatus } from "../lib/mutati
 import { MARGIN_Y, readerWidth } from "../turn-reader/reader"
 import { join } from "node:path"
 import { editInTerminal, storeRoot } from "./cue-browser"
+import { currentWorkdir } from "../lib/session-workdir"
 
 /** Reader key that switches between the task list and the task details. */
 export const VIEW_KEY = "tab"
@@ -71,7 +72,7 @@ export async function openTaskReader(ctx: ExtensionContext): Promise<void> {
     ctx.ui.notify("cue: link a context first", "warning")
     return
   }
-  const artifacts = await load(ctx.cwd, context)
+  const artifacts = await load(currentWorkdir(ctx), context)
   const tasks = contextTasks(artifacts, context)
   await ctx.ui.custom<void>(
     (tui, theme, kb, done) => {
@@ -92,9 +93,9 @@ export async function openTaskReader(ctx: ExtensionContext): Promise<void> {
               const status = reader.closePicker(true)!
               if (status === task.status) reader.showFlash("unchanged")
               else {
-                void setStatus(ctx.cwd, task.address, status).then(async (r) => {
+                void setStatus(currentWorkdir(ctx), task.address, status).then(async (r) => {
                   if (!("error" in r)) {
-                    const fresh = await load(ctx.cwd, context)
+                    const fresh = await load(currentWorkdir(ctx), context)
                     reader.reload(contextTasks(fresh, context), fresh)
                   }
                   reader.showFlash(describeResult(r))
@@ -128,7 +129,7 @@ export async function openTaskReader(ctx: ExtensionContext): Promise<void> {
             else {
               const rel = link ? linkPath(link.address, link.type) : task?.address
               if (rel) {
-                void editInTerminal(tui, join(storeRoot(ctx.cwd), rel))
+                void editInTerminal(tui, join(storeRoot(currentWorkdir(ctx)), rel))
                 return
               }
             }
