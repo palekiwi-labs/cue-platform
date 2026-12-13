@@ -104,7 +104,11 @@ export function registerSessionWorkdir(pi: ExtensionAPI): void {
     return systemPrompt === event.systemPrompt ? undefined : { systemPrompt }
   })
 
-  pi.on("session_start", async (_e, ctx) => sync(pi, ctx))
-  pi.on("session_tree", async (_e, ctx) => sync(pi, ctx))
+  pi.on("session_start", async (_e, ctx) => {
+    sync(pi, ctx)
+  })
+  pi.on("session_tree", async (_e, ctx) => {
+    sync(pi, ctx)
+  })
   pi.on("session_shutdown", async () => publishTmuxWorkdir(undefined))
 }
