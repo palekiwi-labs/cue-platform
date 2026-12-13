@@ -110,5 +110,7 @@ export function registerSessionWorkdir(pi: ExtensionAPI): void {
   pi.on("session_tree", async (_e, ctx) => {
     sync(pi, ctx)
   })
-  pi.on("session_shutdown", async () => publishTmuxWorkdir(undefined))
+  pi.on("session_shutdown", async (event) => {
+    if (event.reason === "quit") publishTmuxWorkdir(undefined)
+  })
 }
