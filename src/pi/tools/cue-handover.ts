@@ -14,7 +14,7 @@ import { runCue } from "../lib/cue-exec"
 import { normalizeTaskAddress, taskContextOf, taskSlug } from "../lib/session-task"
 import { storeRoot } from "../lib/store-root"
 import { withTempFile } from "../lib/temp"
-import { currentWorkdir } from "../lib/session-workdir"
+import { currentWorkdir, resolveFrom } from "../lib/session-workdir"
 
 const parameters = Type.Object({
   task: Type.String({
@@ -207,7 +207,7 @@ export async function handover(
   const description = args.description.trim()
   if (!description) throw new Error("cue-handover: description is empty")
   if (!args.handoff.trim()) throw new Error("cue-handover: hand-off content is empty")
-  const dir = args.dir?.trim() || currentWorkdir(ctx)
+  const dir = args.dir?.trim() ? resolveFrom(currentWorkdir(ctx), args.dir) : currentWorkdir(ctx)
   if (!isDir(dir)) throw new Error(`cue-handover: no such directory: ${dir}`)
 
   const context = taskContextOf(task)!

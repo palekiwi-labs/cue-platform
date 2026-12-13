@@ -123,6 +123,12 @@ describe("successorCommand", () => {
 })
 
 describe("handover", () => {
+  test("a relative dir resolves against the session workdir", async () => {
+    await mkdir(join(store, "sub"))
+    await run({ dir: "sub" })
+    expect(confirmed[0]!.message).toContain(`dir: ${join(store, "sub")}`)
+  })
+
   test("confirms, writes the trace, opens the window, waits, reports the successor", async () => {
     const r = await run({ dir: store })
     expect(confirmed).toHaveLength(1)
