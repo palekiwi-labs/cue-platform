@@ -1,4 +1,4 @@
-export const STORE_EVENTS = ["artifact_create", "artifact_update", "context_create", "log_entry_add", "task_set", "session_handover"] as const
+export const STORE_EVENTS = ["artifact_create", "artifact_update", "context_create", "log_entry_add", "task_set", "session_handover", "move"] as const
 export type StoreEventName = typeof STORE_EVENTS[number]
 
 export interface StoreEvent {
@@ -24,6 +24,10 @@ export interface StoreEvent {
   reason?: "selection" | "session_birth"
   /** session_handover only: the hand-off trace given to the successor. */
   handoff?: string
+  /** move only: what moved, its old and new address. */
+  kind?: "context" | "artifact"
+  old?: string
+  new?: string
 }
 
 export const TASK_SET_REASONS = ["selection", "session_birth"] as const
@@ -57,6 +61,7 @@ function isAddress(value: unknown): value is string {
 
 function typeFor(event: StoreEventName, segments: string[]): string | undefined {
   if (event === "context_create") return segments.length === 3 ? "context" : undefined
+  if (event === "move" && segments.length === 3) return "context"
   if (event === "log_entry_add") return segments.length === 5 && segments[3] === "log" && segments[4]!.endsWith(".json") ? "log" : undefined
   return segments.length >= 5 && /^[a-z]{1,16}$/.test(segments[3]!) && segments[3] !== "log" ? segments[3] : undefined
 }
@@ -89,6 +94,13 @@ export function parseStoreEvent(value: unknown, context: string): StoreEvent | u
     if (!isAddress(e.handoff) || !e.handoff.startsWith(`${context}/trace/handoff-`)) return
     if (e.handoff.split("/").length !== 5) return
   }
+  if (e.event === "move") {
+    if (e.old !== e.address || !isAddress(e.new)) return
+    const contextMove = e.kind === "context"
+    if (!contextMove && e.kind !== "artifact") return
+    if ((e.address.split("/").length === 3) !== contextMove) return
+    if ((e.new.split("/").length === 3) !== contextMove) return
+  }
   return e as unknown as StoreEvent
 }
 
@@ -106,6 +118,7 @@ const VERBS: Record<StoreEventName, string> = {
   log_entry_add: "logged",
   task_set: "set active task",
   session_handover: "handed over",
+  move: "moved",
 }
 
 /** Whether the event was written by this session's agent, which already knows about it. */
@@ -122,6 +135,7 @@ export function storeEventLine(event: StoreEvent, currentSessionId?: string): st
     return `[${event.actor ?? "cue"}] handed over: ${event.address} ` +
       `(${event.origin_session} -> ${event.session_id}, ${event.handoff})`
   }
+  if (event.event === "move") return `[${event.actor ?? "cue"}] moved: ${event.address} -> ${event.new}`
   const summary = event.event === "artifact_update" ? clean(event.summary) : undefined
   return `[${event.actor ?? "cue"}] ${VERBS[event.event]}: ${event.address}${summary ? ` (${summary})` : ""}`
 }

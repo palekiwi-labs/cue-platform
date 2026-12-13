@@ -2,11 +2,13 @@ import type { ExtensionAPI, ExtensionContext } from "@earendil-works/pi-coding-a
 import type { NatsConnection, Subscription } from "@nats-io/transport-node"
 import { currentContext } from "../pi/lib/current-context"
 import { createNatsClient, type NatsClient, type NatsClientOptions } from "./client"
+import { MOVED_EVENT, type MovedData } from "../pi/session-move"
 import { parseTaskSetEvent } from "./task-events"
 import { isContextAddress, isOwnAgentEvent, parseStoreEvent, PendingEvents, storeEventLine, storeSubject } from "./store-events"
 
 export const SUBSCRIPTIONS_STATUS_KEY = "session-subscriptions"
 export const SESSION_EVENTS_TYPE = "session-events"
+
 
 export interface SessionSubscription {
   name: string
@@ -53,6 +55,7 @@ export function registerSessionSubscriptions(
   let ui: ExtensionContext["ui"] | undefined
   let sessionId: string | undefined
   let subs: Active[] = []
+  let movedTo: string | undefined
   const pending = new PendingEvents()
 
   function status(): void {
@@ -78,10 +81,16 @@ export function registerSessionSubscriptions(
           try {
             const event = parseStoreEvent(message.json(), linked)
             if (!event || message.subject !== storeSubject(linked, event.event)) return
-            if (isOwnAgentEvent(event, sessionId)) return
-            if (!pending.add(event.event_id, storeEventLine(event, sessionId))) return
-            sub.events++
-            sub.lastEventAt = new Date()
+            if (!isOwnAgentEvent(event, sessionId) && pending.add(event.event_id, storeEventLine(event, sessionId))) {
+              sub.events++
+              sub.lastEventAt = new Date()
+            }
+            if (event.event === "move") {
+              movedTo = event.new!.split("/").slice(0, 3).join("/")
+              const note = (line: string) => { pending.add(`${event.event_id}:relink`, line) }
+              pi.events.emit(MOVED_EVENT, { kind: event.kind!, old: event.address, new: event.new!, note } satisfies MovedData)
+              movedTo = undefined
+            }
           } catch {}
         },
       })
@@ -94,7 +103,8 @@ export function registerSessionSubscriptions(
     if (next === context && subs.length) return
     unsubscribe()
     context = next
-    pending.clear()
+    if (next === undefined || next !== movedTo) pending.clear()
+    movedTo = undefined
     if (context) subs = [{ name: "context", address: context, subject: storeSubject(context), events: 0 }]
     listen()
     status()

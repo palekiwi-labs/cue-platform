@@ -137,3 +137,33 @@ describe("store events", () => {
     expect(pending.take()).toBeUndefined()
   })
 })
+
+describe("move", () => {
+  const move = {
+    ...event, event: "move" as const, type: "context", address: context, title: null,
+    kind: "context" as const, old: context, new: "palekiwi/palekiwi/hooks",
+  }
+  const artifact = {
+    ...event, event: "move" as const, type: "task", address: `${context}/task/t.md`, title: null,
+    kind: "artifact" as const, old: `${context}/task/t.md`, new: "palekiwi/palekiwi/x/task/t.md",
+  }
+
+  test("parses context and artifact moves", () => {
+    expect(parseStoreEvent(move, context)).toEqual(move)
+    expect(parseStoreEvent(artifact, context)).toEqual(artifact)
+  })
+
+  test("rejects malformed moves", () => {
+    for (const patch of [
+      { old: "palekiwi/palekiwi/other" }, { new: undefined }, { new: "a/../b" }, { kind: "folder" },
+      { new: "palekiwi/palekiwi/x/task/t.md" }, { type: "note" },
+    ]) {
+      expect(parseStoreEvent({ ...move, ...patch } as StoreEvent, context)).toBeUndefined()
+    }
+    expect(parseStoreEvent({ ...artifact, new: "palekiwi/palekiwi/x" }, context)).toBeUndefined()
+  })
+
+  test("names both addresses", () => {
+    expect(storeEventLine(move)).toBe(`[cue] moved: ${context} -> palekiwi/palekiwi/hooks`)
+  })
+})
