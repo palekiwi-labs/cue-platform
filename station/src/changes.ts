@@ -799,6 +799,19 @@ export class ChangesView implements Component {
     return true;
   }
 
+  /** Opens the commits pane with the diff narrowed to `sha`. */
+  openCommit(sha: string): void {
+    if (!this.loadCommits()) return;
+    this.commitsPane = true;
+    const at = this.commitList.findIndex((c) => c.sha === sha);
+    if (at < 0) {
+      this.notice = { text: `commit ${sha.slice(0, 7)} is not in this range`, error: true };
+      return;
+    }
+    this.showCommit(sha);
+    this.commitCursor = at + 1;
+  }
+
   private shownCommit(): number {
     return this.narrowed === null ? 0 : this.commitList.findIndex((c) => c.sha === this.narrowed?.sha) + 1;
   }
@@ -1320,7 +1333,7 @@ export class ChangesView implements Component {
     const cur = this.paneFocus ? this.commitCursor : shown;
     if (cur < this.paneOffset) this.paneOffset = cur;
     if (cur >= this.paneOffset + listH) this.paneOffset = cur - listH + 1;
-    const authorW = Math.min(20, Math.max(6, ...this.commitList.map((c) => visibleWidth(c.author))));
+    const authorW = commitAuthorWidth(this.commitList);
     for (let r = this.paneOffset; r <= this.commitList.length && out.length < height; r++) {
       const on = r === cur;
       const base = on ? C.selBg : "";
@@ -1332,10 +1345,7 @@ export class ChangesView implements Component {
         out.push(base + fit(`${marker}${mark}${text}all commits`, w) + RESET);
         continue;
       }
-      const sha = `${c.unpushed ? C.mod : C.dim}${c.sha.slice(0, 7)}`;
-      const author = truncateToWidth(c.author, authorW, "…");
-      const authorPad = " ".repeat(authorW - visibleWidth(author));
-      const line = `${marker}${mark}${sha}  ${C.dim}${commitDate(c.time)}  ${author}${authorPad}  ${text}${c.subject}`;
+      const line = `${marker}${mark}${commitCells(c, authorW, text)}`;
       out.push(base + fit(line, w) + RESET);
     }
     while (out.length < height) out.push(" ".repeat(w));
@@ -1394,4 +1404,16 @@ export class ChangesView implements Component {
     out.push(C.barBg + fit(`${left}${C.barBg}${" ".repeat(gap)}${C.dim}${pos}`, width) + RESET);
     return out;
   }
+}
+
+export function commitAuthorWidth(commits: readonly Commit[]): number {
+  return Math.min(20, Math.max(6, ...commits.map((c) => visibleWidth(c.author))));
+}
+
+/** One commit as list cells: sha (marked when unpushed), time, author, subject. */
+export function commitCells(c: Commit, authorW: number, subjectStyle: string): string {
+  const sha = `${c.unpushed ? C.mod : C.dim}${c.sha.slice(0, 7)}`;
+  const author = truncateToWidth(c.author, authorW, "…");
+  const authorPad = " ".repeat(authorW - visibleWidth(author));
+  return `${sha}  ${C.dim}${commitDate(c.time)}  ${author}${authorPad}  ${subjectStyle}${c.subject}`;
 }

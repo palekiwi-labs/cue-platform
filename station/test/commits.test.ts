@@ -113,3 +113,24 @@ test("commitDate shows the clock time for today and the date before today", () =
   assert.equal(commitDate(at(new Date(2026, 11, 13, 23, 59)), now), "2026-12-13");
   assert.equal(commitDate(at(new Date(2025, 0, 2, 12, 0)), now), "2025-01-02");
 });
+
+test("openCommit opens the pane narrowed to the commit", () => {
+  const { dir, commit } = fixture();
+  const base = commit("root.txt");
+  const a = commit("a.txt");
+  const b = commit("b.txt");
+  const v = new ChangesView({
+    title: "range", subtitle: "s", packet: commitPacket(dir, b), folds: emptyFolds(), comments: emptyComments(), headMatches: true,
+    onQuit: () => {}, onFolds: () => {}, onComments: () => {}, onCompose: (_r, done) => done(null),
+    onOpen: () => {}, drafts: new Drafts((_rc, done) => done(true)), onCopy: () => {},
+    commits: () => listCommits(dir, base, b, false),
+    onCommit: (sha) => ({ packet: commitPacket(dir, sha) }),
+  });
+  v.openCommit(a);
+  const screen = v.render(120).map(stripTerminalSequences).join("\n");
+  assert.match(screen, /commit [0-9a-f]{7}  add a\.txt/);
+  assert.match(screen, /Commits 2/);
+  assert.match(screen, /● [0-9a-f]{7}  \S+\s+t\s+add a\.txt/);
+  v.openCommit(base);
+  assert.match(v.render(120).map(stripTerminalSequences).join("\n"), /not in this range/);
+});
