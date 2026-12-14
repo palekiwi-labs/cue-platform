@@ -15,7 +15,7 @@ const show = (rows: TaskTreeRow[]): string[] =>
     const pad = "  ".repeat(r.depth)
     if (r.kind === "section") return `${pad}[${r.label}]${r.folded ? "+" : ""}`
     if (r.kind === "group") return `${pad}(${r.label} ${r.count})${r.folded ? "+" : ""}`
-    if (r.kind === "task") return `${pad}T ${r.task.name}${r.folded ? "+" : ""}`
+    if (r.kind === "task") return `${pad}T ${r.task.name}${r.ownStatus ? "!" : ""}${r.folded ? "+" : ""}`
     return `${pad}${r.artifact.type} ${r.artifact.name}${r.viaRef ? " ↗" : ""}`
   })
 
@@ -39,16 +39,16 @@ describe("buildTaskTree", () => {
     expect(show(buildTaskTree(artifacts, C, new Set()))).toEqual([
       "[spec]",
       "  spec index",
-      "[tasks]",
+      "[in-progress]",
       "  T root",
       "    plan p",
       "    trace handoff-b ↗",
       "    (older hand-offs 1)+",
       "    note shared ↗",
-      "    T child",
+      "    T child!",
       "      note shared ↗",
       "      note other ↗",
-      "  T done+",
+      "[complete]+",
       "[context]",
       "  plan master",
       "[unattached]+",
@@ -56,7 +56,7 @@ describe("buildTaskTree", () => {
   })
 
   test("toggled keys flip the default fold", () => {
-    const toggled = new Set(["section:unattached", "unattached:note", `task:${C}/task/done.md`, `task:${C}/task/root.md#handoffs`])
+    const toggled = new Set(["section:status:complete", "section:unattached", "unattached:note", `task:${C}/task/done.md`, `task:${C}/task/root.md#handoffs`])
     const rows = show(buildTaskTree(artifacts, C, toggled))
     expect(rows).toContain("      trace handoff-a")
     expect(rows).toContain("  T done")
@@ -66,7 +66,7 @@ describe("buildTaskTree", () => {
 
   test("a task parenting itself is still listed once", () => {
     const rows = buildTaskTree([art("task/x.md", { parent: `${C}/task/x.md` })], C, new Set())
-    expect(show(rows)).toEqual(["[tasks]", "  T x"])
+    expect(show(rows)).toEqual(["[open]", "  T x"])
   })
 
   test("parentRow finds the enclosing node", () => {

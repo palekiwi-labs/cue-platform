@@ -12,21 +12,21 @@ interface RowTheme {
 
 /**
  * One task as a line of `width` columns: priority icon, padded status,
- * slug, the active-task mark, and the kind right-aligned. `strong`
- * bolds the slug. The caller adds any selection background.
+ * slug, the active-task mark and `tag`, and the kind right-aligned.
+ * `strong` bolds the slug; `status: false` leaves the status out. The caller adds any selection background.
  */
 export function taskLine(
   t: RowTheme,
   task: TaskRow,
   width: number,
-  opts: { strong: boolean; active: boolean },
+  opts: { strong: boolean; active: boolean; status?: boolean; tag?: string },
 ): string {
   const caret = PRIORITY_ICONS[task.priority]
   const icon = caret ? t.fg(PRIORITY_COLORS[task.priority]!, caret) : " "
   const status = t.fg(STATUS_COLORS[task.status] ?? "muted", task.status.padEnd(STATUS_WIDTH))
-  const mark = opts.active ? ` ${t.fg("accent", ACTIVE_MARK)}` : ""
+  const mark = (opts.active ? ` ${t.fg("accent", ACTIVE_MARK)}` : "") + (opts.tag ?? "")
   const kind = task.kind ? t.fg(KIND_COLORS[task.kind] ?? "muted", task.kind) : t.fg("dim", "-")
-  const left = `${icon} ${status} `
+  const left = opts.status === false ? `${icon} ` : `${icon} ${status} `
   const room = Math.max(1, width - visibleWidth(left) - visibleWidth(mark) - visibleWidth(kind) - 1)
   const slug = truncateToWidth(task.name, room, "…")
   const name = opts.strong ? t.bold(slug) : slug

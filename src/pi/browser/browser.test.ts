@@ -114,7 +114,7 @@ describe("CueBrowser alt+a artifacts", () => {
     const lines = s.text().split("\n")
     const task = lines.findIndex((l) => l.trimEnd().endsWith("build"))
     expect(task).toBeGreaterThan(0)
-    expect(lines[task + 1]).toContain("plan    p")
+    expect(lines[task + 1]).toMatch(/plan +p/)
     s.browser.handleInput("j")
     s.browser.handleInput("N")
     await tick()

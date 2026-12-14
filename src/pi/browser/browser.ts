@@ -1963,13 +1963,17 @@ export class CueBrowser implements Component {
       const fold = (folded: boolean) => t.fg("dim", folded ? "▸ " : "▾ ")
       let line: string
       if (r.kind === "section") {
-        line = `${fold(r.folded)}${t.fg("accent", t.bold(r.label))} ${t.fg("dim", String(r.count))}`
+        const color = r.status ? (STATUS_COLORS[r.status] ?? "muted") as Parameters<Theme["fg"]>[0] : "accent"
+        line = `${fold(r.folded)}${t.fg(color, t.bold(r.label))} ${t.fg("dim", String(r.count))}`
       } else if (r.kind === "group") {
         line = `${indent}${fold(r.folded)}${t.fg(TYPE_COLOR[r.label] ?? "muted", r.label)} ${t.fg("dim", String(r.count))}`
       } else if (r.kind === "task") {
         const mark = r.count > 0 ? fold(r.folded) : "  "
         const strong = sel || r.task.address === active
-        line = indent + mark + taskLine(t, r.task, room - 2, { strong, active: r.task.address === active })
+        const tag = r.ownStatus
+          ? " " + t.fg((STATUS_COLORS[r.task.status] ?? "muted") as Parameters<Theme["fg"]>[0], `(${r.task.status})`)
+          : ""
+        line = indent + mark + taskLine(t, r.task, room - 2, { strong, active: r.task.address === active, status: false, tag })
       } else {
         line = indent + this.artifactRowText(r.artifact, room, r.kind === "item" && r.viaRef, r.kind === "recent" ? now : undefined)
       }
@@ -1982,13 +1986,13 @@ export class CueBrowser implements Component {
   /** One non-task artifact: type, name and ref mark, with status (or age) right-aligned. */
   private artifactRowText(a: StoreArtifact, width: number, viaRef: boolean, now?: number): string {
     const t = this.theme
-    const status = typeof a.frontmatter.status === "string" ? a.frontmatter.status : ""
-    const right = now !== undefined
-      ? `${status ? t.fg((STATUS_COLORS[status] ?? "muted") as Parameters<Theme["fg"]>[0], status) + " " : ""}${t.fg("muted", relativeAge(createdAt(a), now).padStart(4))}`
-      : status ? t.fg((STATUS_COLORS[status] ?? "muted") as Parameters<Theme["fg"]>[0], status) : ""
+    const status = a.type === "task" && now !== undefined && typeof a.frontmatter.status === "string" ? a.frontmatter.status : ""
+    const age = now !== undefined ? t.fg("muted", relativeAge(createdAt(a), now).padStart(4)) : ""
+    const right = [status ? t.fg((STATUS_COLORS[status] ?? "muted") as Parameters<Theme["fg"]>[0], status) : "", age]
+      .filter(Boolean).join(" ")
     const type = t.fg(TYPE_COLOR[a.type] ?? "muted", a.type.padEnd(7))
     const ref = viaRef ? t.fg("dim", " ↗") : ""
-    const left = `  ${type} ${a.name}`
+    const left = `${now === undefined ? "  " : ""}${type}${a.name}`
     const cut = truncateToWidth(left, Math.max(1, width - visibleWidth(right) - visibleWidth(ref) - 1), "…")
     return cut + ref + " ".repeat(Math.max(1, width - visibleWidth(cut) - visibleWidth(ref) - visibleWidth(right))) + right
   }

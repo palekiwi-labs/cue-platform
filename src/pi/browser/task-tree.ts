@@ -3,8 +3,18 @@ import { finished, sortTasks, type TaskRow } from "../task-reader/tasks"
 
 /** A node of the task tree, flattened in display order. */
 export type TaskTreeRow =
-  | { kind: "section"; key: string; label: string; count: number; folded: boolean; depth: 0 }
-  | { kind: "task"; key: string; task: TaskRow; artifact: StoreArtifact; depth: number; folded: boolean; count: number }
+  | { kind: "section"; key: string; label: string; count: number; folded: boolean; depth: 0; status?: string }
+  | {
+      kind: "task"
+      key: string
+      task: TaskRow
+      artifact: StoreArtifact
+      depth: number
+      folded: boolean
+      count: number
+      /** The task's status differs from the status section it sits in. */
+      ownStatus: boolean
+    }
   | {
       kind: "item"
       key: string
@@ -15,8 +25,8 @@ export type TaskTreeRow =
     }
   | { kind: "group"; key: string; label: string; count: number; depth: number; folded: boolean }
 
-/** Sections of the tree, in display order. */
-export const SECTIONS = ["spec", "tasks", "context", "unattached"] as const
+/** Task status sections, in display order; unknown statuses follow. */
+export const STATUS_ORDER = ["in-progress", "open", "complete", "closed"]
 
 /** Unattached types in display order; others follow alphabetically. */
 const UNATTACHED_ORDER = ["plan", "note", "trace", "review", "bin", "tmp"]
@@ -57,6 +67,7 @@ const itemRank = (a: StoreArtifact): number => {
 /** Keys folded until the operator toggles them: finished tasks, older hand-offs, unattached things. */
 export function defaultFolded(key: string, finishedTasks: ReadonlySet<string>): boolean {
   if (key === "section:unattached") return true
+  if (key === "section:status:complete" || key === "section:status:closed") return true
   if (key.startsWith("unattached:")) return true
   if (key.endsWith("#handoffs")) return true
   return key.startsWith("task:") && finishedTasks.has(key)
@@ -112,10 +123,10 @@ export function buildTaskTree(
   }
 
   const out: TaskTreeRow[] = []
-  const section = (label: (typeof SECTIONS)[number], count: number): boolean => {
-    const key = `section:${label}`
+  const section = (label: string, count: number, status?: string): boolean => {
+    const key = status ? `section:status:${status}` : `section:${label}`
     const folded = isFolded(key)
-    out.push({ kind: "section", key, label, count, folded, depth: 0 })
+    out.push({ kind: "section", key, label, count, folded, depth: 0, status })
     return !folded
   }
 
@@ -130,7 +141,7 @@ export function buildTaskTree(
     const items = attached.get(t.address)?.length ?? 0
     return (kids.get(t.address) ?? []).reduce((n, k) => n + 1 + subtreeSize(k, seen), items)
   }
-  const visitTask = (t: StoreArtifact, depth: number, seen: Set<string>): void => {
+  const visitTask = (t: StoreArtifact, depth: number, seen: Set<string>, group: string): void => {
     if (seen.has(t.address)) return
     seen.add(t.address)
     const key = `task:${t.address}`
@@ -139,7 +150,7 @@ export function buildTaskTree(
     const items = attached.get(t.address) ?? []
     out.push({
       kind: "task", key, task: taskRow(t), artifact: t, depth, folded,
-      count: subtreeSize(t, new Set()),
+      count: subtreeSize(t, new Set()), ownStatus: taskRow(t).status !== group,
     })
     if (folded) return
     const handoffs = items.filter((i) => isHandoff(i.artifact)).sort((a, b) => newestFirst(a.artifact, b.artifact))
@@ -160,12 +171,31 @@ export function buildTaskTree(
       }
     }
     for (const i of others.filter((i) => i.artifact.type !== "plan")) item(i, depth + 1)
-    for (const k of ordered(children)) visitTask(k, depth + 1, seen)
+    for (const k of ordered(children)) visitTask(k, depth + 1, seen, group)
   }
-  if (tasks.length > 0 && section("tasks", tasks.length)) {
-    const seen = new Set<string>()
-    for (const t of ordered(roots)) visitTask(t, 1, seen)
-    for (const t of ordered(tasks)) if (!seen.has(t.address)) visitTask(t, 1, seen)
+  const seen = new Set<string>()
+  const tops = [...roots]
+  const reached = new Set<string>()
+  const mark = (t: StoreArtifact): void => {
+    if (reached.has(t.address)) return
+    reached.add(t.address)
+    for (const k of kids.get(t.address) ?? []) mark(k)
+  }
+  roots.forEach(mark)
+  for (const t of tasks) {
+    if (reached.has(t.address)) continue
+    tops.push(t)
+    mark(t)
+  }
+  const statuses = [...new Set(tops.map((t) => taskRow(t).status))].sort((a, b) => {
+    const ra = STATUS_ORDER.indexOf(a)
+    const rb = STATUS_ORDER.indexOf(b)
+    return (ra < 0 ? 99 : ra) - (rb < 0 ? 99 : rb) || a.localeCompare(b)
+  })
+  for (const status of statuses) {
+    const group = ordered(tops.filter((t) => taskRow(t).status === status))
+    if (!section(status, group.length, status)) continue
+    for (const t of group) visitTask(t, 1, seen, status)
   }
 
   const contextual = own
