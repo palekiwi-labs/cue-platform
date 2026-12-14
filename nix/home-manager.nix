@@ -9,6 +9,7 @@ let
   inherit (lib) mkDefault mkOption types;
   cfg = config.programs.cue-platform;
   sup = cfg.supervisor;
+  json = pkgs.formats.json { };
   flakePackages = packages.${pkgs.stdenv.hostPlatform.system};
 
   thinking = types.enum [
@@ -337,6 +338,32 @@ in
       description = "Platform tools installed into the user profile; the supervisor package is added by supervisor.enable.";
     };
 
+    settings = mkOption {
+      type = json.type;
+      default = { };
+      example = lib.literalExpression ''
+        {
+          context.thresholds = { soft = 120000; hard = 160000; };
+          context.modes.design.thresholds = { soft = 140000; hard = 170000; };
+        }
+      '';
+      description = "cue-platform settings, written to ~/.config/cue-platform/cue-platform.json when non-empty.";
+    };
+
+    pi = {
+      agentDir = mkOption {
+        type = types.str;
+        default = ".pi/agent";
+        description = "pi agent directory relative to the home directory.";
+      };
+      keybindings = mkOption {
+        type = json.type;
+        default = { };
+        example = lib.literalExpression ''{ "app.exit" = "ctrl+q"; "app.session.togglePath" = [ ]; }'';
+        description = "pi keybindings, written read-only to <agentDir>/keybindings.json when non-empty.";
+      };
+    };
+
     supervisor = {
       enable = lib.mkEnableOption "the cue-supervisor daemon and its agent roster" // {
         default = true;
@@ -395,6 +422,14 @@ in
   config = lib.mkIf cfg.enable (
     lib.mkMerge [
       { home.packages = cfg.packages; }
+      (lib.mkIf (cfg.settings != { }) {
+        xdg.configFile."cue-platform/cue-platform.json".source =
+          json.generate "cue-platform.json" cfg.settings;
+      })
+      (lib.mkIf (cfg.pi.keybindings != { }) {
+        home.file."${cfg.pi.agentDir}/keybindings.json".source =
+          json.generate "pi-keybindings.json" cfg.pi.keybindings;
+      })
       (lib.mkIf sup.enable {
         programs.cue-platform.supervisor = {
           rosterFile = pkgs.writeText "cue-platform-agents.json" (builtins.toJSON roster);
