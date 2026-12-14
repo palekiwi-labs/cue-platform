@@ -50,7 +50,7 @@ import { type ActivityFeed, followActivity } from "./activity-source.js";
 import { repoLabel } from "./activity.js";
 import { loadWalkthrough, loadWalkthroughSources, WalkthroughView } from "./walkthrough.js";
 import { listWorktrees, openTmuxWindow } from "./worktrees-source.js";
-import { type WorktreeRow, WorktreesView, worktreeRows } from "./worktrees.js";
+import { type WorktreeRow, WorktreesView, worktreeCommits, worktreeRows } from "./worktrees.js";
 
 let contextOverride: string | null = null;
 
@@ -477,9 +477,11 @@ function showPrs(repo: string): void {
   const toList = (): void => router.show(tabs);
   const chosen = new Map<string, string>();
   const loadWorktrees = (): WorktreeRow[] => worktreeRows(repo, listWorktrees(repo));
-  const openWorktree = (row: WorktreeRow): void => {
+  const openWorktree = (row: WorktreeRow, sha?: string): void => {
     try {
-      router.show(changesView(router, fromRange(row.path, undefined), toList, "back"));
+      const view = changesView(router, fromRange(row.path, undefined), toList, "back");
+      if (sha !== undefined) view.openCommit(sha);
+      router.show(view);
     } catch (e) {
       router.showPopup({ title: "open", text: errText(e), error: true, footer: "any key" }, true);
     }
@@ -590,6 +592,8 @@ function showPrs(repo: string): void {
     onRefresh: loadWorktrees,
     onCopy: (text) => process.stdout.write(osc52(text)),
     onShell: openTmuxWindow,
+    commits: worktreeCommits,
+    onOpenCommit: openWorktree,
   });
   try {
     worktrees.setRows(loadWorktrees());

@@ -1,10 +1,11 @@
 import assert from "node:assert/strict";
+import { stripTerminalSequences } from "@earendil-works/pi-tui";
 import { execFileSync } from "node:child_process";
 import { mkdtempSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { test } from "node:test";
-import { rowLabel, rowTag, sortByLastCommit, type WorktreeRow, WorktreesView, worktreeRows } from "../src/worktrees.js";
+import { rowLabel, rowTag, sortByLastCommit, type WorktreeRow, WorktreesView, worktreeCommits, worktreeRows } from "../src/worktrees.js";
 import { listWorktrees, openTmuxWindow, parseWorktrees } from "../src/worktrees-source.js";
 
 const PORCELAIN = `worktree /home/pl/code/acme/widgets
@@ -309,4 +310,60 @@ test("listWorktrees hides station snapshots and supervisor runs, keeps legacy re
     else process.env.HOME = prev.HOME;
     if (prev.XDG !== undefined) process.env.XDG_CACHE_HOME = prev.XDG;
   }
+});
+
+test("worktreeCommits lists commits ahead of base, nothing when none are ahead", () => {
+  const { dir, git } = fixture();
+  const linked = mkdtempSync(join(tmpdir(), "station-worktrees-linked-"));
+  git("worktree", "add", "-q", "-b", "feat/x", linked, "master");
+  git("config", "branch.feat/x.base", "master");
+  writeFileSync(join(linked, "wt.txt"), "wt\n");
+  execFileSync("git", ["-C", linked, "add", "wt.txt"]);
+  execFileSync("git", ["-C", linked, "commit", "-q", "-m", "wt"]);
+  const rows = worktreeRows(dir, listWorktrees(dir));
+  const root = rows.find((r) => r.root) as WorktreeRow;
+  const feat = rows.find((r) => !r.root) as WorktreeRow;
+  assert.deepEqual(worktreeCommits(root), []);
+  assert.deepEqual(worktreeCommits(feat).map((c) => c.subject), ["wt"]);
+  assert.throws(() => worktreeCommits({ ...feat, base: { ref: "gone", source: "broken", rev: null } }), /does not resolve/);
+});
+
+test("commits pane: on by default, C toggles, tab focuses, enter opens the commit, R reloads", () => {
+  const rows = [row("/r", "master", true), row("/w", "feat/x")];
+  const commit = (sha: string, subject: string) => ({ sha: sha.repeat(40), subject, author: "t", time: 0, unpushed: false });
+  const loads: string[] = [];
+  const opened: [string, string][] = [];
+  const view = new WorktreesView({
+    repo: "acme/widgets", onQuit: () => {}, onOpen: () => {}, onRefresh: () => rows, onCopy: () => {}, onShell: () => {},
+    commits: (r) => {
+      loads.push(r.path);
+      return r.path === "/w" ? [commit("a", "second"), commit("b", "first")] : [];
+    },
+    onOpenCommit: (r, sha) => opened.push([r.path, sha]),
+  });
+  view.setRows(rows);
+  const screen = (): string => view.render(120).map(stripTerminalSequences).join("\n");
+  assert.match(screen(), /Commits 0/);
+  view.handleInput("\t");
+  assert.match(screen(), /tab commits/);
+  view.handleInput("j");
+  assert.match(screen(), /Commits 2/);
+  assert.match(screen(), /aaaaaaa  \d{4}-\d{2}-\d{2}  t\s+second/);
+  view.handleInput("j");
+  assert.equal(view.selected()?.path, "/r");
+  view.handleInput("k");
+  assert.deepEqual(loads, ["/r", "/w"]);
+  view.handleInput("\t");
+  view.handleInput("j");
+  view.handleInput("\r");
+  assert.deepEqual(opened, [["/w", "b".repeat(40)]]);
+  assert.equal(view.handleEscape(), true);
+  assert.equal(view.handleEscape(), false);
+  view.handleInput("R");
+  screen();
+  assert.deepEqual(loads, ["/r", "/w", "/w"]);
+  view.handleInput("C");
+  assert.doesNotMatch(screen(), /Commits/);
+  view.handleInput("C");
+  assert.match(screen(), /Commits 2/);
 });

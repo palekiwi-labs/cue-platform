@@ -1,5 +1,6 @@
 import { type Component, visibleWidth } from "@earendil-works/pi-tui";
-import { BOLD, C, fit, RESET } from "./changes.js";
+import { BOLD, C, commitAuthorWidth, commitCells, fit, RESET } from "./changes.js";
+import { type Commit, listCommits } from "./commits.js";
 import { run } from "./git.js";
 import { age } from "./prs.js";
 import { type BranchBase, branchBase, defaultBase } from "./source.js";
@@ -50,6 +51,15 @@ export function worktreeRow(repo: string, entry: WorktreeEntry, fallback?: Branc
     : attempt(() => run(entry.path, ["status", "--porcelain"]).split("\n").filter((l) => l !== "").length, 0, fail);
   const lastCommit = attempt(() => run(repo, ["log", "-1", "--format=%cI", entry.head]).trim(), "", fail);
   return { ...entry, base, ahead, behind, dirty, lastCommit, error };
+}
+
+/** Commits of the row's branch ahead of its base, newest first; empty when nothing is ahead. */
+export function worktreeCommits(row: WorktreeRow): Commit[] {
+  if (row.prunable) return [];
+  if (row.base.source === "broken") throw new Error(`branch.${row.branch ?? ""}.base = ${row.base.ref ?? ""} does not resolve`);
+  if (row.base.rev === null || row.ahead === 0) return [];
+  const base = run(row.path, ["merge-base", row.base.rev, row.head]).trim();
+  return listCommits(row.path, base, row.head, false);
 }
 
 export function worktreeRows(repo: string, entries: readonly WorktreeEntry[]): WorktreeRow[] {
@@ -129,7 +139,11 @@ export interface WorktreesOptions {
   onRefresh: () => WorktreeRow[];
   onCopy: (text: string) => void;
   onShell: (path: string, name: string) => void;
+  commits?: (row: WorktreeRow) => Commit[];
+  onOpenCommit?: (row: WorktreeRow, sha: string) => void;
 }
+
+const MIN_PANE_TOTAL = 20;
 
 export class WorktreesView implements Component {
   private readonly opts: WorktreesOptions;
@@ -139,6 +153,11 @@ export class WorktreesView implements Component {
   private lastHeight = 20;
   private note = "";
   private notice: { text: string; error: boolean } | null = null;
+  private commitsPane = true;
+  private paneFocus = false;
+  private commitCursor = 0;
+  private paneOffset = 0;
+  private readonly commitCache = new Map<string, { commits: Commit[]; error: string | null }>();
 
   constructor(opts: WorktreesOptions) {
     this.opts = opts;
@@ -161,17 +180,90 @@ export class WorktreesView implements Component {
     return this.rows[this.cursor];
   }
 
+  handleEscape(): boolean {
+    if (!this.paneFocus) return false;
+    this.paneFocus = false;
+    return true;
+  }
+
+  private paneShown(): boolean {
+    return this.commitsPane && this.opts.commits !== undefined && (process.stdout.rows ?? 40) >= MIN_PANE_TOTAL;
+  }
+
+  private selectedCommits(): { commits: Commit[]; error: string | null } {
+    const row = this.selected();
+    const load = this.opts.commits;
+    if (row === undefined || load === undefined) return { commits: [], error: null };
+    const key = `${row.path}\0${row.head}`;
+    let entry = this.commitCache.get(key);
+    if (entry === undefined) {
+      try {
+        entry = { commits: load(row), error: null };
+      } catch (e) {
+        entry = { commits: [], error: e instanceof Error ? e.message : String(e) };
+      }
+      this.commitCache.set(key, entry);
+    }
+    return entry;
+  }
+
+  private handleCommitsInput(data: string): void {
+    const commits = this.selectedCommits().commits;
+    const last = Math.max(0, commits.length - 1);
+    switch (data) {
+      case "j":
+      case "\x1b[B":
+        this.commitCursor = Math.min(last, this.commitCursor + 1);
+        return;
+      case "k":
+      case "\x1b[A":
+        this.commitCursor = Math.max(0, this.commitCursor - 1);
+        return;
+      case "g":
+        this.commitCursor = 0;
+        return;
+      case "G":
+        this.commitCursor = last;
+        return;
+      case "y": {
+        const c = commits[this.commitCursor];
+        if (c === undefined) return;
+        this.opts.onCopy(c.sha);
+        this.notice = { text: `copied ${c.sha}`, error: false };
+        return;
+      }
+      case "\r":
+      case "o": {
+        const row = this.selected();
+        const c = commits[this.commitCursor];
+        if (row !== undefined && c !== undefined) this.opts.onOpenCommit?.(row, c.sha);
+        return;
+      }
+      case "\t":
+        this.paneFocus = false;
+        return;
+      default:
+        return;
+    }
+  }
+
   private move(to: number): void {
-    this.cursor = Math.max(0, Math.min(to, this.rows.length - 1));
+    const next = Math.max(0, Math.min(to, this.rows.length - 1));
+    if (next !== this.cursor) {
+      this.commitCursor = 0;
+      this.paneOffset = 0;
+    }
+    this.cursor = next;
   }
 
   private step(delta: 1 | -1): void {
     const n = this.rows.length;
     if (n === 0) return;
-    this.cursor = (this.cursor + delta + n) % n;
+    this.move((this.cursor + delta + n) % n);
   }
 
   private refresh(): void {
+    this.commitCache.clear();
     try {
       this.setRows(this.opts.onRefresh());
       this.notice = null;
@@ -203,11 +295,24 @@ export class WorktreesView implements Component {
 
   handleInput(data: string): void {
     this.notice = null;
+    if (data === "C") {
+      this.commitsPane = !this.commitsPane;
+      this.paneFocus = false;
+      return;
+    }
+    if (data === "q" || data === "\x03") {
+      this.opts.onQuit();
+      return;
+    }
+    if (this.paneFocus && this.paneShown()) {
+      this.handleCommitsInput(data);
+      return;
+    }
+    if (data === "\t") {
+      if (this.paneShown() && this.selectedCommits().commits.length > 0) this.paneFocus = true;
+      return;
+    }
     switch (data) {
-      case "q":
-      case "\x03":
-        this.opts.onQuit();
-        return;
       case "j":
       case "\x1b[B":
         this.step(1);
@@ -274,9 +379,31 @@ export class WorktreesView implements Component {
     return `${bg}${fit(line, width)}${RESET}`;
   }
 
+  private renderCommitsPane(height: number, width: number): string[] {
+    const { commits, error } = this.selectedCommits();
+    const out: string[] = [];
+    const label = this.paneFocus ? C.accent : C.text;
+    out.push(C.barBg + fit(` ${label}${BOLD}Commits${RESET}${C.barBg} ${C.dim}${commits.length}`, width) + RESET);
+    if (error !== null) out.push(fit(` ${C.del}${error}`, width) + RESET);
+    const listH = height - 1;
+    if (this.commitCursor < this.paneOffset) this.paneOffset = this.commitCursor;
+    if (this.commitCursor >= this.paneOffset + listH) this.paneOffset = this.commitCursor - listH + 1;
+    const authorW = commitAuthorWidth(commits);
+    for (let i = this.paneOffset; i < commits.length && out.length < height; i++) {
+      const on = this.paneFocus && i === this.commitCursor;
+      const bg = on ? C.selBg : "";
+      const marker = on ? `${C.accent}▌` : " ";
+      const text = on ? `${C.text}${BOLD}` : C.text;
+      out.push(bg + fit(`${marker}${commitCells(commits[i] as Commit, authorW, text)}`, width) + RESET);
+    }
+    while (out.length < height) out.push("");
+    return out;
+  }
+
   render(width: number): string[] {
     const total = Math.max(8, process.stdout.rows ?? 40);
-    const bodyH = total - 3;
+    const paneH = this.paneShown() ? Math.max(6, Math.floor((total - 3) / 3)) : 0;
+    const bodyH = total - 3 - paneH;
     this.lastHeight = bodyH;
     const now = Date.now();
     const out: string[] = [];
@@ -294,8 +421,13 @@ export class WorktreesView implements Component {
     }
     while (body.length < bodyH) body.push("");
     out.push(...body);
+    if (paneH > 0) out.push(...this.renderCommitsPane(paneH, width));
 
-    const keys = ` ${C.text}j/k${C.dim} move  ${C.text}enter${C.dim} open  ${C.text}y${C.dim} copy branch  ${C.text}p${C.dim} copy path  ${C.text}t${C.dim} tmux window  ${C.text}R${C.dim} refresh  ${C.text}q${C.dim} quit`;
+    const k = (key: string, label: string): string => `${C.text}${key}${C.dim} ${label}  `;
+    const pane = this.opts.commits === undefined ? "" : k("C", this.commitsPane ? "hide commits" : "commits");
+    const keys = this.paneFocus && this.paneShown()
+      ? ` ${k("j/k", "commit")}${k("enter", "show")}${k("y", "copy hash")}${pane}${k("tab/esc", "back")}`
+      : ` ${k("j/k", "move")}${k("enter", "open")}${this.paneShown() ? k("tab", "commits") : ""}${k("y", "copy branch")}${k("p", "copy path")}${k("t", "tmux window")}${k("R", "refresh")}${pane}${k("q", "quit")}`;
     const pos = this.rows.length > 0 ? `${this.cursor + 1}/${this.rows.length} ` : "";
     const room = Math.max(1, width - pos.length - 2);
     const left = this.notice === null ? keys : ` ${this.notice.error ? C.del : C.add}${this.notice.text}`;
