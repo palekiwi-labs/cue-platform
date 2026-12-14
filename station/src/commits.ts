@@ -49,8 +49,13 @@ export function commitPacket(repo: string, sha: string): Packet {
   return buildPacketFromDiff(diff, { repoPath: repo, branch, baseSha: parent, headSha: sha, subject, now: Date.now() });
 }
 
-export function commitDate(time: number): string {
+/** Clock time for a commit made today, its date otherwise; always 10 columns wide. */
+export function commitDate(time: number, now: number = Date.now()): string {
   const d = new Date(time * 1000);
+  const today = new Date(now);
   const pad = (n: number): string => String(n).padStart(2, "0");
+  const sameDay =
+    d.getFullYear() === today.getFullYear() && d.getMonth() === today.getMonth() && d.getDate() === today.getDate();
+  if (sameDay) return `${pad(d.getHours())}:${pad(d.getMinutes())}`.padEnd(10);
   return `${d.getFullYear()}-${pad(d.getMonth() + 1)}-${pad(d.getDate())}`;
 }

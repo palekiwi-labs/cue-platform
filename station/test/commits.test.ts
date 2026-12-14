@@ -6,7 +6,7 @@ import { join } from "node:path";
 import { test } from "node:test";
 import { stripTerminalSequences } from "@earendil-works/pi-tui";
 import { ChangesView } from "../src/changes.js";
-import { commitPacket, listCommits } from "../src/commits.js";
+import { commitDate, commitPacket, listCommits } from "../src/commits.js";
 import { Drafts } from "../src/drafts.js";
 import { emptyComments, emptyFolds } from "../src/state.js";
 
@@ -85,7 +85,7 @@ test("selecting a commit narrows the diff and all commits restores the range", (
   v.handleInput("C");
   assert.match(screen(), /Commits 2/);
   assert.match(screen(), /all commits/);
-  assert.match(screen(), /[0-9a-f]{7}  \d{4}-\d{2}-\d{2}  t\s+add b\.txt/);
+  assert.match(screen(), /[0-9a-f]{7}  (\d{4}-\d{2}-\d{2}|\d{2}:\d{2}\s{5})  t\s+add b\.txt/);
   v.handleInput("{");
   assert.match(screen(), /commit [0-9a-f]{7}  add b\.txt/);
   v.handleInput("\t");
@@ -103,4 +103,13 @@ test("selecting a commit narrows the diff and all commits restores the range", (
   assert.doesNotMatch(screen(), /Commits 2/);
   assert.equal(v.handleEscape(), true);
   assert.match(screen(), /^ range/);
+});
+
+test("commitDate shows the clock time for today and the date before today", () => {
+  const now = new Date(2026, 11, 14, 15, 30).getTime();
+  const at = (d: Date): number => Math.floor(d.getTime() / 1000);
+  assert.equal(commitDate(at(new Date(2026, 11, 14, 9, 5)), now), "09:05     ");
+  assert.equal(commitDate(at(new Date(2026, 11, 14, 0, 0)), now), "00:00     ");
+  assert.equal(commitDate(at(new Date(2026, 11, 13, 23, 59)), now), "2026-12-13");
+  assert.equal(commitDate(at(new Date(2025, 0, 2, 12, 0)), now), "2025-01-02");
 });
