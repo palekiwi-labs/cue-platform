@@ -362,6 +362,19 @@ in
         example = lib.literalExpression ''{ "app.exit" = "ctrl+q"; "app.session.togglePath" = [ ]; }'';
         description = "pi keybindings, written read-only to <agentDir>/keybindings.json when non-empty.";
       };
+      models = mkOption {
+        type = json.type;
+        default = { };
+        description = ''
+          pi providers and models, written read-only to <agentDir>/models.json when non-empty.
+          The file lands in the world-readable nix store: reference secrets with "$VAR" or "!command".
+        '';
+      };
+      instructions = mkOption {
+        type = types.nullOr (types.either types.path types.lines);
+        default = null;
+        description = "Global pi instructions, written read-only to <agentDir>/AGENTS.md: a path or the text itself.";
+      };
       settings = mkOption {
         type = json.type;
         default = { };
@@ -462,6 +475,16 @@ in
               mv "$tmp" "$target"
             fi
           '';
+      })
+      (lib.mkIf (cfg.pi.models != { }) {
+        home.file."${cfg.pi.agentDir}/models.json".source = json.generate "pi-models.json" cfg.pi.models;
+      })
+      (lib.mkIf (cfg.pi.instructions != null) {
+        home.file."${cfg.pi.agentDir}/AGENTS.md" =
+          if builtins.isPath cfg.pi.instructions then
+            { source = cfg.pi.instructions; }
+          else
+            { text = cfg.pi.instructions; };
       })
       (lib.mkIf (cfg.pi.keybindings != { }) {
         home.file."${cfg.pi.agentDir}/keybindings.json".source =
