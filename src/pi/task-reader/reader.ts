@@ -2,23 +2,13 @@ import { truncateToWidth, visibleWidth } from "@earendil-works/pi-tui"
 import { type Link, type StoreArtifact, taskGraph } from "../task-graph/graph"
 import { STATUSES } from "../lib/mutations"
 import { readerHeight } from "../turn-reader/reader"
-import {
-  type TaskRow,
-  KIND_COLORS,
-  PRIORITY_COLORS,
-  PRIORITY_ICONS,
-  sortTasks,
-  STATUS_COLORS,
-  TYPE_COLORS,
-  whereFrom,
-} from "./tasks"
+import { taskLine } from "./row"
+import { type TaskRow, sortTasks, STATUS_COLORS, TYPE_COLORS, whereFrom } from "./tasks"
 
 const PAD_X = 2
 const CHROME_X = 2 + 2 * PAD_X
 const CHROME_Y = 2
-const STATUS_WIDTH = Math.max(...STATUSES.map((status) => status.length))
 const TYPE_WIDTH = 7
-const ACTIVE_MARK = "◆"
 const CURRENT_MARK = "✓"
 
 interface ReaderTheme {
@@ -148,21 +138,10 @@ export class TaskReader {
   invalidate(): void {}
 
   private taskLine(task: TaskRow, at: number, inner: number, header = false): string {
-    const t = this.theme
     const selected = !header && at === this.selected
     const isActive = task.address === this.active
-    const caret = PRIORITY_ICONS[task.priority]
-    const icon = caret ? t.fg(PRIORITY_COLORS[task.priority]!, caret) : " "
-    const status = t.fg(STATUS_COLORS[task.status] ?? "muted", task.status.padEnd(STATUS_WIDTH))
-    const mark = isActive ? ` ${t.fg("accent", ACTIVE_MARK)}` : ""
-    const kind = task.kind ? t.fg(KIND_COLORS[task.kind] ?? "muted", task.kind) : t.fg("dim", "-")
-    const left = `${icon} ${status} `
-    const room = Math.max(1, inner - visibleWidth(left) - visibleWidth(mark) - visibleWidth(kind) - 1)
-    const slug = truncateToWidth(task.name, room, "…")
-    const name = selected || isActive || header ? t.bold(slug) : slug
-    const gap = " ".repeat(Math.max(1, inner - visibleWidth(left) - visibleWidth(slug) - visibleWidth(mark) - visibleWidth(kind)))
-    const line = `${left}${name}${mark}${gap}${kind}`
-    return selected ? t.bg("selectedBg", line) : line
+    const line = taskLine(this.theme, task, inner, { strong: selected || isActive || header, active: isActive })
+    return selected ? this.theme.bg("selectedBg", line) : line
   }
 
   private graph(task: TaskRow) {
