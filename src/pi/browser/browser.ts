@@ -1973,7 +1973,8 @@ export class CueBrowser implements Component {
         const tag = r.ownStatus
           ? " " + t.fg((STATUS_COLORS[r.task.status] ?? "muted") as Parameters<Theme["fg"]>[0], `(${r.task.status})`)
           : ""
-        line = indent + mark + taskLine(t, r.task, room - 2, { strong, active: r.task.address === active, status: false, tag })
+        const type = t.fg(TYPE_COLOR.task ?? "muted", "task".padEnd(7))
+        line = indent + mark + type + taskLine(t, r.task, room - 9, { strong, active: r.task.address === active, status: false, tag })
       } else {
         line = indent + this.artifactRowText(r.artifact, room, r.kind === "item" && r.viaRef, r.kind === "recent" ? now : undefined)
       }
