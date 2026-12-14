@@ -42,9 +42,9 @@ describe("buildTaskTree", () => {
       "[in-progress]",
       "  T root",
       "    plan p",
-      "    trace handoff-b ↗",
-      "    (older hand-offs 1)+",
       "    note shared ↗",
+      "    trace handoff-b ↗",
+      "    trace handoff-a",
       "    T child!",
       "      note shared ↗",
       "      note other ↗",
@@ -56,9 +56,8 @@ describe("buildTaskTree", () => {
   })
 
   test("toggled keys flip the default fold", () => {
-    const toggled = new Set(["section:status:complete", "section:unattached", "unattached:note", `task:${C}/task/done.md`, `task:${C}/task/root.md#handoffs`])
+    const toggled = new Set(["section:status:complete", "section:unattached", "unattached:note", `task:${C}/task/done.md`])
     const rows = show(buildTaskTree(artifacts, C, toggled))
-    expect(rows).toContain("      trace handoff-a")
     expect(rows).toContain("  T done")
     expect(rows).toContain("    plan p2")
     expect(rows.slice(-3)).toEqual(["[unattached]", "  (note 1)", "    note loose"])

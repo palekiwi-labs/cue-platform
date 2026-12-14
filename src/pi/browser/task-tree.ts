@@ -53,8 +53,6 @@ export function taskRow(a: StoreArtifact): TaskRow {
   }
 }
 
-const isHandoff = (a: StoreArtifact): boolean => a.type === "trace" && a.name.startsWith("handoff")
-
 const newestFirst = (a: StoreArtifact, b: StoreArtifact): number =>
   (createdAt(b) ?? 0) - (createdAt(a) ?? 0) || a.address.localeCompare(b.address)
 
@@ -64,12 +62,11 @@ const itemRank = (a: StoreArtifact): number => {
   return i < 0 ? ITEM_ORDER.length : i
 }
 
-/** Keys folded until the operator toggles them: finished tasks, older hand-offs, unattached things. */
+/** Keys folded until the operator toggles them: finished tasks and unattached things. */
 export function defaultFolded(key: string, finishedTasks: ReadonlySet<string>): boolean {
   if (key === "section:unattached") return true
   if (key === "section:status:complete" || key === "section:status:closed") return true
   if (key.startsWith("unattached:")) return true
-  if (key.endsWith("#handoffs")) return true
   return key.startsWith("task:") && finishedTasks.has(key)
 }
 
@@ -153,24 +150,10 @@ export function buildTaskTree(
       count: subtreeSize(t, new Set()), ownStatus: taskRow(t).status !== group,
     })
     if (folded) return
-    const handoffs = items.filter((i) => isHandoff(i.artifact)).sort((a, b) => newestFirst(a.artifact, b.artifact))
-    const others = items
-      .filter((i) => !isHandoff(i.artifact))
-      .sort((a, b) => itemRank(a.artifact) - itemRank(b.artifact) || newestFirst(a.artifact, b.artifact))
-    const item = (i: { artifact: StoreArtifact; viaRef: boolean }, d: number) =>
-      out.push({ kind: "item", key: `${key}>${i.artifact.address}`, artifact: i.artifact, depth: d, viaRef: i.viaRef })
-    const plans = others.filter((i) => i.artifact.type === "plan")
-    for (const i of plans) item(i, depth + 1)
-    if (handoffs.length > 0) {
-      item(handoffs[0]!, depth + 1)
-      if (handoffs.length > 1) {
-        const gkey = `${key}#handoffs`
-        const gfolded = isFolded(gkey)
-        out.push({ kind: "group", key: gkey, label: "older hand-offs", count: handoffs.length - 1, depth: depth + 1, folded: gfolded })
-        if (!gfolded) for (const h of handoffs.slice(1)) item(h, depth + 2)
-      }
+    const sorted = [...items].sort((a, b) => itemRank(a.artifact) - itemRank(b.artifact) || newestFirst(a.artifact, b.artifact))
+    for (const i of sorted) {
+      out.push({ kind: "item", key: `${key}>${i.artifact.address}`, artifact: i.artifact, depth: depth + 1, viaRef: i.viaRef })
     }
-    for (const i of others.filter((i) => i.artifact.type !== "plan")) item(i, depth + 1)
     for (const k of ordered(children)) visitTask(k, depth + 1, seen, group)
   }
   const seen = new Set<string>()

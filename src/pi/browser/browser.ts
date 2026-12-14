@@ -2151,6 +2151,6 @@ export class CueBrowser implements Component {
 
 function finishedStyle(t: Theme, status: string): ((slug: string) => string) | undefined {
   if (status === "complete") return (slug) => t.fg("dim", slug)
-  if (status === "closed") return (slug) => t.strikethrough(slug)
+  if (status === "closed") return (slug) => t.fg("dim", t.strikethrough(slug))
   return undefined
 }
