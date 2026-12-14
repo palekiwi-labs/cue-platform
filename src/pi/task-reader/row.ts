@@ -13,13 +13,13 @@ interface RowTheme {
 /**
  * One task as a line of `width` columns: priority icon, padded status,
  * slug, the active-task mark and `tag`, and the kind right-aligned.
- * `strong` bolds the slug; `status: false` leaves the status out. The caller adds any selection background.
+ * `style` decorates the slug and `strong` bolds it; `status: false` leaves the status out. The caller adds any selection background.
  */
 export function taskLine(
   t: RowTheme,
   task: TaskRow,
   width: number,
-  opts: { strong: boolean; active: boolean; status?: boolean; tag?: string },
+  opts: { strong: boolean; active: boolean; status?: boolean; tag?: string; style?: (slug: string) => string },
 ): string {
   const caret = PRIORITY_ICONS[task.priority]
   const icon = caret ? t.fg(PRIORITY_COLORS[task.priority]!, caret) : " "
@@ -29,7 +29,8 @@ export function taskLine(
   const left = opts.status === false ? `${icon} ` : `${icon} ${status} `
   const room = Math.max(1, width - visibleWidth(left) - visibleWidth(mark) - visibleWidth(kind) - 1)
   const slug = truncateToWidth(task.name, room, "…")
-  const name = opts.strong ? t.bold(slug) : slug
+  const styled = opts.style ? opts.style(slug) : slug
+  const name = opts.strong ? t.bold(styled) : styled
   const gap = " ".repeat(Math.max(1, width - visibleWidth(left) - visibleWidth(slug) - visibleWidth(mark) - visibleWidth(kind)))
   return `${left}${name}${mark}${gap}${kind}`
 }

@@ -1974,7 +1974,7 @@ export class CueBrowser implements Component {
           ? " " + t.fg((STATUS_COLORS[r.task.status] ?? "muted") as Parameters<Theme["fg"]>[0], `(${r.task.status})`)
           : ""
         const type = t.fg(TYPE_COLOR.task ?? "muted", "task".padEnd(7))
-        line = indent + mark + type + taskLine(t, r.task, room - 9, { strong, active: r.task.address === active, status: false, tag })
+        line = indent + mark + type + taskLine(t, r.task, room - 9, { strong, active: r.task.address === active, status: false, tag, style: finishedStyle(t, r.task.status) })
       } else {
         line = indent + this.artifactRowText(r.artifact, room, r.kind === "item" && r.viaRef, r.kind === "recent" ? now : undefined)
       }
@@ -2147,4 +2147,10 @@ export class CueBrowser implements Component {
       .slice(this.previewScroll, this.previewScroll + height)
       .map((l) => clip(l, width))
   }
+}
+
+function finishedStyle(t: Theme, status: string): ((slug: string) => string) | undefined {
+  if (status === "complete") return (slug) => t.fg("dim", slug)
+  if (status === "closed") return (slug) => t.strikethrough(slug)
+  return undefined
 }
