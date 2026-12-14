@@ -362,6 +362,16 @@ in
         example = lib.literalExpression ''{ "app.exit" = "ctrl+q"; "app.session.togglePath" = [ ]; }'';
         description = "pi keybindings, written read-only to <agentDir>/keybindings.json when non-empty.";
       };
+      settings = mkOption {
+        type = json.type;
+        default = { };
+        example = lib.literalExpression ''{ defaultModel = "claude-opus"; defaultThinkingLevel = "low"; }'';
+        description = ''
+          pi settings, deep-merged over <agentDir>/settings.json on every switch.
+          Declared keys win; arrays are replaced whole. The file stays writable,
+          so keys pi writes itself survive and in-session changes last until the next switch.
+        '';
+      };
     };
 
     supervisor = {
@@ -425,6 +435,33 @@ in
       (lib.mkIf (cfg.settings != { }) {
         xdg.configFile."cue-platform/cue-platform.json".source =
           json.generate "cue-platform.json" cfg.settings;
+      })
+      (lib.mkIf (cfg.pi.settings != { }) {
+        home.activation.cuePlatformPiSettings =
+          let
+            declared = json.generate "pi-settings.json" cfg.pi.settings;
+            target = "${config.home.homeDirectory}/${cfg.pi.agentDir}/settings.json";
+            jq = lib.getExe pkgs.jq;
+          in
+          lib.hm.dag.entryAfter [ "writeBoundary" ] ''
+            target=${lib.escapeShellArg target}
+            run mkdir -p "$(dirname "$target")"
+            existing='{}'
+            if [ -s "$target" ]; then
+              if ${jq} -e 'type == "object"' "$target" >/dev/null 2>&1; then
+                existing=$(cat "$target")
+              else
+                warnEcho "$target is not a JSON object; replacing it with the declared settings"
+                run cp "$target" "$target.invalid"
+              fi
+            fi
+            if [ -z "''${DRY_RUN:-}" ]; then
+              tmp=$(mktemp "$target.XXXXXX")
+              printf '%s' "$existing" | ${jq} --slurpfile d ${declared} '. * $d[0]' > "$tmp"
+              chmod 644 "$tmp"
+              mv "$tmp" "$target"
+            fi
+          '';
       })
       (lib.mkIf (cfg.pi.keybindings != { }) {
         home.file."${cfg.pi.agentDir}/keybindings.json".source =
