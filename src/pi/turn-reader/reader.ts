@@ -101,9 +101,9 @@ export const COPY_KEY = "y"
 /** Reader key that scrolls the focused chunk to the top of the view. */
 export const TOP_KEY = "t"
 /** Reader key that focuses the previous commented chunk of the displayed messages. */
-export const PREV_COMMENT_KEY = "{"
+export const PREV_COMMENT_KEY = "}"
 /** Reader key that focuses the next commented chunk of the displayed messages. */
-export const NEXT_COMMENT_KEY = "}"
+export const NEXT_COMMENT_KEY = "{"
 /** Reader key that opens the displayed messages in the external editor. */
 export const EDITOR_KEY = "ctrl+e"
 /** Reader key that toggles the questions view of the last message. */
@@ -206,7 +206,7 @@ interface Body {
  * scrolls. Opens in focus mode on the first chunk: the arrows step through
  * chunks (blank-line separated runs of source), stopping at either end, and
  * every chunk but the focused one is dimmed; ctrl+up and ctrl+down jump
- * between headings, { and } between commented chunks. Each chunk
+ * between headings, } and { between commented chunks. Each chunk
  * may carry one draft comment, shown under it, and the turn one free-text
  * note, shown after the last message below a rule; both are composed in an editor at the
  * bottom of the reader. `showTurn` swaps in another turn with its own
@@ -983,7 +983,7 @@ export class TurnReader implements Component {
           [chunk ? "↑↓ chunk" : scrolls ? "↑↓" : "", 5],
           [chunk ? `${TOP_KEY} top` : "", 1],
           [this.headingsInView() ? "ctrl+↑↓ heading" : "", 3],
-          [this.commentsInView() ? `${PREV_COMMENT_KEY}${NEXT_COMMENT_KEY} comment` : "", 3],
+          [this.commentsInView() ? `${NEXT_COMMENT_KEY}${PREV_COMMENT_KEY} comment` : "", 3],
           [scrolls ? "pgup pgdn g G" : "", 1],
           [`${EDITOR_KEY} editor`, 0.5],
           [this.focus || scrolls ? "esc" : "esc close", 6],

@@ -433,7 +433,7 @@ describe("heading and comment navigation in the reader", () => {
 
   test("{ and } jump between commented chunks, wrapping", async () => {
     const { ctx, keys, frames } = fakeCtx(navTurn())
-    keys.push(...setup, "}", "}", "{", "q")
+    keys.push(...setup, "{", "{", "}", "q")
     await openTurnReader(ctx)
     const jumps = frames.slice(setup.length, setup.length + 3)
     expect(jumps.map(head)).toEqual(["chunk 2/4", "chunk 4/4", "chunk 2/4"])
@@ -463,7 +463,7 @@ describe("heading and comment navigation in the reader", () => {
 
   test("with no comments } reports it and keeps the reader open", async () => {
     const { ctx, keys, frames, notes, events } = fakeCtx(navTurn())
-    keys.push("}", "j", "q")
+    keys.push("{", "j", "q")
     await openTurnReader(ctx)
     expect(head(frames[0])).toBe("chunk 1/4")
     expect(frames[0]!.at(-1)).toContain(" no comments (c comment) ")
@@ -474,7 +474,7 @@ describe("heading and comment navigation in the reader", () => {
 
   test("with focus off } turns focus on at a commented chunk", async () => {
     const { ctx, keys, frames } = fakeCtx(navTurn())
-    keys.push(...setup, "f", "}", "q")
+    keys.push(...setup, "f", "{", "q")
     await openTurnReader(ctx)
     expect(head(frames[setup.length])).toBeUndefined()
     expect(head(frames[setup.length + 1])).toBe("chunk 2/4")
