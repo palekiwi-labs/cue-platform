@@ -996,12 +996,12 @@ export class CueBrowser implements Component {
     }
     add(["enter", "e"], "open", "act", () => this.onEnterArtifact(v), { display: "e/enter", hint: true, ...m("open") })
     add("o", "open in tmux", "act", () => { const p = this.selectedPath(); if (p) this.onTmux(p) }, m("open"))
-    add("s", "status", "act", () => this.onPickStatus(v), { hint: onTask, ...m("act") })
+    add("s", onTask ? "new session on task" : "new session", "act", () => this.onNewSession(), { hint: onTask, ...m("act") })
+    add("shift+s", "status", "act", () => this.onPickStatus(v), { display: "S", hint: onTask, ...m("act") })
     add("a", "set active task", "act", () => this.onSetTask(), { hint: onTask, ...m("act") })
     add("y", "copy address", "copy", () => this.onCopy("address"), { hint: true, ...m("copy") })
     add("shift+y", "copy path", "copy", () => this.onCopy("path"), { display: "Y", ...m("copy") })
     add("n", "new artifact", "act", () => this.startWizard(), m("act"))
-    add("shift+n", onTask ? "new session on task" : "new session", "act", () => this.onNewSession(), { display: "N", ...m("act") })
     add("t", tree ? "recent list" : "task tree", "view", () => this.toggleArtifactLayout(v), { hint: true, ...m("view") })
     add("r", "reload", "view", () => this.reload(), m("view"))
     add("ctrl+t", "target here/tmux", "act", () => {

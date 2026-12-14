@@ -29,6 +29,14 @@ describe("tmuxWindowArgs", () => {
     ])
   })
 
+  test("targets a named session exactly", () => {
+    expect(tmuxWindowArgs("ctx", "/r", "pi", "palekiwi/palekiwi").slice(0, 3)).toEqual([
+      "new-window",
+      "-t",
+      "=palekiwi/palekiwi:",
+    ])
+  })
+
   test("quotes a cwd containing a single quote", () => {
     expect(tmuxWindowArgs("w", "/tmp/it's", "pi").at(-1)).toBe("direnv exec '/tmp/it'\\''s' pi")
   })

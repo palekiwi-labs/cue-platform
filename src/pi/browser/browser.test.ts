@@ -103,7 +103,7 @@ describe("CueBrowser alt+a artifacts", () => {
     await tick()
     expect(s.setTasks).toEqual(["o/r/fresh/task/t.md"])
   })
-  test("artifacts: task tree with plan under its task, N starts a session on it", async () => {
+  test("artifacts: task tree with plan under its task, s starts a session on it", async () => {
     const s = await setup("artifacts", 30)
     s.artifacts.push(
       { address: "o/r/fresh/task/t.md", type: "task", name: "t", frontmatter: { status: "open", kind: "build" } },
@@ -116,7 +116,7 @@ describe("CueBrowser alt+a artifacts", () => {
     expect(task).toBeGreaterThan(0)
     expect(lines[task + 1]).toMatch(/plan +p/)
     s.browser.handleInput("j")
-    s.browser.handleInput("N")
+    s.browser.handleInput("s")
     await tick()
     expect(s.newSessions).toEqual([{ address: "o/r/fresh", task: "o/r/fresh/task/t.md" }])
   })
