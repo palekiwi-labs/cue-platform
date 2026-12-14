@@ -1970,7 +1970,7 @@ export class CueBrowser implements Component {
       } else if (r.kind === "task") {
         const mark = r.count > 0 ? fold(r.folded) : "  "
         const strong = sel || r.task.address === active
-        const tag = r.ownStatus
+        const tag = r.ownStatus && r.task.status === "in-progress"
           ? " " + t.fg((STATUS_COLORS[r.task.status] ?? "muted") as Parameters<Theme["fg"]>[0], `(${r.task.status})`)
           : ""
         const type = t.fg(TYPE_COLOR.task ?? "muted", "task".padEnd(7))
