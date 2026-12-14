@@ -44,26 +44,24 @@ import { type Binding, findBinding, helpWidth, HELP_KEYS, hintText, type KeyGrou
 import { contextLine, shownContexts, slugWidthFor, treeRows } from "./context-list"
 import {
   ancestorsOf,
-  artifactAddress,
   artifactFilename,
-  type ArtifactRow,
   type ContextRow,
   collapseTree,
   CREATE_TYPES,
   filterRecent,
-  isFinished,
   pinnedFirst,
   ALL_TIME_DAYS,
   RECENCY_STEPS,
   recencyLabel,
   recencyIndex,
   relativeAge,
-  sortArtifacts,
-  compareArtifactsByTime,
-  buildArtifactTree,
-  type ArtifactTreeRow,
-  typeBadge,
 } from "./model"
+import { buildTaskTree, createdAt, foldable, parentRow, recentArtifacts, type TaskTreeRow } from "./task-tree"
+import type { StoreArtifact } from "../task-graph/graph"
+import type { MutationResult } from "../lib/mutations"
+import { taskLine } from "../task-reader/row"
+import { STATUS_COLORS } from "../task-reader/tasks"
+import { StatusPicker, statusPickerWidth } from "./status-picker"
 import {
   fmtTokens,
   cwdMark,
@@ -93,7 +91,16 @@ export interface BrowserDeps {
   recencyDays(): number | undefined
   /** Remember the recency window for this repository. */
   saveRecencyDays(days: number): void
-  loadArtifacts(address: string): Promise<ArtifactRow[]>
+  /**
+   * Artifacts to arrange the context's artifacts from: its own and,
+   * when available, the rest of its scope, so referrers in sibling
+   * contexts are found.
+   */
+  loadArtifacts(address: string): Promise<StoreArtifact[]>
+  /** Set an artifact's status; resolves to what cue applied or its error. */
+  setStatus(address: string, status: string): Promise<MutationResult>
+  /** The session's active task, if any. */
+  activeTask(): string | undefined
   /** Context linked to this session, if any. */
   sessionAddress(): string | undefined
   /** Pin or unpin a context; returns an error message on failure. */
@@ -185,15 +192,19 @@ interface ContextsView {
   loading: boolean
 }
 
+type ArtifactLayout = "tree" | "recent"
+
+/** One row of the artifacts view: a tree node, or an artifact in the recent layout. */
+type ArtifactListRow = TaskTreeRow | { kind: "recent"; key: string; artifact: StoreArtifact; depth: 0 }
+
 interface ArtifactsView {
   kind: "artifacts"
   context: ContextRef
-  rows: ArtifactRow[]
-  /** Grouped by type instead of strictly newest first. */
-  byType: boolean
-  tree: boolean
-  /** Folded directory keys in the tree, e.g. `note/ideas`. */
-  folds: Set<string>
+  rows: StoreArtifact[]
+  layout: ArtifactLayout
+  /** Tree keys whose fold state differs from the default. */
+  toggled: Set<string>
+  /** Unused: the artifacts view has no filter. */
   query: string
   selected: number
   loading: boolean
@@ -348,7 +359,7 @@ export class CueBrowser implements Component {
 
   private pushArtifacts(context: ContextRef): void {
     const v: ArtifactsView = {
-      kind: "artifacts", context, rows: [], byType: false, tree: false, folds: new Set(),
+      kind: "artifacts", context, rows: [], layout: "tree", toggled: new Set(),
       query: "", selected: 0, loading: true,
     }
     this.views.push(v)
@@ -508,10 +519,20 @@ export class CueBrowser implements Component {
     this.refresh()
   }
 
-  private async loadArtifacts(v: ArtifactsView): Promise<void> {
+  private async loadArtifacts(v: ArtifactsView, keep?: string): Promise<void> {
     v.loading = true
+    const first = v.rows.length === 0
+    const key = keep ?? this.shownArtifacts(v)[v.selected]?.key
     v.rows = await this.deps.loadArtifacts(v.context.address)
     v.loading = false
+    const rows = this.shownArtifacts(v)
+    const at = key ? rows.findIndex((r) => r.key === key) : -1
+    if (at >= 0) v.selected = at
+    else if (first) {
+      const active = this.deps.activeTask?.()
+      const i = active ? rows.findIndex((r) => r.kind === "task" && r.task.address === active) : -1
+      if (i >= 0) v.selected = i
+    }
     this.refresh()
   }
 
@@ -650,81 +671,86 @@ export class CueBrowser implements Component {
     return r?.kind === "session" ? r.session : r?.sessions[0]
   }
 
-  private shownArtifacts(v: ArtifactsView): ArtifactTreeRow[] {
-    const sorted = v.byType || v.tree ? sortArtifacts(v.rows) : [...v.rows].sort(compareArtifactsByTime)
-    if (v.tree && v.query.trim() === "") return buildArtifactTree(v.context.address, sorted, v.folds)
-    return fuzzyFilter(sorted, v.query, (r) => `${r.type} ${r.title} ${r.name}`)
-      .map((row) => ({ kind: "file" as const, row, name: row.name, depth: 0 }))
+  private shownArtifacts(v: ArtifactsView): ArtifactListRow[] {
+    if (v.layout === "recent") {
+      return recentArtifacts(v.rows, v.context.address)
+        .map((artifact) => ({ kind: "recent" as const, key: `recent>${artifact.address}`, artifact, depth: 0 as const }))
+    }
+    return buildTaskTree(v.rows, v.context.address, v.toggled)
   }
 
-  /** Fold the highlighted directory, or the highlighted file's directory. */
-  private onFoldArtifacts(v: ArtifactsView): void {
-    if (!v.tree || v.query.trim() !== "") return
+  private toggleFold(v: ArtifactsView, key: string): void {
+    if (!v.toggled.delete(key)) v.toggled.add(key)
+    const i = this.shownArtifacts(v).findIndex((r) => r.key === key)
+    if (i >= 0) v.selected = i
+    this.refresh()
+  }
+
+  /** space: fold or unfold the highlighted node, else the node it sits under. */
+  private onFoldArtifact(v: ArtifactsView): void {
     const rows = this.shownArtifacts(v)
     const r = rows[v.selected]
-    if (!r) return
-    let key: string | undefined
-    if (r.kind === "dir") key = r.key
-    else {
-      for (let i = v.selected - 1; i >= 0; i--) {
-        const p = rows[i]!
-        if (p.kind === "dir" && p.depth < r.depth) {
-          key = p.key
-          break
-        }
-      }
-    }
-    if (!key) return
-    if (!v.folds.delete(key)) v.folds.add(key)
-    this.selectArtifactDir(v, key)
+    if (!r || v.layout !== "tree") return
+    if (r.kind !== "recent" && foldable(r)) return this.toggleFold(v, r.key)
+    const p = parentRow(rows as TaskTreeRow[], v.selected)
+    if (p >= 0) this.toggleFold(v, rows[p]!.key)
+  }
+
+  /** left/h: fold an open node, else move to the node above it. */
+  private onCloseArtifact(v: ArtifactsView): void {
+    const rows = this.shownArtifacts(v)
+    const r = rows[v.selected]
+    if (!r || v.layout !== "tree" || r.kind === "recent") return
+    if (foldable(r) && !("folded" in r && r.folded)) return this.toggleFold(v, r.key)
+    const p = parentRow(rows as TaskTreeRow[], v.selected)
+    if (p >= 0) v.selected = p
     this.refresh()
   }
 
-  /** zM/zR: fold every type directory, or unfold everything. */
+  /** right/l on a folded node: unfold it. */
+  private onOpenFold(v: ArtifactsView): boolean {
+    const r = this.shownArtifacts(v)[v.selected]
+    if (!r || r.kind === "recent" || !foldable(r) || !("folded" in r) || !r.folded) return false
+    this.toggleFold(v, r.key)
+    return true
+  }
+
+  /** z: fold every section and task, or unfold everything when all are folded. */
   private onFoldArtifactsAll(v: ArtifactsView): void {
-    if (!v.tree || v.query.trim() !== "") return
-    const rows = this.shownArtifacts(v)
-    const cur = rows[v.selected]
-    const roots = buildArtifactTree(v.context.address, v.rows, new Set())
-      .flatMap((r) => (r.kind === "dir" && r.depth === 0 ? [r.key] : []))
-    if (roots.some((k) => !v.folds.has(k))) {
-      for (const k of roots) v.folds.add(k)
-      let root: string | undefined
-      if (cur?.kind === "dir") root = cur.key.split("/")[0]
-      else if (cur) {
-        for (let i = v.selected; i >= 0; i--) {
-          const p = rows[i]!
-          if (p.kind === "dir" && p.depth === 0) {
-            root = p.key
-            break
-          }
+    if (v.layout !== "tree") return
+    const cur = this.shownArtifacts(v)[v.selected]
+    const all = buildTaskTree(v.rows, v.context.address, new Set())
+    const open = buildTaskTree(v.rows, v.context.address, v.toggled).filter((r) => foldable(r) && "folded" in r && !r.folded)
+    v.toggled.clear()
+    if (open.length > 0) {
+      for (const r of all) if (foldable(r) && "folded" in r && !r.folded) v.toggled.add(r.key)
+    } else {
+      const unfoldAll = (): void => {
+        for (;;) {
+          const shut = buildTaskTree(v.rows, v.context.address, v.toggled).filter((r) => foldable(r) && "folded" in r && r.folded)
+          if (shut.length === 0) return
+          for (const r of shut) v.toggled.add(r.key)
         }
       }
-      if (root) this.selectArtifactDir(v, root)
-    } else {
-      v.folds.clear()
-      if (cur?.kind === "dir") this.selectArtifactDir(v, cur.key)
-      else if (cur) {
-        const i = this.shownArtifacts(v).findIndex((r) => r.kind === "file" && r.row.path === cur.row.path)
-        if (i >= 0) v.selected = i
-      }
+      unfoldAll()
     }
+    const rows = this.shownArtifacts(v)
+    let i = cur ? rows.findIndex((r) => r.key === cur.key) : -1
+    if (i < 0 && cur) {
+      const section = cur.kind === "recent" ? undefined : rows.find((r) => r.kind === "section" && cur.key.length > 0)
+      i = section ? rows.indexOf(section) : 0
+    }
+    v.selected = Math.max(0, i)
     this.refresh()
   }
 
-  private selectArtifactDir(v: ArtifactsView, key: string): void {
-    const i = this.shownArtifacts(v).findIndex((r) => r.kind === "dir" && r.key === key)
-    if (i >= 0) v.selected = i
-  }
-
-  /** Toggle a layout flag, keeping the highlighted artifact selected. */
-  private relayoutArtifacts(v: ArtifactsView, change: () => void): void {
+  /** t: switch between the task tree and the recent list, keeping the highlighted artifact. */
+  private toggleArtifactLayout(v: ArtifactsView): void {
     const cur = this.shownArtifacts(v)[v.selected]
-    change()
+    const address = cur && "artifact" in cur ? cur.artifact.address : undefined
+    v.layout = v.layout === "tree" ? "recent" : "tree"
     const rows = this.shownArtifacts(v)
-    const i = cur?.kind === "file"
-      ? rows.findIndex((r) => r.kind === "file" && r.row.path === cur.row.path)
-      : -1
+    const i = address ? rows.findIndex((r) => "artifact" in r && r.artifact.address === address) : -1
     v.selected = Math.max(0, i)
     this.refresh()
   }
@@ -744,17 +770,22 @@ export class CueBrowser implements Component {
     return v.kind === "contexts" ? this.shownContexts(v)[v.selected] : undefined
   }
 
-  private selectedArtifact(): ArtifactRow | undefined {
+  private selectedArtifact(): StoreArtifact | undefined {
     const v = this.view
     if (v.kind !== "artifacts") return undefined
     const r = this.shownArtifacts(v)[v.selected]
-    return r?.kind === "file" ? r.row : undefined
+    return r && "artifact" in r ? r.artifact : undefined
+  }
+
+  private artifactPath(a: StoreArtifact): string {
+    return `${this.deps.storeRoot().replace(/\/+$/, "")}/${a.address}`
   }
 
   private selectedPath(): string | undefined {
     const e = this.selectedLog()
     if (e) return tracePath(e, this.deps.storeRoot()) ?? undefined
-    return this.selectedContext()?.path ?? this.selectedArtifact()?.path
+    const a = this.selectedArtifact()
+    return this.selectedContext()?.path ?? (a ? this.artifactPath(a) : undefined)
   }
 
   private selectedAddress(): string | undefined {
@@ -764,8 +795,7 @@ export class CueBrowser implements Component {
     if (s) return s.context.address || undefined
     const v = this.view
     if (v.kind === "activity" || v.kind === "log") return v.context.address
-    const a = this.selectedArtifact()
-    return a && v.kind === "artifacts" ? artifactAddress(v.context.address, a.path) : undefined
+    return this.selectedArtifact()?.address
   }
 
   /** The context actions apply to: the highlighted one, or the view's. */
@@ -779,7 +809,7 @@ export class CueBrowser implements Component {
   }
 
   private previewShown(): boolean {
-    return this.view.kind !== "contexts" && this.showPreview
+    return this.view.kind !== "contexts" && this.view.kind !== "artifacts" && this.showPreview
   }
 
   /** Sessions previews open at the end, where the conversation left off. */
@@ -801,6 +831,7 @@ export class CueBrowser implements Component {
    */
   private bindings(): Binding[] {
     const v = this.view
+    if (v.kind === "artifacts") return this.artifactBindings(v)
     const k = v.kind
     const move = (delta: number, wrap = false) => {
       const n = this.shownCount()
@@ -849,13 +880,10 @@ export class CueBrowser implements Component {
     }
     if (k === "contexts") add("ctrl+n", "new context", "act", () => this.startCreateContext(), m("act"))
     else add("ctrl+n", "new artifact", "act", () => this.startWizard(), m("act"))
-    const onTask = v.kind === "artifacts" && this.selectedArtifact()?.type === "task"
-    add("ctrl+s", onTask ? "new session on task" : "new session", "act", () => this.onNewSession(), m("act"))
+    add("ctrl+s", "new session", "act", () => this.onNewSession(), m("act"))
     add("alt+r", "reload", "view", () => this.reload(), m("view"))
-    if (k !== "artifacts") {
-      add("ctrl+up", "recency up", "view", () => this.stepRecency(1))
-      add("ctrl+down", "recency down", "view", () => this.stepRecency(-1))
-    }
+    add("ctrl+up", "recency up", "view", () => this.stepRecency(1))
+    add("ctrl+down", "recency down", "view", () => this.stepRecency(-1))
     if (v.kind === "contexts") {
       add("ctrl+l", "link session", "act", () => this.onLink(), m("act"))
       add("alt+f", "pin", "act", () => this.onTogglePin(v), m("act"))
@@ -883,15 +911,6 @@ export class CueBrowser implements Component {
       add("alt+a", "artifacts", "navigate", pushContext((c) => this.pushArtifacts(c)), m("open"))
       add("ctrl+a", "activity", "navigate", pushContext((c) => this.pushActivity(c)), m("open"))
       add("ctrl+g", "log", "navigate", pushContext((c) => this.pushLog(c)), m("open"))
-    } else if (v.kind === "artifacts") {
-      add("ctrl+l", "set active task", "act", () => this.onSetTask(), m("act"))
-      add("alt+t", "tree/flat", "view", () => this.relayoutArtifacts(v, () => { v.tree = !v.tree }))
-      if (v.tree) {
-        add("alt+z", "fold", "view", () => this.onFoldArtifacts(v), m("view"))
-        add("shift+tab", "fold all", "view", () => this.onFoldArtifactsAll(v), m("view"))
-      } else {
-        add("alt+k", "time/type order", "view", () => this.relayoutArtifacts(v, () => { v.byType = !v.byType }))
-      }
     } else if (v.kind === "sessions") {
       add("tab", "window/labeled", "view", () => {
         v.subset = NEXT_SUBSET[v.subset]
@@ -922,7 +941,7 @@ export class CueBrowser implements Component {
       if (k !== "sessions") add("ctrl+r", "sessions", "navigate", () => this.jumpTo("sessions"), m("open"))
       if (k !== "activity") add("ctrl+a", "activity", "navigate", () => this.jumpTo("activity"), m("open"))
       if (k !== "log") add("ctrl+g", "log", "navigate", () => this.jumpTo("log"), m("open"))
-      if (k !== "artifacts") add("alt+a", "artifacts", "navigate", () => this.jumpTo("artifacts"), m("open"))
+      add("alt+a", "artifacts", "navigate", () => this.jumpTo("artifacts"), m("open"))
       add("alt+p", "preview", "view", () => {
         this.showPreview = !this.showPreview
         this.refresh()
@@ -942,6 +961,97 @@ export class CueBrowser implements Component {
     add(SETTINGS_KEY, "settings", "view", () => this.showSettings(), { hint: true })
     add(HELP_KEYS, "keys", "view", () => this.showHelp(), { hint: true })
     return out
+  }
+
+  /**
+   * Key table of the artifacts view. The view has no filter, so plain
+   * letters are commands, in the spirit of a modal editor's normal mode.
+   */
+  private artifactBindings(v: ArtifactsView): Binding[] {
+    const out: Binding[] = []
+    const add = (keys: KeyId | KeyId[], label: string, group: KeyGroup, run: () => unknown, extra: Partial<Binding> = {}) =>
+      out.push({ keys: Array.isArray(keys) ? keys : [keys], label, group, run: () => void run(), ...extra })
+    const m = (menu: MenuSection): Partial<Binding> => ({ menu })
+    const n = () => this.shownArtifacts(v).length
+    const move = (delta: number) => {
+      v.selected = Math.max(0, Math.min(Math.max(0, n() - 1), v.selected + delta))
+      this.refresh()
+    }
+    const page = Math.max(1, this.bodyHeight() - 1)
+    const tree = v.layout === "tree"
+    const onTask = this.selectedArtifact()?.type === "task"
+
+    add(["escape", "q"], this.views.length > 1 ? "back" : "close", "navigate", () => this.back(), { display: "q/esc", hint: true })
+    add(["down", "j"], "down", "navigate", () => move(1), { display: "j/k" })
+    add(["up", "k"], "up", "navigate", () => move(-1), { display: "k" })
+    add(["home", "g"], "top", "navigate", () => move(-Infinity), { display: "g" })
+    add(["end", "shift+g"], "bottom", "navigate", () => move(Infinity), { display: "G" })
+    add(["pageDown", "ctrl+d"], "page down", "navigate", () => move(Math.floor(page / 2)))
+    add(["pageUp", "ctrl+u"], "page up", "navigate", () => move(-Math.floor(page / 2)))
+    if (tree) {
+      add(["left", "h"], "fold / up a level", "navigate", () => this.onCloseArtifact(v), { display: "h/l" })
+      add(["right", "l"], "unfold", "navigate", () => { if (!this.onOpenFold(v)) move(1) })
+      add("space", "fold", "view", () => this.onFoldArtifact(v), { hint: true, ...m("view") })
+      add("z", "fold all", "view", () => this.onFoldArtifactsAll(v), m("view"))
+    }
+    add(["enter", "e"], "open", "act", () => this.onEnterArtifact(v), { display: "e/enter", hint: true, ...m("open") })
+    add("o", "open in tmux", "act", () => { const p = this.selectedPath(); if (p) this.onTmux(p) }, m("open"))
+    add("s", "status", "act", () => this.onPickStatus(v), { hint: onTask, ...m("act") })
+    add("a", "set active task", "act", () => this.onSetTask(), { hint: onTask, ...m("act") })
+    add("y", "copy address", "copy", () => this.onCopy("address"), { hint: true, ...m("copy") })
+    add("shift+y", "copy path", "copy", () => this.onCopy("path"), { display: "Y", ...m("copy") })
+    add("n", "new artifact", "act", () => this.startWizard(), m("act"))
+    add("shift+n", onTask ? "new session on task" : "new session", "act", () => this.onNewSession(), { display: "N", ...m("act") })
+    add("t", tree ? "recent list" : "task tree", "view", () => this.toggleArtifactLayout(v), { hint: true, ...m("view") })
+    add("r", "reload", "view", () => this.reload(), m("view"))
+    add("ctrl+t", "target here/tmux", "act", () => {
+      this.target = this.target === "here" ? "tmux" : "here"
+      this.tui.requestRender()
+    })
+    add("ctrl+r", "sessions", "navigate", () => this.jumpTo("sessions"), m("open"))
+    add("ctrl+a", "activity", "navigate", () => this.jumpTo("activity"), m("open"))
+    add("ctrl+g", "log", "navigate", () => this.jumpTo("log"), m("open"))
+    add(ACTIONS_KEY, "actions", "view", () => this.showActions(), { hint: true })
+    add(SETTINGS_KEY, "settings", "view", () => this.showSettings())
+    add(["?", ...HELP_KEYS], "keys", "view", () => this.showHelp(), { display: "?", hint: true })
+    return out
+  }
+
+  /** enter/e: open the artifact, or fold the highlighted section or group. */
+  private async onEnterArtifact(v: ArtifactsView): Promise<void> {
+    const r = this.shownArtifacts(v)[v.selected]
+    if (!r) return
+    if (r.kind === "section" || r.kind === "group") return this.toggleFold(v, r.key)
+    await this.onOpen()
+  }
+
+  /** s: pick a new status for the highlighted task, plan or note. */
+  private onPickStatus(v: ArtifactsView): void {
+    const a = this.selectedArtifact()
+    if (!a) return
+    if (a.type !== "task") return this.notify("status is set on tasks only")
+    const current = typeof a.frontmatter.status === "string" ? a.frontmatter.status : "open"
+    let handle: OverlayHandle | undefined
+    const picker = new StatusPicker(this.theme, a.name, current, (status) => {
+      handle?.hide()
+      if (!status) return this.tui.requestRender()
+      if (status === current) return this.notify("unchanged")
+      void this.deps.setStatus(a.address, status).then(async (r) => {
+        if ("error" in r) return this.notify(r.error)
+        await this.loadArtifacts(v, `task:${a.address}`)
+        this.notify(`${a.name}: ${current} -> ${status}`)
+      })
+    })
+    const wrapped: Component = {
+      render: (w) => picker.render(w),
+      invalidate: () => picker.invalidate(),
+      handleInput: (data) => {
+        picker.handleInput(data)
+        this.tui.requestRender()
+      },
+    }
+    handle = this.tui.showOverlay(wrapped, { anchor: "center", width: statusPickerWidth(a.name) })
+    this.tui.requestRender()
   }
 
   private settings(): Setting[] {
@@ -993,10 +1103,11 @@ export class CueBrowser implements Component {
       })
     }
     if (v.kind === "artifacts") {
-      toggle("layout", "display", ["flat", "tree"], v.tree, (on) => this.relayoutArtifacts(v, () => { v.tree = on }))
-      toggle("order", "display", ["time", "type"], v.byType, (on) => this.relayoutArtifacts(v, () => { v.byType = on }))
+      toggle("layout", "display", ["tree", "recent"], v.layout === "recent", (on) => {
+        if ((v.layout === "recent") !== on) this.toggleArtifactLayout(v)
+      })
     }
-    if (k !== "contexts") {
+    if (k !== "contexts" && k !== "artifacts") {
       toggle("preview", "display", ["off", "on"], this.showPreview, (on) => { this.showPreview = on })
       toggle("split", "display", ["side", "stacked"], this.stacked.has(k), (on) => {
         if (on) this.stacked.add(k)
@@ -1077,6 +1188,7 @@ export class CueBrowser implements Component {
     const v = this.view
     const hit = findBinding(this.bindings(), data)
     if (hit) return hit.run!()
+    if (v.kind === "artifacts") return
 
     const before = this.input.getValue()
     this.input.handleInput(data)
@@ -1624,8 +1736,13 @@ export class CueBrowser implements Component {
     if (this.wizard) {
       lines.push(rule, ...this.wizardLines(this.wizard, width, body + 1))
     } else {
-      lines.push(this.input.render(width)[0] ?? "", rule)
-      lines.push(...this.bodyLines(v, width, body))
+      if (v.kind === "artifacts") {
+        lines.push(rule)
+        lines.push(...this.bodyLines(v, width, body + 1))
+      } else {
+        lines.push(this.input.render(width)[0] ?? "", rule)
+        lines.push(...this.bodyLines(v, width, body))
+      }
     }
     while (lines.length < height - 1) lines.push("")
     const confirm = this.confirmDelete
@@ -1717,7 +1834,7 @@ export class CueBrowser implements Component {
           ? `Cue activity ${t.fg("muted", `${recencyLabel(this.recencyDays)} ${v.context.address}`)}`
           : v.kind === "log"
           ? `Cue log ${t.fg("muted", `${recencyLabel(this.recencyDays)} ${v.context.address}`)}`
-          : `Cue artifacts ${t.fg("muted", `${v.tree ? "tree" : v.byType ? "flat by type" : "flat by time"} ${v.context.address}`)}`
+          : `Cue artifacts ${t.fg("muted", `${v.layout === "tree" ? "task tree" : "recent"} ${v.context.address}`)}`
     const target = t.fg(this.target === "here" ? "warning" : "muted", `[${this.target}]`)
     const right = t.fg("dim", `session: ${here ?? "none"}`)
     const left = t.fg("accent", t.bold(title)) + "  " + target + this.scopeTag()
@@ -1835,45 +1952,45 @@ export class CueBrowser implements Component {
     if (rows.length === 0) return [t.fg("warning", "no artifacts")]
     v.selected = Math.min(v.selected, rows.length - 1)
     const now = Math.floor(Date.now() / 1000)
-    const titleWidth = Math.max(10, width - 5 - 1 - 1 - 1 - 1 - 4)
+    const active = this.deps.activeTask?.()
     const [a, b] = this.window(rows.length, v.selected, height)
     const out: string[] = []
     for (let i = a; i < b; i++) {
-      const node = rows[i]!
+      const r = rows[i]!
       const sel = i === v.selected
-      const indent = "  ".repeat(node.depth)
-      if (node.kind === "dir") {
-        const color = node.depth === 0 ? TYPE_COLOR[node.name] ?? "muted" : "muted"
-        const count = t.fg("dim", ` (${node.count})${node.folded ? " +" : ""}`)
-        const line = pad(`${indent}${t.fg(color, `${node.name}/`)}${count}`, width)
-        out.push(sel ? t.bg("selectedBg", line) : line)
-        continue
+      const indent = "  ".repeat(r.depth)
+      const room = Math.max(10, width - visibleWidth(indent))
+      const fold = (folded: boolean) => t.fg("dim", folded ? "▸ " : "▾ ")
+      let line: string
+      if (r.kind === "section") {
+        line = `${fold(r.folded)}${t.fg("accent", t.bold(r.label))} ${t.fg("dim", String(r.count))}`
+      } else if (r.kind === "group") {
+        line = `${indent}${fold(r.folded)}${t.fg(TYPE_COLOR[r.label] ?? "muted", r.label)} ${t.fg("dim", String(r.count))}`
+      } else if (r.kind === "task") {
+        const mark = r.count > 0 ? fold(r.folded) : "  "
+        const strong = sel || r.task.address === active
+        line = indent + mark + taskLine(t, r.task, room - 2, { strong, active: r.task.address === active })
+      } else {
+        line = indent + this.artifactRowText(r.artifact, room, r.kind === "item" && r.viaRef, r.kind === "recent" ? now : undefined)
       }
-      const r = node.row
-      if (v.tree && v.query.trim() === "") {
-        const caret = r.priority === "critical"
-          ? t.fg("error", "»")
-          : r.priority === "high" ? t.fg("warning", "›") : " "
-        let name = pad(`${indent}${node.name}`, Math.max(10, width - 1 - 1 - 1 - 4))
-        if (r.status === "closed") name = t.fg("dim", t.strikethrough(name))
-        else if (isFinished(r.status)) name = t.fg("dim", name)
-        const age = t.fg("muted", relativeAge(r.createdAt, now).padStart(4))
-        const line = pad(`${caret} ${name} ${age}`, width)
-        out.push(sel ? t.bg("selectedBg", line) : line)
-        continue
-      }
-      const badge = t.fg(TYPE_COLOR[r.type] ?? "muted", pad(typeBadge(r.type), 5))
-      const caret = r.priority === "critical"
-        ? t.fg("error", "»")
-        : r.priority === "high" ? t.fg("warning", "›") : " "
-      let title = pad(r.title, titleWidth)
-      if (r.status === "closed") title = t.fg("dim", t.strikethrough(title))
-      else if (isFinished(r.status)) title = t.fg("dim", title)
-      const age = t.fg("muted", relativeAge(r.createdAt, now).padStart(4))
-      const line = pad(`${badge} ${caret} ${title} ${age}`, width)
+      line = pad(line, width)
       out.push(sel ? t.bg("selectedBg", line) : line)
     }
     return out
+  }
+
+  /** One non-task artifact: type, name and ref mark, with status (or age) right-aligned. */
+  private artifactRowText(a: StoreArtifact, width: number, viaRef: boolean, now?: number): string {
+    const t = this.theme
+    const status = typeof a.frontmatter.status === "string" ? a.frontmatter.status : ""
+    const right = now !== undefined
+      ? `${status ? t.fg((STATUS_COLORS[status] ?? "muted") as Parameters<Theme["fg"]>[0], status) + " " : ""}${t.fg("muted", relativeAge(createdAt(a), now).padStart(4))}`
+      : status ? t.fg((STATUS_COLORS[status] ?? "muted") as Parameters<Theme["fg"]>[0], status) : ""
+    const type = t.fg(TYPE_COLOR[a.type] ?? "muted", a.type.padEnd(7))
+    const ref = viaRef ? t.fg("dim", " ↗") : ""
+    const left = `  ${type} ${a.name}`
+    const cut = truncateToWidth(left, Math.max(1, width - visibleWidth(right) - visibleWidth(ref) - 1), "…")
+    return cut + ref + " ".repeat(Math.max(1, width - visibleWidth(cut) - visibleWidth(ref) - visibleWidth(right))) + right
   }
 
   private activityLines(v: ActivityView, width: number, height: number): string[] {

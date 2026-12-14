@@ -18,7 +18,9 @@ import type { TUI } from "@earendil-works/pi-tui"
 import { type BrowserDeps, type BrowserStart, CueBrowser, type Target } from "../browser/browser"
 import { parseActivity, sortActivity } from "../browser/activity"
 import { parseLog, sortLog } from "../browser/log"
-import { parseArtifacts, parseContextTree } from "../browser/model"
+import { parseContextTree } from "../browser/model"
+import { loadArtifacts } from "../task-graph/load"
+import { updateStatus } from "../lib/mutations"
 import { fallbackDescription, inScopes, parseSession, type SessionRow, scopeOfRemote } from "../browser/sessions"
 import { loadSessionRows, sessionFiles, type SessionRowsProgress } from "../lib/session-files"
 import { currentContext, slugOf } from "../lib/current-context"
@@ -311,12 +313,9 @@ export async function openBrowser(
           ),
         recencyDays: () => storedRecencyDays(currentWorkdir(ctx)),
         saveRecencyDays: (days) => saveRecencyDays(currentWorkdir(ctx), days),
-        loadArtifacts: async (address) =>
-          parseArtifacts(
-            await cueBestEffort(pi, currentWorkdir(ctx), [
-              "list", "--context", address, "--json", "--frontmatter",
-            ]),
-          ),
+        loadArtifacts: (address) => loadArtifacts(currentWorkdir(ctx), storeRoot(currentWorkdir(ctx)), address),
+        setStatus: (address, status) => updateStatus(currentWorkdir(ctx), address, status),
+        activeTask: () => currentTask(ctx.sessionManager.getBranch()),
         sessionAddress,
         createContext: async (parent, slug) => {
           const r = await pi.exec("cue", ["context", "create", "--parent", parent, slug], {

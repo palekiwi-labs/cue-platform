@@ -2,7 +2,8 @@ import { describe, expect, test } from "bun:test"
 import type { KeybindingsManager, Theme } from "@earendil-works/pi-coding-agent"
 import { KeybindingsManager as TuiKeybindingsManager, TUI_KEYBINDINGS, type TUI } from "@earendil-works/pi-tui"
 import { CueBrowser, type BrowserDeps, type BrowserStart } from "./browser"
-import { type ArtifactRow, parseContextTree } from "./model"
+import { parseContextTree } from "./model"
+import type { StoreArtifact } from "../task-graph/graph"
 
 async function setup(view: BrowserStart["view"] = "contexts", days = 30) {
   const saved: number[] = []
@@ -10,7 +11,7 @@ async function setup(view: BrowserStart["view"] = "contexts", days = 30) {
   const artifactsOf: string[] = []
   const setTasks: string[] = []
   const newSessions: { address: string; task?: string }[] = []
-  const artifacts: ArtifactRow[] = []
+  const artifacts: StoreArtifact[] = []
   const contexts = parseContextTree(JSON.stringify({ roots: [
     { context: "fresh", scope: "o/r", last_logged_at: Math.floor(Date.now() / 1000), children: [] },
     { context: "old-context", scope: "o/r", children: [] },
@@ -29,6 +30,7 @@ async function setup(view: BrowserStart["view"] = "contexts", days = 30) {
     currentSession: () => undefined,
     currentCwd: () => ({ cwd: "/w" }),
     resume: (s: { path: string }) => { resumed.push(s.path); return undefined },
+    storeRoot: () => "/cue",
     loadArtifacts: async (address: string) => { artifactsOf.push(address); return artifacts },
     setTask: async (address: string) => { setTasks.push(address); return undefined },
     newSession: (address: string, _t: unknown, task?: string) => {
@@ -86,32 +88,35 @@ describe("CueBrowser alt+a artifacts", () => {
     await tick()
     expect(s.resumed).toEqual(["/missing"])
   })
-  test("artifacts: ctrl+l sets the selected task as the active task", async () => {
+  test("artifacts: a sets the selected task as the active task", async () => {
     const s = await setup("artifacts", 30)
-    const now = Math.floor(Date.now() / 1000)
     s.artifacts.push(
-      { path: "/cue/o/r/fresh/plan/x.md", name: "x.md", type: "plan", title: "x", status: null, priority: null, createdAt: now },
-      { path: "/cue/o/r/fresh/task/t.md", name: "t.md", type: "task", title: "t", status: "open", priority: null, createdAt: now - 1 },
+      { address: "o/r/fresh/task/t.md", type: "task", name: "t", frontmatter: { status: "open" } },
     )
-    s.browser.handleInput("\x1br")
+    s.browser.handleInput("r")
     await tick()
-    await s.browser.handleInput("\x0c")
+    s.browser.handleInput("a")
     await tick()
     expect(s.setTasks).toEqual([])
-    s.browser.handleInput("\x1b[B")
-    await s.browser.handleInput("\x0c")
+    s.browser.handleInput("j")
+    s.browser.handleInput("a")
     await tick()
     expect(s.setTasks).toEqual(["o/r/fresh/task/t.md"])
   })
-  test("artifacts: ctrl+s on a task starts a session on it", async () => {
+  test("artifacts: task tree with plan under its task, N starts a session on it", async () => {
     const s = await setup("artifacts", 30)
-    const now = Math.floor(Date.now() / 1000)
     s.artifacts.push(
-      { path: "/cue/o/r/fresh/task/t.md", name: "t.md", type: "task", title: "t", status: "open", priority: null, createdAt: now },
+      { address: "o/r/fresh/task/t.md", type: "task", name: "t", frontmatter: { status: "open", kind: "build" } },
+      { address: "o/r/fresh/plan/p.md", type: "plan", name: "p", frontmatter: { parent: "o/r/fresh/task/t.md" } },
     )
-    s.browser.handleInput("\x1br")
+    s.browser.handleInput("r")
     await tick()
-    s.browser.handleInput("\x13")
+    const lines = s.text().split("\n")
+    const task = lines.findIndex((l) => l.trimEnd().endsWith("build"))
+    expect(task).toBeGreaterThan(0)
+    expect(lines[task + 1]).toContain("plan    p")
+    s.browser.handleInput("j")
+    s.browser.handleInput("N")
     await tick()
     expect(s.newSessions).toEqual([{ address: "o/r/fresh", task: "o/r/fresh/task/t.md" }])
   })
