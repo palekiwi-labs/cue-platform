@@ -3,7 +3,7 @@
 // - context shown as absolute tokens (same figure as cue-context-usage),
 //   coloured by the cue context-usage thresholds;
 // - up-arrow shows total input (input + cacheRead + cacheWrite).
-// The subscriptions and plan-usage statuses are right-aligned on the
+// The subscriptions status is right-aligned on the
 // second line; other statuses render left-aligned as in pi.
 import { execFile } from "node:child_process";
 import { isAbsolute, relative, resolve, sep } from "node:path";
@@ -21,7 +21,6 @@ import type {
 } from "@earendil-works/pi-coding-agent";
 import { truncateToWidth, visibleWidth } from "@earendil-works/pi-tui";
 
-const RIGHT_STATUS_KEY = "plan-usage";
 // Session context and active task, shown right after the context tokens.
 const SESSION_KEY = "cue-session";
 
@@ -165,7 +164,8 @@ export function registerFooter(pi: ExtensionAPI, thresholds: (ctx: HasSession) =
           const model = ctx.model;
           const dim = (s: string) => theme.fg("dim", s);
 
-          // Line 1: workdir (branch)    ...    (provider) model • level
+          // Line 1: tokens cost context statuses    ...    (provider) model • level
+          // Line 2: workdir (branch)    ...    subscriptions
           const anchor = ctx.sessionManager.getCwd();
           const cwd = currentWorkdir(ctx);
           let pwd = formatCwd(cwd, process.env.HOME);
@@ -186,14 +186,8 @@ export function registerFooter(pi: ExtensionAPI, thresholds: (ctx: HasSession) =
               : modelText;
           const statuses = footerData.getExtensionStatuses();
           const speaking = speechActive(statuses.get(SPEECH_STATUS_KEY));
-          const left1 = dim(pwd);
           const right1 = dim(withProvider);
-          const line1 =
-            visibleWidth(left1) + 2 + visibleWidth(right1) <= width
-              ? joinLR(left1, right1, width)
-              : joinLR(left1, dim(modelText), width);
 
-          // Line 2: tokens cost context statuses    ...    subscriptions plan-usage
           const totalIn = totals.input + totals.cacheRead + totals.cacheWrite;
           const tokenParts: string[] = [];
           if (totalIn) tokenParts.push(`↑${formatTokens(totalIn)}`);
@@ -214,7 +208,6 @@ export function registerFooter(pi: ExtensionAPI, thresholds: (ctx: HasSession) =
           const others = Array.from(statuses.entries())
             .filter(
               ([k]) =>
-                k !== RIGHT_STATUS_KEY &&
                 k !== SUBSCRIPTIONS_STATUS_KEY &&
                 k !== SPEECH_STATUS_KEY &&
                 k !== SESSION_KEY,
@@ -222,9 +215,7 @@ export function registerFooter(pi: ExtensionAPI, thresholds: (ctx: HasSession) =
             .sort(([a], [b]) => a.localeCompare(b))
             .map(([k, t]) => styleStatus(k, sanitizeStatusText(t), theme));
           const subs = statuses.get(SUBSCRIPTIONS_STATUS_KEY);
-          const right = [subs ? dim(sanitizeStatusText(subs)) : "", statuses.get(RIGHT_STATUS_KEY) ?? ""]
-            .filter(Boolean)
-            .join(" ");
+          const right = subs ? dim(sanitizeStatusText(subs)) : "";
 
           const build = (withCost: boolean) =>
             [
@@ -241,11 +232,15 @@ export function registerFooter(pi: ExtensionAPI, thresholds: (ctx: HasSession) =
               .filter(Boolean)
               .join(" ");
           // Drop cost first when narrow; it says little on a subscription.
-          let left = build(true);
-          if (right && visibleWidth(left) + 2 + visibleWidth(right) > width) {
-            left = build(false);
+          let left1 = build(true);
+          if (visibleWidth(left1) + 2 + visibleWidth(right1) > width) {
+            left1 = build(false);
           }
-          return [line1, joinLR(left, right, width)];
+          const line1 =
+            visibleWidth(left1) + 2 + visibleWidth(right1) <= width
+              ? joinLR(left1, right1, width)
+              : joinLR(left1, dim(modelText), width);
+          return [line1, joinLR(dim(pwd), right, width)];
         },
       };
     });
