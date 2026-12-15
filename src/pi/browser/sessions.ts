@@ -371,28 +371,8 @@ export function recentSessions(
 }
 
 /**
- * A flat session row's text: `context / task | description [label]`;
- * the task is left out when none is active, and the description is
- * dropped when it repeats the context.
- */
-export function sessionHeadline(
-  t: Theme,
-  where: string,
-  description: string,
-  label?: string,
-  current = false,
-  task?: string,
-): string {
-  const tag = label ? " " + t.fg("error", `[${truncateToWidth(label, 12, "…")}]`) : ""
-  const style = (s: string) => (current ? t.fg("accent", s) : s)
-  if (task) where = `${where} / ${taskSlug(task)}`
-  if (description === where) return style(where) + tag
-  return style(where) + t.fg("dim", ` | ${description}`) + tag
-}
-
-/**
  * A flat session row's text in columns: `slug  namespace  description`,
- * slug and namespace padded to the given widths; the label trails.
+ * slug and namespace padded to the given widths; the label leads.
  */
 export function sessionColumns(
   t: Theme,
@@ -402,8 +382,8 @@ export function sessionColumns(
   label?: string,
   current = false,
 ): string {
-  const tag = label ? " " + t.fg("error", `[${truncateToWidth(label, 12, "…")}]`) : ""
+  const tag = label ? t.fg("error", `[${truncateToWidth(label, 12, "…")}]`) + " " : ""
   const slug = truncateToWidth(context.slug, widths.slug, "…", true)
   const scope = truncateToWidth(context.scope, widths.scope, "…", true)
-  return (current ? t.fg("accent", slug) : slug) + "  " + t.fg("dim", scope) + "  " + description + tag
+  return tag + (current ? t.fg("accent", slug) : slug) + "  " + t.fg("dim", scope) + "  " + description
 }
