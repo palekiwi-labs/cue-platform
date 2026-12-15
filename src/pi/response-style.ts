@@ -5,8 +5,13 @@ import type { ExtensionAPI } from "@earendil-works/pi-coding-agent"
 
 type ThinkingLevel = ReturnType<ExtensionAPI["getThinkingLevel"]>
 
-/** Directory holding one `<name>.md` file per response style. */
-export const STYLES_DIR = join(homedir(), ".config", "cue", "styles")
+/** Directory holding one `<name>.md` file per response style: `$XDG_CONFIG_HOME/cue-platform/styles`. */
+export function stylesDir(env: NodeJS.ProcessEnv = process.env): string {
+  const base = env.XDG_CONFIG_HOME || join(homedir(), ".config")
+  return join(base, "cue-platform", "styles")
+}
+
+export const STYLES_DIR = stylesDir()
 
 /** The style that is always listed; it adds nothing unless default.md exists. */
 export const DEFAULT_STYLE = "default"

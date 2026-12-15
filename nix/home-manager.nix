@@ -350,6 +350,17 @@ in
       description = "cue-platform settings, written to ~/.config/cue-platform/cue-platform.json when non-empty.";
     };
 
+    styles = mkOption {
+      type = types.attrsOf (types.either types.path types.lines);
+      default = { };
+      example = lib.literalExpression ''{ default = ./styles/default.md; voice = "Answer in short spoken sentences."; }'';
+      description = "Response styles by name, written read-only to ~/.config/cue-platform/styles/<name>.md: a path or the text itself.";
+    };
+
+    hooks.natsPublish.enable = lib.mkEnableOption "the cue hook that publishes store events to NATS" // {
+      default = true;
+    };
+
     pi = {
       agentDir = mkOption {
         type = types.str;
@@ -448,6 +459,20 @@ in
       (lib.mkIf (cfg.settings != { }) {
         xdg.configFile."cue-platform/cue-platform.json".source =
           json.generate "cue-platform.json" cfg.settings;
+      })
+      {
+        xdg.configFile = lib.mapAttrs' (
+          name: style:
+          lib.nameValuePair "cue-platform/styles/${name}.md" (
+            if builtins.isPath style then { source = style; } else { text = style; }
+          )
+        ) cfg.styles;
+      }
+      (lib.mkIf cfg.hooks.natsPublish.enable {
+        xdg.configFile."cue/hooks/all.d/10-nats-publish" = {
+          source = ../hooks/nats-publish;
+          executable = true;
+        };
       })
       (lib.mkIf (cfg.pi.settings != { }) {
         home.activation.cuePlatformPiSettings =
