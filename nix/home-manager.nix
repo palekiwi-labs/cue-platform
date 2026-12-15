@@ -364,7 +364,7 @@ in
       defaultText = lib.literalExpression "import ./tmux/formats.nix { inherit pkgs; }";
       description = ''
         tmux format strings that render cue-platform's window options
-        (@pi_state, @pi_unseen, @pi_task, @pi_context, @pi_task_repo,
+        (@pi_state, @pi_unseen, @pi_task, @pi_context,
         @pi_workdir, @review_state), for use in a tmux configuration:
         windowLabel and windowStateStyle for window-status formats,
         detailRow (gitPart and cuePart) for a status-format row.
