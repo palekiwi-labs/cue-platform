@@ -4,8 +4,10 @@ import type { BranchEntry } from "./lib/current-context"
 import {
   branchOf,
   currentWorkdir,
+  anchorOf,
   isDirectory,
   missingNotice,
+  needsReminder,
   PATH_TOOLS,
   publishTmuxWorkdir,
   resolveFrom,
@@ -15,7 +17,8 @@ import {
   type SessionWorkdirData,
   type WorkdirCtx,
   WORKDIR_NOTICE_TYPE,
-  withWorkdirSection,
+  WORKDIR_REMINDER_TYPE,
+  workdirNotice,
   workdirState,
   type WorkdirState,
 } from "./lib/session-workdir"
@@ -27,6 +30,11 @@ const parameters = Type.Object({
       "workdir; '~' expands to the home directory.",
   }),
 })
+
+function switchText(target: string, previous: string, anchor: string): string {
+  const text = `Workdir is now ${target} (was ${previous}).`
+  return target === anchor ? text : `${text} ${workdirNotice(target, anchor)}`
+}
 
 export function workdirTool(pi: ExtensionAPI): ToolDefinition<typeof parameters> {
   return {
@@ -50,7 +58,7 @@ export function workdirTool(pi: ExtensionAPI): ToolDefinition<typeof parameters>
       pi.appendEntry(SESSION_WORKDIR_TYPE, data)
       publishTmuxWorkdir(target)
       return {
-        content: [{ type: "text", text: `Workdir is now ${target} (was ${previous}).` }],
+        content: [{ type: "text", text: switchText(target, previous, anchorOf(ctx)) }],
         details: { path: target, previous },
       }
     },
@@ -84,8 +92,10 @@ function sync(pi: ExtensionAPI, ctx: WorkdirCtx): WorkdirState {
 
 /**
  * Register the `workdir` tool and keep everything that resolves paths on
- * the session workdir: relative paths of the file tools, the system
- * prompt's cwd section and the tmux window option. The bash override in
+ * the session workdir: relative paths of the file tools and the tmux
+ * window option. The system prompt keeps the start directory, so a switch
+ * never invalidates the prompt cache; the model learns the workdir from
+ * the tool result, and from a reminder after compaction. The bash override in
  * agent-actor reads the same workdir.
  */
 export function registerSessionWorkdir(pi: ExtensionAPI): void {
@@ -101,11 +111,17 @@ export function registerSessionWorkdir(pi: ExtensionAPI): void {
     input.path = resolveToolPath(currentWorkdir(ctx), input.path)
   })
 
-  pi.on("before_agent_start", async (event, ctx) => {
+  pi.on("before_agent_start", async (_event, ctx) => {
     const state = sync(pi, ctx)
-    const anchor = event.systemPromptOptions?.cwd ?? state.anchor
-    const systemPrompt = withWorkdirSection(event.systemPrompt, anchor, state.workdir)
-    return systemPrompt === event.systemPrompt ? undefined : { systemPrompt }
+    if (state.missing || state.workdir === state.anchor || !needsReminder(branchOf(ctx))) return undefined
+    return {
+      message: {
+        customType: WORKDIR_REMINDER_TYPE,
+        content: workdirNotice(state.workdir, state.anchor),
+        display: true,
+        details: { path: state.workdir },
+      },
+    }
   })
 
   pi.on("session_start", async (_e, ctx) => {

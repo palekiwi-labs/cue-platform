@@ -15,6 +15,9 @@ export const SESSION_WORKDIR_TYPE = "cue-session-workdir"
 /** Custom message telling the model the recorded workdir is gone. */
 export const WORKDIR_NOTICE_TYPE = "cue-session-workdir-notice"
 
+/** Custom message restating the workdir after compaction. */
+export const WORKDIR_REMINDER_TYPE = "cue-session-workdir-reminder"
+
 /** tmux window option carrying the session workdir, read by the statusline. */
 export const TMUX_WORKDIR_OPTION = "@pi_workdir"
 
@@ -111,18 +114,27 @@ export function resolveToolPath(base: string, path: string): string {
   return resolve(base, p)
 }
 
-/** System prompt with its `<cwd>` section naming the workdir instead of the anchor. */
-export function withWorkdirSection(systemPrompt: string, anchor: string, workdir: string): string {
-  if (anchor === workdir) return systemPrompt
-  const section = `<cwd>\n${anchor.replace(/\\/g, "/")}\n</cwd>`
-  const replacement =
-    `<cwd>\n${workdir}\n</cwd>\n\n` +
-    `<session_anchor>\nThe session was started in ${anchor}; ` +
-    `the working directory is now ${workdir} (changed with the workdir tool). ` +
-    `bash and relative paths of the file tools run in ${workdir}.\n</session_anchor>`
-  const at = systemPrompt.lastIndexOf(section)
-  if (at < 0) return systemPrompt
-  return systemPrompt.slice(0, at) + replacement + systemPrompt.slice(at + section.length)
+/** Text the model sees when the workdir differs from the session's start directory. */
+export function workdirNotice(workdir: string, anchor: string): string {
+  return (
+    `The working directory of this session is ${workdir}: bash and relative paths ` +
+    `of the file tools run there. The <cwd> in the system prompt, ${anchor}, ` +
+    "is where the session started."
+  )
+}
+
+/**
+ * Whether the model may no longer see where the session works: a
+ * compaction lies between now and the newest workdir change or reminder.
+ */
+export function needsReminder(branch: readonly BranchEntry[]): boolean {
+  for (let i = branch.length - 1; i >= 0; i--) {
+    const e = branch[i]!
+    if (e.type === "compaction") return true
+    if (e.type === "custom" && e.customType === SESSION_WORKDIR_TYPE) return false
+    if (e.type === "custom_message" && e.customType === WORKDIR_REMINDER_TYPE) return false
+  }
+  return false
 }
 
 /** Text the model sees when the recorded workdir no longer exists. */

@@ -8,7 +8,6 @@ import {
   resolveToolPath,
   SESSION_WORKDIR_TYPE,
   TMUX_WORKDIR_OPTION,
-  withWorkdirSection,
   workdirState,
 } from "./session-workdir"
 
@@ -47,15 +46,6 @@ test("resolveFrom expands ~ and resolves relative paths", () => {
   expect(resolveFrom("/a/b", "../c")).toBe("/a/c")
   expect(resolveFrom("/a", "~/x")).toBe(`${homedir()}/x`)
   expect(resolveFrom("/a", "/abs")).toBe("/abs")
-})
-
-test("the cwd section is replaced only when the workdir differs", () => {
-  const prompt = "pre\n<cwd>\n/anchor\n</cwd>\npost"
-  expect(withWorkdirSection(prompt, "/anchor", "/anchor")).toBe(prompt)
-  const out = withWorkdirSection(prompt, "/anchor", "/work")
-  expect(out).toContain("<cwd>\n/work\n</cwd>")
-  expect(out).not.toContain("<cwd>\n/anchor\n</cwd>")
-  expect(out).toEndWith("post")
 })
 
 test("publishes the window option and refreshes the status line", () => {

@@ -3,7 +3,7 @@ import { mkdirSync, mkdtempSync, realpathSync, rmSync } from "node:fs"
 import { tmpdir } from "node:os"
 import { join } from "node:path"
 import type { ExtensionAPI, ToolDefinition } from "@earendil-works/pi-coding-agent"
-import { SESSION_WORKDIR_TYPE, WORKDIR_NOTICE_TYPE } from "./lib/session-workdir"
+import { SESSION_WORKDIR_TYPE, WORKDIR_NOTICE_TYPE, WORKDIR_REMINDER_TYPE } from "./lib/session-workdir"
 import { registerSessionWorkdir } from "./session-workdir"
 
 type Handler = (event: any, ctx: any) => Promise<any>
@@ -65,13 +65,35 @@ test("relative file tool paths resolve against the workdir", async () => {
   expect(other.input.path).toBe("z")
 })
 
-test("system prompt cwd names the workdir", async () => {
+test("the system prompt is never changed", async () => {
   branch.push({ type: "custom", customType: SESSION_WORKDIR_TYPE, data: { path: "/tmp" } })
-  const [r] = await fire("before_agent_start", {
-    systemPrompt: `x\n<cwd>\n${root}\n</cwd>`,
-    systemPromptOptions: { cwd: root },
-  })
-  expect(r.systemPrompt).toContain("<cwd>\n/tmp\n</cwd>")
+  const [r] = await fire("before_agent_start", { systemPrompt: `<cwd>\n${root}\n</cwd>`, systemPromptOptions: { cwd: root } })
+  expect(r).toBeUndefined()
+})
+
+test("the switch result tells the model the system prompt cwd is the start directory", async () => {
+  mkdirSync(join(root, "b"))
+  const r = await workdir("b")
+  expect((r.content[0] as any).text).toContain(`<cwd> in the system prompt, ${root}`)
+  const back = await workdir("..")
+  expect((back.content[0] as any).text).not.toContain("<cwd>")
+})
+
+test("after compaction the workdir is restated once", async () => {
+  branch.push({ type: "custom", customType: SESSION_WORKDIR_TYPE, data: { path: "/tmp" } })
+  branch.push({ type: "compaction" })
+  const [r] = await fire("before_agent_start", {})
+  expect(r.message.customType).toBe(WORKDIR_REMINDER_TYPE)
+  expect(r.message.content).toContain("/tmp")
+  branch.push({ type: "custom_message", ...r.message })
+  const [again] = await fire("before_agent_start", {})
+  expect(again).toBeUndefined()
+})
+
+test("compaction without a workdir change needs no reminder", async () => {
+  branch.push({ type: "compaction" })
+  const [r] = await fire("before_agent_start", {})
+  expect(r).toBeUndefined()
 })
 
 test("a vanished workdir is announced once", async () => {
