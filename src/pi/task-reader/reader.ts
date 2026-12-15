@@ -3,7 +3,7 @@ import { type Link, type StoreArtifact, taskGraph } from "../task-graph/graph"
 import { STATUSES } from "../lib/mutations"
 import { readerHeight } from "../turn-reader/reader"
 import { taskLine } from "./row"
-import { type TaskRow, sortTasks, STATUS_COLORS, TYPE_COLORS, whereFrom } from "./tasks"
+import { FOLDED_STATUSES, type GroupRow, groupTasks, type TaskRow, STATUS_COLORS, TYPE_COLORS, whereFrom } from "./tasks"
 
 const PAD_X = 2
 const CHROME_X = 2 + 2 * PAD_X
@@ -21,10 +21,11 @@ interface ReaderTheme {
 export type TaskReaderView = "list" | "details"
 
 /**
- * Boxed task list of one context at the turn reader's width, one line per
- * task: priority icon, status, slug and a right-aligned kind, the
- * session's active task marked. The details view lists the highlighted
- * task's parent, children, plans, hand-offs, refs and referrers.
+ * Boxed task list of one context at the turn reader's width, grouped
+ * under foldable status sections, one line per task: priority icon, slug
+ * and a right-aligned kind, the session's active task marked. The details
+ * view lists the highlighted task's parent, children, plans, hand-offs,
+ * refs and referrers.
  */
 export class TaskReader {
   private selected = 0
@@ -33,29 +34,47 @@ export class TaskReader {
   private linkAt = 0
   private picking: number | undefined
   private flash = ""
-  private tasks: TaskRow[]
+  private tasks: readonly TaskRow[]
+  private folded: Set<string>
+  private rows: GroupRow[] = []
   private mode: TaskReaderView = "list"
 
   constructor(
     private theme: ReaderTheme,
-    private rows: () => number,
+    private height: () => number,
     private context: string,
     tasks: TaskRow[],
     private artifacts: readonly StoreArtifact[],
     private active: string | undefined,
   ) {
-    this.tasks = sortTasks(tasks)
-    const at = this.tasks.findIndex((t) => t.address === active)
+    this.tasks = tasks
+    this.folded = new Set(FOLDED_STATUSES)
+    const own = tasks.find((t) => t.address === active)
+    if (own) this.folded.delete(own.status)
+    this.regroup()
+    this.selectKey(active)
+    if (this.rows[this.selected]?.kind !== "task") this.selected = Math.max(0, this.rows.findIndex((r) => r.kind === "task"))
+  }
+
+  private regroup(): void {
+    this.rows = groupTasks(this.tasks, this.folded)
+  }
+
+  private selectKey(key: string | undefined): boolean {
+    const at = this.rows.findIndex((r) => r.key === key)
     if (at >= 0) this.selected = at
+    return at >= 0
   }
 
   /** Replace the data after a store change, keeping the highlighted task. */
   reload(tasks: TaskRow[], artifacts: readonly StoreArtifact[]): void {
-    const keep = this.current()?.address
-    this.tasks = sortTasks(tasks)
+    const keep = this.rows[this.selected]?.key
+    this.tasks = tasks
     this.artifacts = artifacts
-    const at = this.tasks.findIndex((t) => t.address === keep)
-    this.selected = at >= 0 ? at : Math.min(this.selected, Math.max(0, this.tasks.length - 1))
+    const moved = tasks.find((t) => t.address === keep)
+    if (moved) this.folded.delete(moved.status)
+    this.regroup()
+    if (!this.selectKey(keep)) this.selected = Math.min(this.selected, Math.max(0, this.rows.length - 1))
     this.linkAt = Math.min(this.linkAt, Math.max(0, this.links().length - 1))
   }
 
@@ -83,8 +102,55 @@ export class TaskReader {
     return accept && at !== undefined ? STATUSES[at] : undefined
   }
 
+  /** The highlighted task; undefined on a status section. */
   current(): TaskRow | undefined {
-    return this.tasks[this.selected]
+    const r = this.rows[this.selected]
+    return r?.kind === "task" ? r.task : undefined
+  }
+
+  /** Whether a status section, not a task, is highlighted. */
+  onSection(): boolean {
+    return this.rows[this.selected]?.kind === "section"
+  }
+
+  private setFold(status: string, shut: boolean): void {
+    if (shut) this.folded.add(status)
+    else this.folded.delete(status)
+    this.regroup()
+    this.selectKey(`status:${status}`)
+  }
+
+  /** Fold or unfold the highlighted section, or the section of the highlighted task. */
+  toggleFold(): void {
+    const r = this.rows[this.selected]
+    if (!r) return
+    const status = r.kind === "section" ? r.status : r.task.status
+    this.setFold(status, !this.folded.has(status))
+  }
+
+  /** left: fold an open section, from a task move to its section. */
+  close(): void {
+    const r = this.rows[this.selected]
+    if (!r) return
+    if (r.kind === "task") this.selectKey(`status:${r.task.status}`)
+    else if (!r.folded) this.setFold(r.status, true)
+  }
+
+  /** right: unfold a folded section. */
+  open(): void {
+    const r = this.rows[this.selected]
+    if (r?.kind === "section" && r.folded) this.setFold(r.status, false)
+  }
+
+  /** Fold every section, or unfold them all when all are folded. */
+  toggleAll(): void {
+    const statuses = this.rows.filter((r) => r.kind === "section").map((r) => (r as { status: string }).status)
+    const keep = this.rows[this.selected]
+    const shut = statuses.some((s) => !this.folded.has(s))
+    for (const s of statuses) shut ? this.folded.add(s) : this.folded.delete(s)
+    this.regroup()
+    const status = keep?.kind === "task" ? keep.task.status : keep?.status
+    if (!keep || !this.selectKey(keep.key)) this.selectKey(`status:${status}`)
   }
 
   view(): TaskReaderView {
@@ -93,6 +159,7 @@ export class TaskReader {
 
   /** Switch between the task list and the highlighted task's details. */
   toggleView(): void {
+    if (this.mode === "list" && !this.current()) return
     this.mode = this.mode === "list" ? "details" : "list"
     this.detailOffset = 0
     this.linkAt = 0
@@ -113,18 +180,34 @@ export class TaskReader {
     this.active = address
   }
 
+  /** Move the list cursor over sections and tasks. */
   move(delta: number): void {
-    this.selected = Math.max(0, Math.min(this.tasks.length - 1, this.selected + delta))
+    this.selected = Math.max(0, Math.min(this.rows.length - 1, this.selected + delta))
     this.detailOffset = 0
     this.linkAt = 0
   }
 
+  /** Step to the next or previous shown task, skipping sections. */
+  moveTask(delta: number): void {
+    const shown = this.shownTasks()
+    const at = shown.indexOf(this.selected)
+    const next = shown[Math.max(0, Math.min(shown.length - 1, at + delta))]
+    if (next === undefined) return
+    this.selected = next
+    this.detailOffset = 0
+    this.linkAt = 0
+  }
+
+  private shownTasks(): number[] {
+    return this.rows.flatMap((r, at) => (r.kind === "task" ? [at] : []))
+  }
+
   top(): void {
-    this.move(-this.tasks.length)
+    this.move(-this.rows.length)
   }
 
   bottom(): void {
-    this.move(this.tasks.length)
+    this.move(this.rows.length)
   }
 
   showFlash(text: string): void {
@@ -140,8 +223,14 @@ export class TaskReader {
   private taskLine(task: TaskRow, at: number, inner: number, header = false): string {
     const selected = !header && at === this.selected
     const isActive = task.address === this.active
-    const line = taskLine(this.theme, task, inner, { strong: selected || isActive || header, active: isActive })
-    return selected ? this.theme.bg("selectedBg", line) : line
+    const line = taskLine(this.theme, task, inner, { strong: selected || isActive || header, active: isActive, status: header })
+    return selected ? this.theme.bg("selectedBg", line + " ".repeat(Math.max(0, inner - visibleWidth(line)))) : line
+  }
+
+  private sectionLine(r: Extract<GroupRow, { kind: "section" }>, at: number, inner: number): string {
+    const t = this.theme
+    const line = `${t.fg("dim", r.folded ? "▸ " : "▾ ")}${t.fg(STATUS_COLORS[r.status] ?? "muted", t.bold(r.status))} ${t.fg("dim", String(r.count))}`
+    return at === this.selected ? t.bg("selectedBg", line + " ".repeat(Math.max(0, inner - visibleWidth(line)))) : line
   }
 
   private graph(task: TaskRow) {
@@ -209,7 +298,7 @@ export class TaskReader {
   }
 
   private listBody(inner: number, viewport: number): { lines: string[]; total: number; from: number } {
-    const lines = this.tasks.map((task, at) => this.taskLine(task, at, inner))
+    const lines = this.rows.map((r, at) => (r.kind === "task" ? this.taskLine(r.task, at, inner) : this.sectionLine(r, at, inner)))
     if (this.selected < this.offset) this.offset = this.selected
     if (this.selected >= this.offset + viewport) this.offset = this.selected - viewport + 1
     return { lines: lines.slice(this.offset, this.offset + viewport), total: lines.length, from: this.offset }
@@ -228,7 +317,7 @@ export class TaskReader {
   render(width: number): string[] {
     const t = this.theme
     const inner = Math.max(1, width - CHROME_X)
-    const viewport = Math.max(1, readerHeight(this.rows()) - CHROME_Y)
+    const viewport = Math.max(1, readerHeight(this.height()) - CHROME_Y)
     const empty = this.tasks.length === 0
     const body = empty
       ? { lines: [t.fg("dim", "no tasks in this context")], total: 1, from: 0 }
@@ -239,12 +328,13 @@ export class TaskReader {
         : this.detailBody(inner, viewport)
 
     const slug = this.context.split("/")[2] ?? this.context
-    const head = this.mode === "list" ? ` tasks · ${slug} ` : ` task · ${slug} · ${this.selected + 1}/${this.tasks.length} `
+    const shown = this.shownTasks()
+    const head = this.mode === "list" ? ` tasks · ${slug} ` : ` task · ${slug} · ${shown.indexOf(this.selected) + 1}/${shown.length} `
     const scroll = body.total > viewport ? `${body.from + 1}-${body.from + body.lines.length}/${body.total} · ` : ""
     const keys = this.picking !== undefined
       ? "↑↓ status · enter set · esc cancel"
       : this.mode === "list"
-        ? "↑↓ task · e edit · s status · l link · y copy · tab details · q close"
+        ? "↑↓ move · ←→ fold · z all · e edit · s status · l link · y copy · tab details · q close"
         : "↑↓ item · ←→ task · e edit · s status · l link · y copy · tab list · q close"
     const foot = ` ${truncateToWidth(this.flash || scroll + keys, Math.max(1, width - 6), "…")} `
 
