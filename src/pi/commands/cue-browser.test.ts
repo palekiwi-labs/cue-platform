@@ -29,12 +29,10 @@ describe("tmuxWindowArgs", () => {
     ])
   })
 
-  test("targets a named session exactly", () => {
-    expect(tmuxWindowArgs("ctx", "/r", "pi", "palekiwi/palekiwi").slice(0, 3)).toEqual([
-      "new-window",
-      "-t",
-      "=palekiwi/palekiwi:",
-    ])
+  test("targets a named session exactly and switches to it", () => {
+    const args = tmuxWindowArgs("ctx", "/r", "pi", "palekiwi/palekiwi")
+    expect(args.slice(0, 3)).toEqual(["new-window", "-t", "=palekiwi/palekiwi:"])
+    expect(args.slice(-4)).toEqual([";", "switch-client", "-t", "=palekiwi/palekiwi"])
   })
 
   test("quotes a cwd containing a single quote", () => {

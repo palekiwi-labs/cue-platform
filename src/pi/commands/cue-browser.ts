@@ -69,8 +69,11 @@ const shellQuote = (s: string): string => `'${s.replace(/'/g, "'\\''")}'`
  */
 export function tmuxWindowArgs(name: string, cwd: string, command: string, session?: string): string[] {
   const target = session ? ["-t", `=${session}:`] : []
-  return ["new-window", ...target, "-n", name, "-c", cwd, `direnv exec ${shellQuote(cwd)} ${command}`]
+  const window = ["new-window", ...target, "-n", name, "-c", cwd, `direnv exec ${shellQuote(cwd)} ${command}`]
+  return session ? [...window, ";", "switch-client", "-t", `=${session}`] : window
 }
+
+const scopeOf = (address: string): string => address.split("/").slice(0, 2).join("/")
 
 /** Path of the tmux session named exactly `name`, if it exists. */
 export function tmuxSessionPath(name: string): string | undefined {
@@ -115,11 +118,9 @@ export function newSession(
   const args = injectArgs(address, { note, task })
   if (target === "tmux") {
     const inject = `/cue:context:inject ${args}`
-    const scope = address.split("/").slice(0, 2).join("/")
+    const scope = scopeOf(address)
     const path = process.env.TMUX ? tmuxSessionPath(scope) : undefined
-    return path
-      ? tmuxWindow(slugOf(address) || "pi", path, `pi ${shellQuote(inject)}`, scope)
-      : tmuxWindow(slugOf(address) || "pi", currentWorkdir(ctx), `pi ${shellQuote(inject)}`)
+    return tmuxWindow(slugOf(address) || "pi", path ?? currentWorkdir(ctx), `pi ${shellQuote(inject)}`, path && scope)
   }
   if (!ctx.isIdle()) return "wait for the agent to finish to start a session here"
   pi.sendUserMessage(`/resume-open new ${args}`, { expandPromptTemplates: true })
@@ -135,7 +136,14 @@ export function resumeSession(
 ): string | undefined {
   if (target === "tmux") {
     const name = session.address ? slugOf(session.address) : "pi"
-    return tmuxWindow(name || "pi", session.cwd || currentWorkdir(ctx), `pi --session ${shellQuote(session.path)}`)
+    const scope = session.address ? scopeOf(session.address) : ""
+    const path = scope && process.env.TMUX ? tmuxSessionPath(scope) : undefined
+    return tmuxWindow(
+      name || "pi",
+      session.cwd || path || currentWorkdir(ctx),
+      `pi --session ${shellQuote(session.path)}`,
+      path && scope,
+    )
   }
   if (!ctx.isIdle()) return "wait for the agent to finish to resume here"
   pi.sendUserMessage(`/resume-open ${session.path}`, { expandPromptTemplates: true })
