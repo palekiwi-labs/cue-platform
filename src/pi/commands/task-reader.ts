@@ -21,7 +21,7 @@ export const LINK_KEY = "l"
 /** Reader key that opens the highlighted task or linked artifact in $EDITOR. */
 export const EDIT_KEY = "e"
 /** Reader key that opens the status picker for the highlighted task. */
-export const STATUS_KEY = "s"
+export const STATUS_KEY = "S"
 /** Reader key that copies the canonical address of the highlighted task or link. */
 export const COPY_KEY = "y"
 /** Reader key that folds every status section, or unfolds them all. */
