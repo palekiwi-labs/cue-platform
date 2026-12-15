@@ -3,8 +3,8 @@
 // - context shown as absolute tokens (same figure as cue-context-usage),
 //   coloured by the cue context-usage thresholds;
 // - up-arrow shows total input (input + cacheRead + cacheWrite).
-// The plan-usage status is right-aligned on its own line; other statuses
-// render left-aligned as in pi.
+// The subscriptions and plan-usage statuses are right-aligned on the
+// second line; other statuses render left-aligned as in pi.
 import { execFile } from "node:child_process";
 import { isAbsolute, relative, resolve, sep } from "node:path";
 import { currentWorkdir } from "./lib/session-workdir";
@@ -12,6 +12,7 @@ import { buildReport, type Thresholds } from "./lib/context-usage";
 import { saturationText } from "./lib/saturation-color";
 import type { HasSession } from "./lib/session-thresholds";
 import { activeStyle, DEFAULT_STYLE } from "./response-style";
+import { SUBSCRIPTIONS_STATUS_KEY } from "../nats/subscriptions";
 import { speechActive } from "./speech/footer";
 import { SPEECH_STATUS_KEY } from "./speech/settings";
 import type {
@@ -192,7 +193,7 @@ export function registerFooter(pi: ExtensionAPI, thresholds: (ctx: HasSession) =
               ? joinLR(left1, right1, width)
               : joinLR(left1, dim(modelText), width);
 
-          // Line 2: tokens cost context statuses    ...    plan-usage
+          // Line 2: tokens cost context statuses    ...    subscriptions plan-usage
           const totalIn = totals.input + totals.cacheRead + totals.cacheWrite;
           const tokenParts: string[] = [];
           if (totalIn) tokenParts.push(`↑${formatTokens(totalIn)}`);
@@ -213,11 +214,17 @@ export function registerFooter(pi: ExtensionAPI, thresholds: (ctx: HasSession) =
           const others = Array.from(statuses.entries())
             .filter(
               ([k]) =>
-                k !== RIGHT_STATUS_KEY && k !== SPEECH_STATUS_KEY && k !== SESSION_KEY,
+                k !== RIGHT_STATUS_KEY &&
+                k !== SUBSCRIPTIONS_STATUS_KEY &&
+                k !== SPEECH_STATUS_KEY &&
+                k !== SESSION_KEY,
             )
             .sort(([a], [b]) => a.localeCompare(b))
             .map(([k, t]) => styleStatus(k, sanitizeStatusText(t), theme));
-          const right = statuses.get(RIGHT_STATUS_KEY) ?? "";
+          const subs = statuses.get(SUBSCRIPTIONS_STATUS_KEY);
+          const right = [subs ? dim(sanitizeStatusText(subs)) : "", statuses.get(RIGHT_STATUS_KEY) ?? ""]
+            .filter(Boolean)
+            .join(" ");
 
           const build = (withCost: boolean) =>
             [
