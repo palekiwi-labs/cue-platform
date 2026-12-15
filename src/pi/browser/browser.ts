@@ -68,7 +68,7 @@ import {
   contextGroups,
   groupSessions,
   NO_CONTEXT,
-  sessionHeadline,
+  sessionColumns,
   taskText,
   type SessionListRow,
   type SessionRow,
@@ -607,7 +607,7 @@ export class CueBrowser implements Component {
       const labeled = v.sessions.filter((s) => s.label !== undefined)
       return flat(v.query.trim() === "" ? labeled : this.matchSessions(v, labeled))
     }
-    const orphans = this.recencyDays === ALL_TIME_DAYS && !v.context
+    const orphans = (this.recencyDays === ALL_TIME_DAYS || this.repoScope) && !v.context
     if (this.sessionsFlat && v.query.trim() === "") {
       // Newest first across contexts; recent keeps the window by session time.
       const since = this.recencyDays === ALL_TIME_DAYS ? -Infinity : this.now() - this.recencyDays * 86400
@@ -1915,6 +1915,9 @@ export class CueBrowser implements Component {
       return m ? " " + t.fg("dim", m) : ""
     }
     const nameWidth = Math.max(10, width - 12)
+    const widest = (pick: (c: ContextRow) => string, cap: number) =>
+      Math.min(cap, Math.max(1, ...rows.map((r) => visibleWidth(pick(r.context)))))
+    const widths = { slug: widest((c) => c.slug, 28), scope: widest((c) => c.scope, 24) }
     const [a, b] = this.window(rows.length, v.selected, height)
     const out: string[] = []
     for (let i = a; i < b; i++) {
@@ -1935,7 +1938,7 @@ export class CueBrowser implements Component {
         const task = taskText(s.task)
         const lead = s.path === current ? t.fg("accent", task) : s.task ? task : t.fg("dim", task)
         name = flat
-          ? "  " + sessionHeadline(t, r.context.slug, s.description, s.label, s.path === current, s.task) + cwdTag(s)
+          ? "  " + sessionColumns(t, r.context, s.description, widths, s.label, s.path === current) + cwdTag(s)
           : "    " + lead + t.fg("dim", ` | ${s.description}`) + label(s) + cwdTag(s)
         tail = s
       }

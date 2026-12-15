@@ -21,7 +21,7 @@ import { parseLog, sortLog } from "../browser/log"
 import { parseContextTree } from "../browser/model"
 import { loadArtifacts } from "../task-graph/load"
 import { updateStatus } from "../lib/mutations"
-import { fallbackDescription, inScopes, parseSession, type SessionRow, scopeOfRemote } from "../browser/sessions"
+import { fallbackDescription, parseSession, type SessionRow, scopeOfRemote } from "../browser/sessions"
 import { loadSessionRows, sessionFiles, type SessionRowsProgress } from "../lib/session-files"
 import { currentContext, slugOf } from "../lib/current-context"
 import { storeRoot } from "../lib/store-root"
@@ -212,12 +212,11 @@ export async function loadSessions(
   repoScope = false,
   onProgress?: SessionRowsProgress,
 ): Promise<SessionRow[]> {
-  const [tree, paths] = await Promise.all([
-    cueBestEffort(pi, cwd, ["context", "tree", "--json", ...(repoScope ? ["--scope", "repo"] : [])]),
-    sessionFiles(join(getAgentDir(), "sessions")),
-  ])
-  const scopes = new Set(parseContextTree(tree).map((c) => c.scope))
-  return loadSessionRows(paths, sessionRow, (rows) => inScopes(rows, scopes, cwdScope), onProgress)
+  const paths = await sessionFiles(join(getAgentDir(), "sessions"))
+  const here = cwdScope(cwd)
+  const keep = (rows: SessionRow[]) =>
+    repoScope ? rows.filter((s) => s.address !== undefined && scopeOf(s.address) === here) : rows
+  return loadSessionRows(paths, sessionRow, keep, onProgress)
 }
 
 async function sessionRow(path: string): Promise<SessionRow | null> {
