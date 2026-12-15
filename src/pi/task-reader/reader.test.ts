@@ -35,15 +35,45 @@ describe("tasks", () => {
 })
 
 describe("TaskReader", () => {
-  test("list rows: icon, status, slug and kind right-aligned", () => {
+  test("list rows: sections by status, slug and kind right-aligned, no status", () => {
     const lines = reader().render(60).map(plain)
-    const row = lines.find((l) => l.includes(" low"))!
-    expect(row).toMatch(/│\s+open\s+low\s+build\s+│$/)
-    expect(lines.find((l) => l.includes(" high"))).toMatch(/│\s+› in-progress\s+high/)
-    const kinds = lines.filter((l) => /build\s+│$/.test(l))
-    expect(kinds.length).toBe(3)
-    expect(new Set(kinds.map((l) => l.indexOf("build"))).size).toBe(1)
+    expect(lines.find((l) => l.includes(" low"))).toMatch(/│\s+low\s+build\s+│$/)
+    expect(lines.find((l) => l.includes(" high"))).toMatch(/│\s+› high\s+build\s+│$/)
+    const heads = lines.filter((l) => /[▸▾]/.test(l)).map((l) => l.replace(/[│\s]+/g, " ").trim())
+    expect(heads).toEqual(["▾ in-progress 1", "▾ open 1", "▸ complete 1"])
+    expect(lines.some((l) => l.includes("done-high"))).toBe(false)
     expect(lines.some((l) => l.includes("n.md") || l.includes("note"))).toBe(false)
+  })
+
+  test("starts on the first task, not a section", () => {
+    expect(reader().current()?.name).toBe("high")
+  })
+
+  test("an active finished task opens its section", () => {
+    const g = reader(`${C}/task/done-high.md`)
+    expect(g.current()?.name).toBe("done-high")
+    expect(g.render(60).map(plain).some((l) => l.includes("▾ complete"))).toBe(true)
+  })
+
+  test("left goes to the section then folds it, right unfolds", () => {
+    const g = reader()
+    g.close()
+    expect(g.onSection()).toBe(true)
+    g.close()
+    expect(g.render(60).map(plain).some((l) => l.includes("▸ in-progress"))).toBe(true)
+    expect(g.render(60).map(plain).some((l) => /\bhigh\s+build/.test(l))).toBe(false)
+    g.open()
+    g.move(1)
+    expect(g.current()?.name).toBe("high")
+  })
+
+  test("z folds all, then unfolds all", () => {
+    const g = reader()
+    g.toggleAll()
+    expect(g.render(60).map(plain).filter((l) => l.includes("▸")).length).toBe(3)
+    g.toggleAll()
+    expect(g.render(60).map(plain).some((l) => l.includes("done-high"))).toBe(true)
+    expect(g.onSection()).toBe(true)
   })
 
   test("marks and starts on the active task", () => {
@@ -100,13 +130,28 @@ describe("TaskReader", () => {
     expect(g.current()?.status).toBe("complete")
   })
 
-  test("switching task in details resets the cursor and keeps the view", () => {
+  test("switching task in details skips sections, resets the cursor and keeps the view", () => {
     const g = reader()
     g.toggleView()
     g.moveLink(2)
-    g.move(1)
+    g.moveTask(1)
     expect(g.view()).toBe("details")
     expect(g.current()?.name).toBe("low")
     expect(g.currentLink()?.type).toBe("context")
+  })
+
+  test("details do not open on a section", () => {
+    const g = reader()
+    g.move(-1)
+    g.toggleView()
+    expect(g.view()).toBe("list")
+  })
+
+  test("reload opens the section a task moved to", () => {
+    const g = reader()
+    const changed = artifacts.map((a) => (a.name === "high" ? { ...a, frontmatter: { ...a.frontmatter, status: "closed" } } : a))
+    g.reload(contextTasks(changed, C), changed)
+    expect(g.current()?.name).toBe("high")
+    expect(g.render(60).map(plain).some((l) => l.includes("▾ closed"))).toBe(true)
   })
 })

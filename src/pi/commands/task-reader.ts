@@ -21,9 +21,11 @@ export const LINK_KEY = "l"
 /** Reader key that opens the highlighted task or linked artifact in $EDITOR. */
 export const EDIT_KEY = "e"
 /** Reader key that opens the status picker for the highlighted task. */
-export const STATUS_KEY = "s"
+export const STATUS_KEY = "S"
 /** Reader key that copies the canonical address of the highlighted task or link. */
 export const COPY_KEY = "y"
+/** Reader key that folds every status section, or unfolds them all. */
+export const FOLD_ALL_KEY = "z"
 /** Open the task reader. */
 export const TASKS_SHORTCUT = "alt+t"
 
@@ -110,8 +112,12 @@ export async function openTaskReader(ctx: ExtensionContext): Promise<void> {
           const step = details ? (d: number) => reader.moveLink(d) : (d: number) => reader.move(d)
           if (kb.matches(data, "tui.select.up") || data === "k") step(-1)
           else if (kb.matches(data, "tui.select.down") || data === "j") step(1)
-          else if (details && matchesKey(data, "left")) reader.move(-1)
-          else if (details && matchesKey(data, "right")) reader.move(1)
+          else if (details && matchesKey(data, "left")) reader.moveTask(-1)
+          else if (details && matchesKey(data, "right")) reader.moveTask(1)
+          else if (!details && matchesKey(data, "left")) reader.close()
+          else if (!details && matchesKey(data, "right")) reader.open()
+          else if (!details && (data === " " || (reader.onSection() && kb.matches(data, "tui.select.confirm")))) reader.toggleFold()
+          else if (!details && data === FOLD_ALL_KEY) reader.toggleAll()
           else if (matchesKey(data, "home") || data === "g") details ? reader.moveLink(-Infinity) : reader.top()
           else if (matchesKey(data, "end") || data === "G") details ? reader.moveLink(Infinity) : reader.bottom()
           else if (matchesKey(data, VIEW_KEY)) reader.toggleView()

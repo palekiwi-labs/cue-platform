@@ -1,5 +1,5 @@
 import { contextOf, parentOf, refsOf, type StoreArtifact } from "../task-graph/graph"
-import { finished, sortTasks, type TaskRow } from "../task-reader/tasks"
+import { FOLDED_STATUSES, finished, sortTasks, statusRank, type TaskRow } from "../task-reader/tasks"
 
 /** A node of the task tree, flattened in display order. */
 export type TaskTreeRow =
@@ -24,9 +24,6 @@ export type TaskTreeRow =
       viaRef: boolean
     }
   | { kind: "group"; key: string; label: string; count: number; depth: number; folded: boolean }
-
-/** Task status sections, in display order; unknown statuses follow. */
-export const STATUS_ORDER = ["in-progress", "open", "complete", "closed"]
 
 /** Unattached types in display order; others follow alphabetically. */
 const UNATTACHED_ORDER = ["plan", "note", "trace", "review", "bin", "tmp"]
@@ -65,7 +62,7 @@ const itemRank = (a: StoreArtifact): number => {
 /** Keys folded until the operator toggles them: finished tasks and unattached things. */
 export function defaultFolded(key: string, finishedTasks: ReadonlySet<string>): boolean {
   if (key === "section:unattached") return true
-  if (key === "section:status:complete" || key === "section:status:closed") return true
+  if (key.startsWith("section:status:") && FOLDED_STATUSES.has(key.slice("section:status:".length))) return true
   if (key.startsWith("unattached:")) return true
   return key.startsWith("task:") && finishedTasks.has(key)
 }
@@ -170,11 +167,7 @@ export function buildTaskTree(
     tops.push(t)
     mark(t)
   }
-  const statuses = [...new Set(tops.map((t) => taskRow(t).status))].sort((a, b) => {
-    const ra = STATUS_ORDER.indexOf(a)
-    const rb = STATUS_ORDER.indexOf(b)
-    return (ra < 0 ? 99 : ra) - (rb < 0 ? 99 : rb) || a.localeCompare(b)
-  })
+  const statuses = [...new Set(tops.map((t) => taskRow(t).status))].sort((a, b) => statusRank(a) - statusRank(b) || a.localeCompare(b))
   for (const status of statuses) {
     const group = ordered(tops.filter((t) => taskRow(t).status === status))
     if (!section(status, group.length, status)) continue
