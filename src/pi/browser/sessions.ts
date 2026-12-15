@@ -317,20 +317,17 @@ export function taskText(task: string | undefined): string {
  * The `(org/repo)` marker of a session in another project than the
  * current session (`here`: its cwd and that cwd's repo). Repos compare by
  * scope, so worktrees of one repo count as the same project; cwds without
- * a repo compare by path. `mismatch` when the cwd repo is not the scope
- * of the session's own context: the session was created in another repo,
- * and resuming it moves pi there. Mismatches always show.
+ * a repo compare by path.
  */
 export function cwdMark(
-  s: Pick<SessionRow, "cwd" | "cwdScope" | "address">,
+  s: Pick<SessionRow, "cwd" | "cwdScope">,
   here: { cwd: string; scope?: string },
-): { text: string; mismatch: boolean } | undefined {
+): string | undefined {
   if (!s.cwd) return undefined
-  const mismatch = s.address !== undefined && s.cwdScope !== undefined && s.cwdScope !== scopeOf(s.address)
   const same = s.cwdScope !== undefined && here.scope !== undefined ? s.cwdScope === here.scope : s.cwd === here.cwd
-  if (!mismatch && same) return undefined
+  if (same) return undefined
   const name = s.cwdScope ?? s.cwd.split("/").filter(Boolean).pop() ?? s.cwd
-  return { text: `(${name})`, mismatch }
+  return `(${name})`
 }
 
 /** `<org>/<repo>` of a git remote URL (https, ssh or scp form). */
