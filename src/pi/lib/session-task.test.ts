@@ -7,7 +7,6 @@ import {
   linkGuardError,
   publishTmuxSession,
   normalizeTaskAddress,
-  sessionStatusText,
   syncSessionState,
   setSessionTask,
   taskContextOf,
@@ -68,15 +67,7 @@ describe("linkGuardError", () => {
 })
 
 describe("footer and env", () => {
-  test("status text", () => {
-    expect(sessionStatusText(undefined, undefined)).toBeUndefined()
-    expect(sessionStatusText("o/r/c", undefined)).toBe("c")
-    expect(sessionStatusText("o/r/c", "o/r/c/task/a.md")).toBe("c / a")
-    expect(sessionStatusText("o/r/c", "o/r/c/task/a.md", "build")).toBe("c / a [build]")
-    expect(sessionStatusText("o/r/c", undefined, "build")).toBe("c")
-  })
-
-  test("sets CUE_TASK and the footer, red no context without one", () => {
+  test("sets CUE_TASK; footer only warns without a context", () => {
     const statuses: (string | undefined)[] = []
     const env: NodeJS.ProcessEnv = {}
     const ui = {
@@ -88,13 +79,12 @@ describe("footer and env", () => {
     }
     let branch: unknown[] = [link("o/r/c"), task("o/r/c/task/a.md")]
     const ctx = { hasUI: true, ui, sessionManager: { getBranch: () => branch as never } }
-    const kindOf = () => "review"
-    syncSessionState(ctx, env, kindOf)
+    syncSessionState(ctx, env)
     expect(env.CUE_TASK).toBe("o/r/c/task/a.md")
     branch = []
-    syncSessionState(ctx, env, kindOf)
+    syncSessionState(ctx, env)
     expect(env.CUE_TASK).toBeUndefined()
-    expect(statuses).toEqual(["c / a [review]", "<red>no context</red>"])
+    expect(statuses).toEqual([undefined, "<red>no context</red>"])
   })
 })
 

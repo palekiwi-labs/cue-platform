@@ -1,7 +1,6 @@
 import type { ExtensionAPI } from "@earendil-works/pi-coding-agent"
 import { execFile } from "node:child_process"
 import { type BranchEntry, currentContext, slugOf } from "./current-context"
-import { taskKind } from "./task-kind"
 
 /**
  * The session's active task: the newest `custom` entry of this type on
@@ -20,7 +19,7 @@ export const TMUX_TASK_OPTION = "@pi_task"
 /** tmux window option carrying the canonical address of the session's context. */
 export const TMUX_CONTEXT_OPTION = "@pi_context"
 
-/** Footer status key for the session's context and task. */
+/** Footer status key for the missing-context warning. */
 export const SESSION_STATUS_KEY = "cue-session"
 
 export interface SessionTaskData {
@@ -57,18 +56,6 @@ export function currentTask(branch: readonly BranchEntry[]): string | undefined 
   return undefined
 }
 
-/** Footer text: context slug, plus the task slug and kind when a task is active. */
-export function sessionStatusText(
-  context: string | undefined,
-  task: string | undefined,
-  kind?: string,
-): string | undefined {
-  if (!context) return undefined
-  if (!task) return slugOf(context)
-  const text = `${slugOf(context)} / ${taskSlug(task)}`
-  return kind ? `${text} [${kind}]` : text
-}
-
 export interface SessionStateCtx {
   hasUI?: boolean
   ui?: {
@@ -80,13 +67,12 @@ export interface SessionStateCtx {
 
 /**
  * Bring the environment and footer in line with the branch: CUE_TASK
- * holds the active task (unset without one) and the footer shows the
- * context and task, or a red "no context".
+ * holds the active task (unset without one), tmux carries the context
+ * and task, and the footer shows a red "no context" only without one.
  */
 export function syncSessionState(
   ctx: SessionStateCtx,
   env: NodeJS.ProcessEnv = process.env,
-  kindOf: (task: string) => string | undefined = taskKind,
 ): void {
   const branch = ctx.sessionManager.getBranch()
   const task = currentTask(branch)
@@ -94,9 +80,9 @@ export function syncSessionState(
   else delete env[TASK_ENV]
   publishTmuxSession(currentContext(branch), task, env)
   if (!ctx.hasUI || !ctx.ui) return
-  const text =
-    sessionStatusText(currentContext(branch), task, task ? kindOf(task) : undefined) ??
-    (ctx.ui.theme ? ctx.ui.theme.fg("error", "no context") : "no context")
+  const text = currentContext(branch)
+    ? undefined
+    : ctx.ui.theme ? ctx.ui.theme.fg("error", "no context") : "no context"
   ctx.ui.setStatus(SESSION_STATUS_KEY, text)
 }
 
