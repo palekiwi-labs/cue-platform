@@ -37,6 +37,8 @@
         station = import ./nix/station.nix { inherit pkgs; };
       in
       {
+        tmuxFormats = import ./nix/tmux/formats.nix { inherit pkgs; };
+
         packages =
           platform
           // {

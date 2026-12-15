@@ -357,6 +357,20 @@ in
       description = "Response styles by name, written read-only to ~/.config/cue-platform/styles/<name>.md: a path or the text itself.";
     };
 
+    tmux.formats = mkOption {
+      type = types.attrsOf types.str;
+      readOnly = true;
+      default = import ./tmux/formats.nix { inherit pkgs; };
+      defaultText = lib.literalExpression "import ./tmux/formats.nix { inherit pkgs; }";
+      description = ''
+        tmux format strings that render cue-platform's window options
+        (@pi_state, @pi_unseen, @pi_task, @pi_context, @pi_task_repo,
+        @pi_workdir, @review_state), for use in a tmux configuration:
+        windowLabel and windowStateStyle for window-status formats,
+        detailRow (gitPart and cuePart) for a status-format row.
+      '';
+    };
+
     hooks.natsPublish.enable = lib.mkEnableOption "the cue hook that publishes store events to NATS" // {
       default = true;
     };

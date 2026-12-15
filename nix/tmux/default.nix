@@ -3,6 +3,8 @@
 # path, so the bindings do not depend on PATH.
 { pkgs }:
 let
+  formats = import ./formats.nix { inherit pkgs; };
+
   tmux-window-picker = pkgs.writeShellApplication {
     name = "tmux-window-picker";
     runtimeInputs = [
@@ -16,6 +18,7 @@ let
 
   conf = pkgs.replaceVars ./tmux.conf {
     windowPicker = "${tmux-window-picker}/bin/tmux-window-picker";
+    inherit (formats) windowStateStyle;
   };
 
   tmux = pkgs.symlinkJoin {
