@@ -5,11 +5,8 @@
 // - up-arrow shows total input (input + cacheRead + cacheWrite).
 // The plan-usage status is right-aligned on its own line; other statuses
 // render left-aligned as in pi.
-import { execFile, spawnSync } from "node:child_process";
-import { existsSync } from "node:fs";
+import { execFile } from "node:child_process";
 import { isAbsolute, relative, resolve, sep } from "node:path";
-import { scopeOf, scopeOfRemote } from "./browser/sessions";
-import { currentContext } from "./lib/current-context";
 import { currentWorkdir } from "./lib/session-workdir";
 import { buildReport, type Thresholds } from "./lib/context-usage";
 import { saturationText } from "./lib/saturation-color";
@@ -37,20 +34,6 @@ function formatTokens(count: number): string {
   if (count < 1000000) return `${Math.round(count / 1000)}k`;
   if (count < 10000000) return `${(count / 1000000).toFixed(1)}M`;
   return `${Math.round(count / 1000000)}M`;
-}
-
-/** `<org>/<repo>` of a cwd's git origin; cached per cwd. */
-const cwdScopes = new Map<string, string | undefined>();
-function cwdScope(cwd: string): string | undefined {
-  if (!cwdScopes.has(cwd)) {
-    let scope: string | undefined;
-    if (existsSync(cwd)) {
-      const r = spawnSync("git", ["-C", cwd, "remote", "get-url", "origin"], { encoding: "utf8" });
-      if (r.status === 0) scope = scopeOfRemote(r.stdout);
-    }
-    cwdScopes.set(cwd, scope);
-  }
-  return cwdScopes.get(cwd);
 }
 
 const BRANCH_TTL_MS = 5000;
@@ -201,13 +184,8 @@ export function registerFooter(pi: ExtensionAPI, thresholds: (ctx: HasSession) =
               ? `(${model.provider}) ${modelText}`
               : modelText;
           const statuses = footerData.getExtensionStatuses();
-          // Red when the cwd's repo is not the linked context's scope: the
-          // session was created in another repo than its context's.
-          const address = currentContext(ctx.sessionManager.getBranch());
-          const repo = address ? cwdScope(cwd) : undefined;
-          const drifted = repo !== undefined && repo !== scopeOf(address!);
           const speaking = speechActive(statuses.get(SPEECH_STATUS_KEY));
-          const left1 = drifted ? theme.fg("error", pwd) : dim(pwd);
+          const left1 = dim(pwd);
           const right1 = dim(withProvider);
           const line1 =
             visibleWidth(left1) + 2 + visibleWidth(right1) <= width

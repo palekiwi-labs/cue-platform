@@ -1912,7 +1912,7 @@ export class CueBrowser implements Component {
     const hereCwd = this.deps.currentCwd()
     const cwdTag = (s: SessionRow) => {
       const m = cwdMark(s, hereCwd)
-      return m ? " " + t.fg(m.mismatch ? "error" : "dim", m.text) : ""
+      return m ? " " + t.fg("dim", m) : ""
     }
     const nameWidth = Math.max(10, width - 12)
     const [a, b] = this.window(rows.length, v.selected, height)

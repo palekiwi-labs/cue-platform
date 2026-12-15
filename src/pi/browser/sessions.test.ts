@@ -174,21 +174,17 @@ describe("inScopes", () => {
 })
 
 describe("cwdMark", () => {
-  const s = { cwd: "/c/sb", cwdScope: "sb/sb", address: "sb/sb/ctx" }
+  const s = { cwd: "/c/sb", cwdScope: "sb/sb" }
   test("same repo as here is unmarked, worktrees included", () => {
     expect(cwdMark(s, { cwd: "/c/sb", scope: "sb/sb" })).toBeUndefined()
     expect(cwdMark(s, { cwd: "/c/sb/worktrees/x", scope: "sb/sb" })).toBeUndefined()
   })
   test("another repo is marked with the session's cwd repo", () => {
-    expect(cwdMark(s, { cwd: "/c/org", scope: "pk/sb-org" })).toEqual({ text: "(sb/sb)", mismatch: false })
-  })
-  test("a cwd repo outside the context scope is a mismatch, always shown", () => {
-    const m = { cwd: "/c/org", cwdScope: "pk/sb-org", address: "sb/sb/ctx" }
-    expect(cwdMark(m, { cwd: "/c/org", scope: "pk/sb-org" })).toEqual({ text: "(pk/sb-org)", mismatch: true })
+    expect(cwdMark(s, { cwd: "/c/org", scope: "pk/sb-org" })).toBe("(sb/sb)")
   })
   test("without repos, cwds compare by path and show the directory name", () => {
     expect(cwdMark({ cwd: "/tmp/scratch" }, { cwd: "/tmp/scratch" })).toBeUndefined()
-    expect(cwdMark({ cwd: "/tmp/scratch", address: "sb/sb/ctx" }, { cwd: "/x" })).toEqual({ text: "(scratch)", mismatch: false })
+    expect(cwdMark({ cwd: "/tmp/scratch" }, { cwd: "/x" })).toBe("(scratch)")
   })
 })
 

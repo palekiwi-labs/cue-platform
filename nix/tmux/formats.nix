@@ -13,13 +13,8 @@ rec {
   stationLabel = "#[fg=colour4#,nodim#,bold]◉#[default] #W";
   windowLabel = " #{?@pi_state,${piMark}${piLabel},#{?#{==:#W,station},${stationLabel},#I: #W}} ";
 
-  scope = "#{s|^([^/]+/[^/]+)/.*|\\1|:@pi_context}";
-  scopeRepo = "#{s|^[^/]+/([^/]+)/.*|\\1|:@pi_context}";
-  scopeMatches = "#{||:#{==:#{session_name},#{s|\\.|_|:${scope}}},#{==:#{session_name},#{s|\\.|_|:${scopeRepo}}}}";
-  contextPart = "#{?@pi_context,#{?${scopeMatches},,#[fg=colour3#,bold]${scope}#[default] },}";
-  ctxPart = "#{?@pi_context,#[fg=colour7]ctx:#[fg=colour15]#{s|.*/||:@pi_context}#[default] ,}";
-  taskRepoPart = "#{?@pi_task_repo,#[fg=colour7]repo:#[fg=colour15]#{@pi_task_repo}#[default] ,}";
+  ctxPart = "#{?@pi_context,#[fg=colour7]ctx:#[fg=colour15]#{@pi_context}#[default] ,}";
   gitPart = "#[align=left]#(${statusBranch} #{?@pi_workdir,#{q:@pi_workdir},#{q:pane_current_path}})";
-  cuePart = "#{?@pi_context,#[align=right]${ctxPart}${taskRepoPart}${contextPart}}";
+  cuePart = "#{?@pi_context,#[align=right]${ctxPart}}";
   detailRow = "${gitPart}${cuePart}";
 }
