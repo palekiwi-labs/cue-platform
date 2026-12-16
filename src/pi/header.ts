@@ -4,7 +4,7 @@ import { fileURLToPath } from "node:url"
 import type { ExtensionAPI, ExtensionContext, Theme } from "@earendil-works/pi-coding-agent"
 import { truncateToWidth, visibleWidth } from "@earendil-works/pi-tui"
 import { parseContextTree, ALL_TIME_DAYS, RECENCY_STEPS, recencyIndex, relativeAge } from "./browser/model"
-import { recentSessions, sessionColumns, type SessionRow } from "./browser/sessions"
+import { columnWidths, recentSessions, sessionColumns, type SessionRow } from "./browser/sessions"
 import type { ContextRow } from "./browser/model"
 import { loadSessions, SESSIONS_SHORTCUT, storedRecencyDays } from "./commands/cue-browser"
 import { cueBestEffort } from "./commands/common"
@@ -67,13 +67,10 @@ export function headerLines(
   out.push(fit(title + " ".repeat(gap) + hint))
   if (!recent) out.push("  " + t.fg("dim", "loading…"))
   else if (recent.length === 0) out.push("  " + t.fg("dim", "no recent sessions"))
-  const widest = (pick: (c: ContextRow) => string, cap: number) =>
-    Math.min(cap, Math.max(1, ...(recent ?? []).map((r) => visibleWidth(pick(r.context)))))
-  const labelWidth = Math.max(0, ...(recent ?? []).map((r) => (r.session.label ? visibleWidth(r.session.label) + 2 : 0)))
-  const widths = { label: Math.min(14, labelWidth), slug: widest((c) => c.slug, 28), scope: widest((c) => c.scope, 24) }
+  const widths = columnWidths(recent ?? [])
   for (const { session: s, context } of recent ?? []) {
     const age = t.fg("muted", relativeAge(s.modified, now).padStart(4))
-    out.push(fit(`  ${age}  ${sessionColumns(t, context, s.description, widths, s.label)}`))
+    out.push(fit(`  ${age}  ${sessionColumns(t, context, widths, s)}`))
   }
   out.push("")
   return out

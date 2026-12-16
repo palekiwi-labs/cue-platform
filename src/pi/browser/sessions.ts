@@ -5,7 +5,7 @@
  */
 
 import { calculateContextTokens, type Theme } from "@earendil-works/pi-coding-agent"
-import { truncateToWidth } from "@earendil-works/pi-tui"
+import { truncateToWidth, visibleWidth } from "@earendil-works/pi-tui"
 import type { SaturationLevel, Thresholds } from "../lib/context-usage"
 import { SESSION_TASK_TYPE, taskContextOf, taskSlug } from "../lib/session-task"
 import { ownThresholds } from "../lib/session-thresholds"
@@ -371,21 +371,36 @@ export function recentSessions(
 }
 
 /**
- * A flat session row's text in columns: `slug  namespace  description`,
- * label, slug and namespace padded to the given widths.
+ * A flat session row's text in columns: `slug  task  [label]  namespace`,
+ * each padded to the given widths. The task column is empty without an
+ * active task.
  */
 export function sessionColumns(
   t: Theme,
   context: ContextRow,
-  description: string,
-  widths: { label: number; slug: number; scope: number },
-  label?: string,
+  widths: { slug: number; task: number; label: number; scope: number },
+  session: Pick<SessionRow, "task" | "label">,
   current = false,
 ): string {
-  const tag = widths.label
-    ? truncateToWidth(label ? t.fg("error", `[${label}]`) : "", widths.label, "…", true) + " "
-    : ""
-  const slug = truncateToWidth(context.slug, widths.slug, "…", true)
-  const scope = truncateToWidth(context.scope, widths.scope, "…", true)
-  return tag + (current ? t.fg("accent", slug) : slug) + "  " + t.fg("dim", scope) + "  " + description
+  const col = (text: string, width: number) => (width ? truncateToWidth(text, width, "…", true) + "  " : "")
+  const slug = col(context.slug, widths.slug)
+  return (
+    (current ? t.fg("accent", slug) : slug) +
+    col(session.task ? taskSlug(session.task) : "", widths.task) +
+    (widths.label ? col(session.label ? t.fg("error", `[${session.label}]`) : "", widths.label) : "") +
+    t.fg("dim", truncateToWidth(context.scope, widths.scope, "…"))
+  )
+}
+
+/** Column widths for a set of session rows, each capped; empty columns are 0. */
+export function columnWidths(
+  rows: { context: ContextRow; session: Pick<SessionRow, "task" | "label"> }[],
+): { slug: number; task: number; label: number; scope: number } {
+  const widest = (texts: string[], cap: number) => Math.min(cap, Math.max(0, ...texts.map((x) => visibleWidth(x))))
+  return {
+    slug: widest(rows.map((r) => r.context.slug), 28),
+    task: widest(rows.map((r) => (r.session.task ? taskSlug(r.session.task) : "")), 28),
+    label: widest(rows.map((r) => (r.session.label ? `[${r.session.label}]` : "")), 14),
+    scope: widest(rows.map((r) => r.context.scope), 24),
+  }
 }

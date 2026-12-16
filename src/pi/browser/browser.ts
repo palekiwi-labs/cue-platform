@@ -69,6 +69,7 @@ import {
   groupSessions,
   NO_CONTEXT,
   sessionColumns,
+  columnWidths,
   taskText,
   type SessionListRow,
   type SessionRow,
@@ -288,7 +289,7 @@ export class CueBrowser implements Component {
   private previewCache: { key: string; lines: string[] } | undefined
   private busy = false
   private target: Target
-  private showPreview = true
+  private showPreview = false
   /** View kinds whose preview sits below the list; alt+l toggles the current one. */
   private stacked = new Set<string>(["activity", "log"])
   private wizard: Wizard | undefined
@@ -319,7 +320,7 @@ export class CueBrowser implements Component {
   /** Contexts view lists archived contexts too. */
   private showArchived = false
   /** alt+s: only the repository's own scope (cue --scope repo). */
-  private repoScope = false
+  private repoScope = true
 
   constructor(
     private tui: TUI,
@@ -1915,10 +1916,7 @@ export class CueBrowser implements Component {
       return m ? " " + t.fg("dim", m) : ""
     }
     const nameWidth = Math.max(10, width - 12)
-    const widest = (pick: (c: ContextRow) => string, cap: number) =>
-      Math.min(cap, Math.max(1, ...rows.map((r) => visibleWidth(pick(r.context)))))
-    const labelWidth = Math.max(0, ...rows.map((r) => (r.kind === "session" && r.session.label ? visibleWidth(r.session.label) + 2 : 0)))
-    const widths = { label: Math.min(14, labelWidth), slug: widest((c) => c.slug, 28), scope: widest((c) => c.scope, 24) }
+    const widths = columnWidths(rows.flatMap((r) => (r.kind === "session" ? [r] : [])))
     const [a, b] = this.window(rows.length, v.selected, height)
     const out: string[] = []
     for (let i = a; i < b; i++) {
@@ -1939,7 +1937,7 @@ export class CueBrowser implements Component {
         const task = taskText(s.task)
         const lead = s.path === current ? t.fg("accent", task) : s.task ? task : t.fg("dim", task)
         name = flat
-          ? "  " + sessionColumns(t, r.context, s.description, widths, s.label, s.path === current)
+          ? "  " + sessionColumns(t, r.context, widths, s, s.path === current)
           : "    " + lead + t.fg("dim", ` | ${s.description}`) + label(s) + cwdTag(s)
         tail = s
       }

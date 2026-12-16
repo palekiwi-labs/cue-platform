@@ -26,15 +26,15 @@ describe("headerLines", () => {
       { session: s("loose", 1000 - 7200), context: syntheticContext("") },
     ], 3, 1000)
     expect(lines.some((l) => l.includes("ctrl+r to resume"))).toBe(true)
-    expect(lines).toContain("    2m  [idea] inbox         o/r  welcome")
-    expect(lines).toContain("    2h         (no context)       loose")
+    expect(lines).toContain("    2m  inbox         [idea]  o/r")
+    expect(lines).toContain("    2h  (no context)          ")
   })
 
   test("slug, namespace and description are columns", () => {
     const lines = headerLines(t, 80, rev, [
       { session: s("inbox", 1000 - 60), context: syntheticContext("o/r/inbox") },
     ], 3, 1000)
-    expect(lines).toContain("    1m  inbox  o/r  inbox")
+    expect(lines).toContain("    1m  inbox  o/r")
   })
 
   test("narrow terminals get the one-line logo", () => {
