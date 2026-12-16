@@ -372,17 +372,19 @@ export function recentSessions(
 
 /**
  * A flat session row's text in columns: `slug  namespace  description`,
- * slug and namespace padded to the given widths; the label leads.
+ * label, slug and namespace padded to the given widths.
  */
 export function sessionColumns(
   t: Theme,
   context: ContextRow,
   description: string,
-  widths: { slug: number; scope: number },
+  widths: { label: number; slug: number; scope: number },
   label?: string,
   current = false,
 ): string {
-  const tag = label ? t.fg("error", `[${truncateToWidth(label, 12, "…")}]`) + " " : ""
+  const tag = widths.label
+    ? truncateToWidth(label ? t.fg("error", `[${label}]`) : "", widths.label, "…", true) + " "
+    : ""
   const slug = truncateToWidth(context.slug, widths.slug, "…", true)
   const scope = truncateToWidth(context.scope, widths.scope, "…", true)
   return tag + (current ? t.fg("accent", slug) : slug) + "  " + t.fg("dim", scope) + "  " + description

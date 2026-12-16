@@ -1917,7 +1917,8 @@ export class CueBrowser implements Component {
     const nameWidth = Math.max(10, width - 12)
     const widest = (pick: (c: ContextRow) => string, cap: number) =>
       Math.min(cap, Math.max(1, ...rows.map((r) => visibleWidth(pick(r.context)))))
-    const widths = { slug: widest((c) => c.slug, 28), scope: widest((c) => c.scope, 24) }
+    const labelWidth = Math.max(0, ...rows.map((r) => (r.kind === "session" && r.session.label ? visibleWidth(r.session.label) + 2 : 0)))
+    const widths = { label: Math.min(14, labelWidth), slug: widest((c) => c.slug, 28), scope: widest((c) => c.scope, 24) }
     const [a, b] = this.window(rows.length, v.selected, height)
     const out: string[] = []
     for (let i = a; i < b; i++) {
@@ -1938,7 +1939,7 @@ export class CueBrowser implements Component {
         const task = taskText(s.task)
         const lead = s.path === current ? t.fg("accent", task) : s.task ? task : t.fg("dim", task)
         name = flat
-          ? "  " + sessionColumns(t, r.context, s.description, widths, s.label, s.path === current) + cwdTag(s)
+          ? "  " + sessionColumns(t, r.context, s.description, widths, s.label, s.path === current)
           : "    " + lead + t.fg("dim", ` | ${s.description}`) + label(s) + cwdTag(s)
         tail = s
       }

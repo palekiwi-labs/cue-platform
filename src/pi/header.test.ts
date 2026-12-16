@@ -27,7 +27,7 @@ describe("headerLines", () => {
     ], 3, 1000)
     expect(lines.some((l) => l.includes("ctrl+r to resume"))).toBe(true)
     expect(lines).toContain("    2m  [idea] inbox         o/r  welcome")
-    expect(lines).toContain("    2h  (no context)       loose")
+    expect(lines).toContain("    2h         (no context)       loose")
   })
 
   test("slug, namespace and description are columns", () => {
