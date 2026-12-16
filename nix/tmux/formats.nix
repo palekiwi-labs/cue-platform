@@ -13,7 +13,7 @@ rec {
   stationLabel = "#[fg=colour4#,nodim#,bold]◉#[default] #W";
   windowLabel = " #{?@pi_state,${piMark}${piLabel},#{?#{==:#W,station},${stationLabel},#I: #W}} ";
 
-  ctxPart = "#{?@pi_context,#[fg=colour7]ctx:#[fg=colour15]#{@pi_context}#[default] ,}";
+  ctxPart = "#{?@pi_context,#[fg=colour7]#{s|[^/]*$||:@pi_context}#[fg=colour15]#{s|.*/||:@pi_context}#[default] ,}";
   gitPart = "#[align=left]#(${statusBranch} #{?@pi_workdir,#{q:@pi_workdir},#{q:pane_current_path}})";
   cuePart = "#{?@pi_context,#[align=right]${ctxPart}}";
   detailRow = "${gitPart}${cuePart}";

@@ -5,10 +5,11 @@
  */
 
 import { calculateContextTokens, type Theme } from "@earendil-works/pi-coding-agent"
-import { truncateToWidth } from "@earendil-works/pi-tui"
+import { truncateToWidth, visibleWidth } from "@earendil-works/pi-tui"
 import type { SaturationLevel, Thresholds } from "../lib/context-usage"
 import { SESSION_TASK_TYPE, taskContextOf, taskSlug } from "../lib/session-task"
 import { ownThresholds } from "../lib/session-thresholds"
+import { clip } from "./context-list"
 import { ALL_TIME_DAYS, type ContextRow } from "./model"
 
 const CUE_CONTEXT_TYPE = "cue-context"
@@ -371,21 +372,43 @@ export function recentSessions(
 }
 
 /**
- * A flat session row's text: `context / task | description [label]`;
- * the task is left out when none is active, and the description is
- * dropped when it repeats the context.
+ * A flat session row's text in columns: `slug  task  [label]  namespace`,
+ * each padded to the given widths. The task column is empty without an
+ * active task. Text is cut before styling so no ANSI reset ends the
+ * row's selection background early.
  */
-export function sessionHeadline(
+export function sessionColumns(
   t: Theme,
-  where: string,
-  description: string,
-  label?: string,
+  context: ContextRow,
+  widths: { slug: number; task: number; label: number; scope: number },
+  session: Pick<SessionRow, "task" | "label">,
   current = false,
-  task?: string,
 ): string {
-  const tag = label ? " " + t.fg("error", `[${truncateToWidth(label, 12, "…")}]`) : ""
-  const style = (s: string) => (current ? t.fg("accent", s) : s)
-  if (task) where = `${where} / ${taskSlug(task)}`
-  if (description === where) return style(where) + tag
-  return style(where) + t.fg("dim", ` | ${description}`) + tag
+  const col = (text: string, width: number, style?: (s: string) => string) =>
+    width ? (style ? style(clip(text, width).trimEnd()) + " ".repeat(Math.max(0, width - visibleWidth(clip(text, width).trimEnd()))) : clip(text, width)) + "  " : ""
+  const slugStyle = current ? (s: string) => t.fg("accent", s) : undefined
+  return (
+    col(context.slug, widths.slug, slugStyle) +
+    col(session.task ? taskSlug(session.task) : "", widths.task) +
+    col(session.label ? `[${session.label}]` : "", widths.label, (s) => (s ? t.fg("error", s) : s)) +
+    t.fg("dim", clip(context.scope, widths.scope).trimEnd())
+  )
+}
+
+/**
+ * Column widths for a set of session rows, in a row `width` wide: each
+ * column is capped at a share of the width; empty columns are 0.
+ */
+export function columnWidths(
+  rows: { context: ContextRow; session: Pick<SessionRow, "task" | "label"> }[],
+  width: number,
+): { slug: number; task: number; label: number; scope: number } {
+  const widest = (texts: string[], share: number) =>
+    Math.min(Math.max(10, Math.floor(width * share)), Math.max(0, ...texts.map((x) => visibleWidth(x))))
+  return {
+    slug: widest(rows.map((r) => r.context.slug), 0.3),
+    task: widest(rows.map((r) => (r.session.task ? taskSlug(r.session.task) : "")), 0.3),
+    label: widest(rows.map((r) => (r.session.label ? `[${r.session.label}]` : "")), 0.12),
+    scope: widest(rows.map((r) => r.context.scope), 0.25),
+  }
 }

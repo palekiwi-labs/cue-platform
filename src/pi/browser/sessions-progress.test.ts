@@ -12,7 +12,7 @@ test("sessions view renders partial rows while the load runs", async () => {
   const now = Math.floor(Date.now() / 1000)
   const contexts = parseContextTree(JSON.stringify({ roots: [{ context: "c", scope: "o/r", children: [] }] }))
   const row = (description: string): SessionRow =>
-    ({ path: `/${description}`, cwd: "/w", address: "o/r/c", description, tokens: null, modified: now })
+    ({ path: `/${description}`, cwd: "/w", address: `o/r/${description}`, description, tokens: null, modified: now })
   let progress: SessionRowsProgress | undefined
   let finish: (rows: SessionRow[]) => void = () => {}
   let loads = 0
@@ -32,7 +32,6 @@ test("sessions view renders partial rows while the load runs", async () => {
   const theme = { fg: (_: string, s: string) => s, bg: (_: string, s: string) => s, bold: (s: string) => s } as unknown as Theme
   const kb = new TuiKeybindingsManager(TUI_KEYBINDINGS) as KeybindingsManager
   const browser = new CueBrowser(tui, theme, kb, deps, () => {}, { view: "sessions" }, "here")
-  browser.handleInput("\x1bp")
   const text = () => browser.render(160).join("\n")
   await tick()
   expect(text()).toContain("loading…")

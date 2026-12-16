@@ -21,7 +21,7 @@ const pad = (s: string, w: number): string => truncateToWidth(s, w, "…", true)
  * Pad or cut to `w` columns. Unlike truncateToWidth it emits no ANSI
  * reset when cutting, so a row's selection background survives.
  */
-const clip = (s: string, w: number): string => {
+export const clip = (s: string, w: number): string => {
   if (w <= 0) return ""
   const sw = visibleWidth(s)
   if (sw <= w) return s + " ".repeat(w - sw)

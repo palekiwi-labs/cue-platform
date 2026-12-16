@@ -20,21 +20,21 @@ describe("headerLines", () => {
   })
   const rev = { hash: "abc1234", branch: "main", dirty: false }
 
-  test("rows show age, context or dash, description and label", () => {
+  test("rows show age, label, slug, namespace and description", () => {
     const lines = headerLines(t, 80, rev, [
       { session: s("welcome", 1000 - 120, "idea"), context: syntheticContext("o/r/inbox") },
       { session: s("loose", 1000 - 7200), context: syntheticContext("") },
     ], 3, 1000)
     expect(lines.some((l) => l.includes("ctrl+r to resume"))).toBe(true)
-    expect(lines).toContain("    2m  inbox | welcome [idea]")
-    expect(lines).toContain("    2h  - | loose")
+    expect(lines).toContain("    2m  inbox         [idea]  o/r")
+    expect(lines).toContain("    2h  (no context)          ")
   })
 
-  test("a description equal to the context shows once", () => {
+  test("slug, namespace and description are columns", () => {
     const lines = headerLines(t, 80, rev, [
       { session: s("inbox", 1000 - 60), context: syntheticContext("o/r/inbox") },
     ], 3, 1000)
-    expect(lines).toContain("    1m  inbox")
+    expect(lines).toContain("    1m  inbox  o/r")
   })
 
   test("narrow terminals get the one-line logo", () => {
