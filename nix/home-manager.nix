@@ -375,6 +375,14 @@ in
       default = true;
     };
 
+    hooks.storeCommit.enable = lib.mkEnableOption "the cue hook that commits a context in the store's git repo after each log entry" // {
+      default = true;
+    };
+
+    hooks.logCompaction.enable = lib.mkEnableOption "the cue hook that starts background log compaction when a context's log grows past the threshold" // {
+      default = true;
+    };
+
     pi = {
       agentDir = mkOption {
         type = types.str;
@@ -487,6 +495,16 @@ in
           source = ../hooks/nats-publish;
           executable = true;
         };
+      })
+      (lib.mkIf cfg.hooks.storeCommit.enable {
+        xdg.configFile."cue/hooks/log_entry_add.d/20-store-commit" = {
+          source = ../hooks/store-commit;
+          executable = true;
+        };
+      })
+      (lib.mkIf cfg.hooks.logCompaction.enable {
+        xdg.configFile."cue/hooks/log_entry_add.d/30-log-compaction".source =
+          lib.getExe flakePackages.cue-log-compaction;
       })
       (lib.mkIf (cfg.pi.settings != { }) {
         home.activation.cuePlatformPiSettings =

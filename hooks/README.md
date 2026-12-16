@@ -51,3 +51,28 @@ Watch the traffic:
 Test against a running server (`$CUE_NATS_URL`):
 
     tests/nats-publish.sh
+
+## store-commit
+
+Runs on `log_entry_add` only. When the store is the top of its own git
+repository, it stages and commits the logged context's directory as
+`<context address>: <log title>`. Other changes in the store are left
+alone; a store that is not a git top level, or a context with nothing to
+commit, is skipped. Never pushes. A busy `index.lock` is retried with
+backoff. Requires `bash`, `jq` and `git`.
+
+Installed by home-manager as `hooks/log_entry_add.d/20-store-commit`
+(`programs.cue-platform.hooks.storeCommit.enable`).
+
+## log compaction
+
+`cue-log-compaction` (nix package, source `src/pi/compaction/hook.ts`)
+runs on `log_entry_add`. When the context's live log is above the
+compaction threshold, it starts the compaction pipeline as a detached
+process and returns at once; the pipeline runs the `compactor` agent
+through `cue-agent` and writes its output to `pipeline.log` in a run
+directory under `$XDG_CACHE_HOME/cue/compaction/`. Requires `cue` and
+`cue-agent` on PATH.
+
+Installed by home-manager as `hooks/log_entry_add.d/30-log-compaction`
+(`programs.cue-platform.hooks.logCompaction.enable`).

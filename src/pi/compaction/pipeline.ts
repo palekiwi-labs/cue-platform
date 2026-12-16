@@ -10,11 +10,8 @@ import { type CompactionLimits, DEFAULT_LIMITS } from "./split"
 
 /**
  * Background compaction of one context's log: lock, prepare, compactor
- * agent, finalize, release. Runs as a detached process spawned by the
- * trigger (see trigger.ts), so it has no pi ctx; activity is recorded
- * with `cue activity add` directly.
- *
- * Usage: pipeline.ts <store> <address> <run-dir>
+ * agent, finalize, release. Runs as a detached process started by the
+ * cue hook (see hook.ts); activity is recorded with `cue activity add`.
  */
 
 export const AGENT = "compactor"
@@ -135,7 +132,7 @@ function run(cmd: string, argv: string[], stdin?: string): Promise<{ code: numbe
 }
 
 /** Run the compactor through `cue-agent run - --json` and read its receipt. */
-async function cueAgent(prompt: string, cwd: string): Promise<AgentResult> {
+export async function cueAgent(prompt: string, cwd: string): Promise<AgentResult> {
   const spec = { tasks: [withAgentName({ agent: AGENT, prompt, cwd })] }
   const r = await run("cue-agent", ["run", "-", "--json"], JSON.stringify(spec))
   let receipt: { runs?: { outcome: string; response: string; error: string | null; run_path: string }[] }
@@ -152,7 +149,7 @@ async function cueAgent(prompt: string, cwd: string): Promise<AgentResult> {
   return { ok: true, text: one.response }
 }
 
-function cueRecorder(store: string, address: string) {
+export function cueRecorder(store: string, address: string) {
   return async (kind: CompactionKind, details: Record<string, unknown>) => {
     const argv = ["activity", "add", "--store", store, "--context", address, "--kind", kind, "--details", JSON.stringify(details), "--harness", "pi"]
     try {
@@ -162,21 +159,4 @@ function cueRecorder(store: string, address: string) {
       console.error(`activity ${kind} not recorded: ${(err as Error).message}`)
     }
   }
-}
-
-if (import.meta.main) {
-  // Set by the trigger so pi's binary runs this file as bun; children
-  // (cue-agent spawning pi) must not inherit it.
-  delete process.env.BUN_BE_BUN
-  const [store, address, runDir] = process.argv.slice(2)
-  if (!store || !address || !runDir) {
-    console.error("usage: pipeline.ts <store> <address> <run-dir>")
-    process.exit(2)
-  }
-  const outcome = await runPipeline(
-    { store, address, runDir },
-    { runAgent: cueAgent, record: cueRecorder(store, address) },
-  )
-  console.log(`${new Date().toISOString()} compaction ${outcome}`)
-  process.exit(outcome === "failed" ? 1 : 0)
 }

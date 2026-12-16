@@ -2,7 +2,6 @@ import type { ExtensionAPI } from "@earendil-works/pi-coding-agent"
 import { registerAcuityListener } from "./acuity"
 import { registerAgentBash } from "./agent-actor"
 import { registerActivityRecording } from "./lib/activity"
-import { registerCompactionTrigger } from "./compaction/trigger"
 import { registerContextCurrentCommand } from "./commands/context-current"
 import { registerCueBrowser } from "./commands/cue-browser"
 import { registerContextInjectCommand } from "./commands/context-inject"
@@ -30,7 +29,6 @@ import { registerWelcomeHeader } from "./header"
 import { registerSessionLabel } from "./session-label"
 import { registerSessionEnv } from "./session-env"
 import { registerSessionWorkdir } from "./session-workdir"
-import { registerStoreCommit } from "./store-commit"
 import { registerCueSkillInjection } from "./skill-injection"
 import { registerInjectionRenderer } from "./injection-render"
 import { registerResponseStyle } from "./response-style"
@@ -101,8 +99,6 @@ export default function cuePlatform(pi: ExtensionAPI): void {
   registerThresholdsCommand(pi)
   registerAcuityListener(pi)
   registerActivityRecording(pi)
-  registerCompactionTrigger(pi)
-  registerStoreCommit(pi)
   registerFooter(pi, thresholdsOf)
   registerTmuxLevel(pi, thresholdsOf)
   registerWelcomeHeader(pi)
