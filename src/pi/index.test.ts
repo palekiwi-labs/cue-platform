@@ -4,7 +4,6 @@ import type {
   ExtensionToolContext,
   ToolDefinition,
 } from "@earendil-works/pi-coding-agent"
-import { tmpdir } from "node:os"
 import cuePlugins from "./index"
 
 interface ExecCall {
@@ -69,14 +68,6 @@ function fakeCtx(usage?: { tokens: number | null } | null): ExtensionToolContext
   } as unknown as ExtensionToolContext
 }
 
-function toolByName(name: string): ToolDefinition<any> {
-  const { pi, tools } = makeMockPi()
-  cuePlugins(pi)
-  const t = tools.find((x) => x.name === name)
-  if (!t) throw new Error(`tool ${name} not registered`)
-  return t
-}
-
 async function runTool(
   name: string,
   args: Record<string, unknown>,
@@ -107,219 +98,16 @@ describe("cuePlugins registration", () => {
     cuePlugins(pi)
     expect(tools.map((t) => t.name).sort()).toEqual([
       "bash",
-      "cue-add",
-      "cue-context",
       "cue-context-explore",
       "cue-context-usage",
       "cue-handover",
-      "cue-log",
-      "cue-plan",
-      "cue-recall",
-      "cue-review",
       "cue-session-link",
       "cue-session-task",
-      "cue-task",
       "delegate",
       "delegate-status",
       "save-branch-diff",
       "workdir",
     ])
-  })
-})
-
-describe("argv mapping", () => {
-  test("cue-add: add argv with context, frontmatter, type, file, filename", async () => {
-    const { execCalls } = await runTool("cue-add", {
-      type: "note",
-      filename: "ideas/auth.md",
-      content: "body",
-      context: "auth",
-      frontmatter: { refs: ["a", "b"], status: "open" },
-    })
-    const { command, args, cwd, env } = execCalls[0]!
-    expect(command).toBe("cue")
-    expect(cwd).toBe("/work")
-    expect(env).toEqual({ CUE_ACTOR: "agent", CUE_TOOL_CALL_ID: "id" })
-    expect(args[0]).toBe("add")
-    expect(args).toContain("--context")
-    expect(args[args.indexOf("--context") + 1]).toBe("auth")
-    expect(args.filter((a) => a === "refs=a").length).toBe(1)
-    expect(args.filter((a) => a === "refs=b").length).toBe(1)
-    expect(args).toContain("status=open")
-    expect(args).not.toContain("--task")
-    expect(args).not.toContain("--root")
-    expect(args.slice(args.indexOf("--type"))).toEqual([
-      "--type",
-      "note",
-      "--file",
-      expect.stringMatching(/^\/.*\.md$/),
-      "ideas/auth.md",
-    ])
-  })
-
-  test("cue-add: type defaults to spec; dir and store pass through", async () => {
-    const { execCalls } = await runTool("cue-add", {
-      filename: "f.md",
-      content: "c",
-      context: "ctx",
-      dir: "/elsewhere",
-      store: "/mnt/store",
-    })
-    const args = execCalls[0].args
-    expect(args).toContain("--dir")
-    expect(args[args.indexOf("--dir") + 1]).toBe("/elsewhere")
-    expect(args).toContain("--store")
-    expect(args[args.indexOf("--store") + 1]).toBe("/mnt/store")
-    expect(args[args.indexOf("--type") + 1]).toBe("spec")
-  })
-
-  test("cue-context: context create argv with option flags and name last", async () => {
-    const { execCalls } = await runTool("cue-context", {
-      name: "auth-redesign",
-      title: "Auth Redesign",
-      kind: "work",
-      mode: "build",
-      description: "Rework auth",
-      parent: "palekiwi/palekiwi/platform",
-      refs: ["x/y", "z/w"],
-    })
-    const { command, args } = execCalls[0]!
-    expect(command).toBe("cue")
-    expect(args).toEqual([
-      "context",
-      "create",
-      "--title",
-      "Auth Redesign",
-      "--kind",
-      "work",
-      "--mode",
-      "build",
-      "--description",
-      "Rework auth",
-      "--parent",
-      "palekiwi/palekiwi/platform",
-      "--ref",
-      "x/y",
-      "--ref",
-      "z/w",
-      "auth-redesign",
-    ])
-  })
-
-  test("cue-log: log add argv with context and json temp file", async () => {
-    const { execCalls, result } = await runTool("cue-log", {
-      title: "T",
-      trace: "scope/ctx/trace/h.md",
-      found: ["f1"],
-      decided: ["d1"],
-      open: ["o1"],
-      context: "ctx",
-    })
-    const { command, args } = execCalls[0]!
-    expect(command).toBe("cue")
-    expect(args.slice(0, 2)).toEqual(["log", "add"])
-    expect(args[args.indexOf("--context") + 1]).toBe("ctx")
-    expect(args.slice(args.indexOf("--file"))).toEqual([
-      "--file",
-      expect.stringMatching(/^\/.*\.json$/),
-    ])
-    expect(result.content[0].text).toContain("Logged milestone: T")
-  })
-
-  test("cue-log: absent arrays are dropped from the json payload", async () => {
-    const { execCalls } = await runTool("cue-log", {
-      title: "T",
-      context: "ctx",
-    })
-    // Only one cue invocation; payload correctness is enforced by cue's
-    // reader, here we assert the argv shape stayed minimal.
-    expect(execCalls).toHaveLength(1)
-  })
-
-  test("cue-log: appends context note when usage is known", async () => {
-    const { result } = await runTool(
-      "cue-log",
-      { title: "T", context: "ctx" },
-      fakeCtx({ tokens: 150_000 }),
-    )
-    expect(result.content[0].text).toContain("hard saturation limit")
-  })
-
-  test("cue-plan: add argv with plan type and status/refs/parent frontmatter", async () => {
-    const { execCalls } = await runTool("cue-plan", {
-      filename: "lane-a.md",
-      content: "steps",
-      parent: "scope/ctx/task/t.md",
-      refs: ["r1"],
-      context: "ctx",
-    })
-    const args = execCalls[0].args
-    expect(args[0]).toBe("add")
-    expect(args).toContain("status=open")
-    expect(args).toContain("refs=r1")
-    expect(args).toContain("parent=scope/ctx/task/t.md")
-    expect(args[args.indexOf("--type") + 1]).toBe("plan")
-    expect(args[args.length - 1]).toBe("lane-a.md")
-  })
-
-  test("cue-task: add argv with task type, title/status/priority frontmatter, no board flags", async () => {
-    const { execCalls } = await runTool("cue-task", {
-      filename: "auth-login.md",
-      content: "goal",
-      title: "Auth login",
-      priority: "high",
-      parent: "scope/ctx",
-      context: "ctx",
-    })
-    const args = execCalls[0].args
-    expect(args[0]).toBe("add")
-    expect(args).toContain("title=Auth login")
-    expect(args).toContain("status=open")
-    expect(args).toContain("priority=high")
-    expect(args).toContain("parent=scope/ctx")
-    expect(args).not.toContain("--task")
-    expect(args).not.toContain("--root")
-    expect(args[args.indexOf("--type") + 1]).toBe("task")
-    expect(args.some((a: string) => a.startsWith("kind="))).toBe(false)
-  })
-
-  test("cue-task: passes kind as frontmatter", async () => {
-    const { execCalls } = await runTool("cue-task", {
-      filename: "spike.md",
-      content: "goal",
-      title: "Spike",
-      kind: "research",
-      context: "ctx",
-    })
-    expect(execCalls[0].args).toContain("kind=research")
-  })
-
-  test("cue-review: valid object posts add with review type and metadata flags", async () => {
-    const { execCalls } = await runTool("cue-review", {
-      content: '{"findings": []}',
-      filename: "findings.json",
-      metadata: { reviewers: ["a", "b"], run: "r1" },
-      context: "ctx",
-    })
-    const args = execCalls[0].args
-    expect(args[0]).toBe("add")
-    expect(args).toContain("reviewers=a")
-    expect(args).toContain("reviewers=b")
-    expect(args).toContain("run=r1")
-    expect(args[args.indexOf("--type") + 1]).toBe("review")
-    expect(args[args.indexOf("--file") + 1]).toMatch(/\.json$/)
-  })
-
-  test("cue-review: rejects non-object json before cue runs", async () => {
-    await expect(
-      runTool("cue-review", { content: "[1,2]", filename: "f.json", context: "ctx" }),
-    ).rejects.toThrow(/JSON object/)
-  })
-
-  test("cue-review: rejects invalid json before cue runs", async () => {
-    await expect(
-      runTool("cue-review", { content: "{nope", filename: "f.json", context: "ctx" }),
-    ).rejects.toThrow(/valid JSON/)
   })
 })
 
@@ -405,22 +193,5 @@ describe("cue-context-usage", () => {
   test("missing getContextUsage reports unavailable", async () => {
     const { result } = await runTool("cue-context-usage", {}, fakeCtx(null))
     expect(result.content[0].text).toContain("unavailable")
-  })
-})
-
-describe("failure propagation", () => {
-  test("tools throw cue's stderr on non-zero exit", async () => {
-    const { pi, tools } = makeMockPi(() => ({ stdout: "", stderr: "Error: boom", code: 1 }))
-    cuePlugins(pi)
-    const add = tools.find((t) => t.name === "cue-add")!
-    await expect(
-      add.execute(
-        "id",
-        { type: "spec", filename: "f.md", content: "c", context: "x" } as any,
-        undefined,
-        undefined,
-        fakeCtx(),
-      ),
-    ).rejects.toThrow(/boom/)
   })
 })
