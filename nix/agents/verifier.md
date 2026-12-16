@@ -55,8 +55,9 @@ Legacy input metadata may be read, but is not authoritative provenance.
 1. Assemble the JSON below. Include refuted findings with their verdict
    (they are not deleted, so the reasoning is preserved) but set their
    `status` to `dismissed` and `dismiss_reason` to the refutation.
-2. Save it with the `cue-review` tool using the exact `filename` and
-   `context` from your prompt. There is no default context; if none was
+2. Save it with `cue add -t review --context <context> <filename>`, the
+   JSON on stdin through a quoted heredoc (`<<'EOF'`), using the exact
+   `filename` and `context` from your prompt. There is no default context; if none was
    given, report that and stop.
 3. Reply with one concise line: the saved artifact path and the counts of
    verified, refuted, and unconfirmable findings. Do not repeat the JSON.

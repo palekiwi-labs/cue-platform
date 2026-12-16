@@ -202,7 +202,7 @@ let
       tools = readOnlyTools ++ [ "delegate" ];
     };
     reviewer = {
-      description = "Code diff reviewer without edits. Reviews a saved branch diff with adversarial, diff-anchored analysis; saves findings JSON via cue-review.";
+      description = "Code diff reviewer without edits. Reviews a saved branch diff with adversarial, diff-anchored analysis; saves findings JSON with cue add.";
       models = [
         "opus"
         "neon"
@@ -210,46 +210,43 @@ let
         "glm"
       ];
       systemPromptFile = ./agents/reviewer.md;
-      tools = readOnlyTools ++ [
-        "cue-review"
-        "delegate"
-      ];
+      tools = readOnlyTools ++ [ "delegate" ];
     };
     merger = {
-      description = "Merges findings from several code diff reviewers into one deduplicated candidate list for verification; saves JSON via cue-review. Does not verify. Read-only.";
+      description = "Merges findings from several code diff reviewers into one deduplicated candidate list for verification; saves JSON with cue add. Does not verify. Read-only.";
       models = [
         "opus"
         "glm"
         "hydrogen"
       ];
       systemPromptFile = ./agents/merger.md;
-      tools = readOnlyTools ++ [ "cue-review" ];
+      tools = readOnlyTools;
     };
     verifier = {
-      description = "Consolidates reviewer findings across models and verifies each against source (verified/refuted/unconfirmable); saves one findings JSON via cue-review. Read-only.";
+      description = "Consolidates reviewer findings across models and verifies each against source (verified/refuted/unconfirmable); saves one findings JSON with cue add. Read-only.";
       models = [
         "opus"
         "neon"
         "glm"
       ];
       systemPromptFile = ./agents/verifier.md;
-      tools = readOnlyTools ++ [ "cue-review" ];
+      tools = readOnlyTools;
     };
     unslop = {
-      description = "Lightweight AI-slop reviewer: loads the unslop skill, checks added lines against the slop registry, saves findings JSON via cue-review. Read-only.";
+      description = "Lightweight AI-slop reviewer: loads the unslop skill, checks added lines against the slop registry, saves findings JSON with cue add. Read-only.";
       models = [
         "flash-lite"
         "hydrogen"
         "glm"
       ];
       systemPromptFile = ./agents/unslop.md;
-      tools = readOnlyTools ++ [ "cue-review" ];
+      tools = readOnlyTools;
     };
     readability = {
-      description = "Readability and maintainability reviewer and comment sentinel: flags misleading names, dead code, obscure structure, wrong comments, and recommends targeted comments where highly advised. Saves findings JSON via cue-review. Read-only.";
+      description = "Readability and maintainability reviewer and comment sentinel: flags misleading names, dead code, obscure structure, wrong comments, and recommends targeted comments where highly advised. Saves findings JSON with cue add. Read-only.";
       models = [ "haiku" ];
       systemPromptFile = ./agents/readability.md;
-      tools = readOnlyTools ++ [ "cue-review" ];
+      tools = readOnlyTools;
     };
     builder = {
       description = "General-purpose build agent: writes code and scripts, runs commands and tests, calls APIs, saves cue artifacts. Use for implementation work the read-only agents cannot do.";
@@ -262,8 +259,6 @@ let
       tools = readOnlyTools ++ [
         "edit"
         "write"
-        "cue-add"
-        "cue-log"
       ];
     };
     compactor = {

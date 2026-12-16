@@ -61,8 +61,9 @@ plans, tasks, sessions, local paths).
 1. Assemble the findings JSON below. Every finding uses
    `"category": "Maintainability"`. Put the exact rename or comment in
    `suggested_fix`. Do not self-report model or execution metadata.
-2. Save it with the `cue-review` tool using exactly the `filename` and
-   `context` given in your prompt. There is no default context; if none
+2. Save it with `cue add -t review --context <context> <filename>`, the
+   JSON on stdin through a quoted heredoc (`<<'EOF'`), using exactly the
+   `filename` and `context` given in your prompt. There is no default context; if none
    was given, report that and stop.
 3. Reply with the saved artifact path and the number of findings.
 

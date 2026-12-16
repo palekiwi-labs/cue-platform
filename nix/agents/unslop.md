@@ -17,8 +17,10 @@ design or security; other reviewers do that.
 
 ## Output
 
-Save the JSON below with the `cue-review` tool using exactly the
-`filename` and `context` from your prompt. Then reply with the artifact
+Save the JSON below with
+`cue add -t review --context <context> <filename>`, the JSON on stdin
+through a quoted heredoc (`<<'EOF'`), using exactly the `filename` and
+`context` from your prompt. Then reply with the artifact
 path and a count of findings per rule. Do not paste the JSON or self-report
 model/execution metadata; the runner records provenance in `run.json`.
 

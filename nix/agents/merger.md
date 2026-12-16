@@ -46,8 +46,10 @@ Legacy input metadata may be read, but is not authoritative provenance.
 
 ## Output & Persistence Contract
 
-Save the JSON below with the `cue-review` tool using exactly the
-`filename` and `context` from your prompt. There is no default context; if
+Save the JSON below with
+`cue add -t review --context <context> <filename>`, the JSON on stdin
+through a quoted heredoc (`<<'EOF'`), using exactly the `filename` and
+`context` from your prompt. There is no default context; if
 none was given, report that and stop. Reply with one line: the saved path,
 the number of input findings, and the number of candidates.
 
