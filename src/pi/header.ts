@@ -67,7 +67,7 @@ export function headerLines(
   out.push(fit(title + " ".repeat(gap) + hint))
   if (!recent) out.push("  " + t.fg("dim", "loading…"))
   else if (recent.length === 0) out.push("  " + t.fg("dim", "no recent sessions"))
-  const widths = columnWidths(recent ?? [])
+  const widths = columnWidths(recent ?? [], width - 8)
   for (const { session: s, context } of recent ?? []) {
     const age = t.fg("muted", relativeAge(s.modified, now).padStart(4))
     out.push(fit(`  ${age}  ${sessionColumns(t, context, widths, s)}`))

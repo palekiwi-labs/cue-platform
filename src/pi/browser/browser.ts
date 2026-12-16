@@ -41,7 +41,7 @@ import { entryAddress, entryLink, fmtStamp, type LogEntry, logPreview, tracePath
 import { ActionMenu, actionMenuWidth, ACTIONS_KEY, type MenuSection } from "./action-menu"
 import { type Setting, SETTINGS_KEY, SettingsForm, settingsWidth } from "./settings-menu"
 import { type Binding, findBinding, helpWidth, HELP_KEYS, hintText, type KeyGroup, KeyHelp } from "./keymap"
-import { contextLine, shownContexts, slugWidthFor, treeRows } from "./context-list"
+import { clip as cutRow, contextLine, shownContexts, slugWidthFor, treeRows } from "./context-list"
 import {
   ancestorsOf,
   artifactFilename,
@@ -1916,7 +1916,7 @@ export class CueBrowser implements Component {
       return m ? " " + t.fg("dim", m) : ""
     }
     const nameWidth = Math.max(10, width - 12)
-    const widths = columnWidths(rows.flatMap((r) => (r.kind === "session" ? [r] : [])))
+    const widths = columnWidths(rows.flatMap((r) => (r.kind === "session" ? [r] : [])), nameWidth)
     const [a, b] = this.window(rows.length, v.selected, height)
     const out: string[] = []
     for (let i = a; i < b; i++) {
@@ -1941,7 +1941,7 @@ export class CueBrowser implements Component {
           : "    " + lead + t.fg("dim", ` | ${s.description}`) + label(s) + cwdTag(s)
         tail = s
       }
-      const line = pad(`${pad(name, nameWidth)} ${right(tail)}`, width)
+      const line = cutRow(`${cutRow(name, nameWidth)} ${right(tail)}`, width)
       out.push(sel ? t.bg("selectedBg", line) : line)
     }
     return out
