@@ -7,14 +7,6 @@ import type { Theme } from "../prs/ui"
 import { fuzzyFilter, sliceByColumn, truncateToWidth, visibleWidth } from "@earendil-works/pi-tui"
 import { collapseTree, type ContextRow, filterRecent, relativeAge, sortFlatContexts, treePrefix } from "./model"
 
-export const MODE_COLOR: Record<string, Parameters<Theme["fg"]>[0]> = {
-  research: "accent",
-  design: "warning",
-  build: "success",
-  review: "error",
-  learn: "muted",
-}
-
 const pad = (s: string, w: number): string => truncateToWidth(s, w, "…", true)
 
 /**
@@ -81,7 +73,7 @@ export interface ContextLineOpts {
   width: number
 }
 
-/** One context row: pin, tree and slug, age, mode, title. */
+/** One context row: pin, tree and slug, age, title. */
 export function contextLine(t: Theme, r: ContextRow, o: ContextLineOpts): string {
   const pin = r.pinned ? t.fg("warning", "*") : " "
   // Cut the plain slug before styling: cutting styled text would reset
@@ -94,13 +86,9 @@ export function contextLine(t: Theme, r: ContextRow, o: ContextLineOpts): string
   const tone = o.tones?.get(r.address)
   const styled = r.address === o.here ? t.fg("accent", slug) : tone ? t.fg(tone, slug) : r.ancestorOnly || r.archivedAt !== null ? t.fg("dim", slug) : slug
   const name = clip(t.fg("dim", prefix) + styled + t.fg("dim", marker), slugW)
-  const mode = r.archivedAt !== null
-    ? t.fg("dim", "ARCHIVED")
-    : r.mode
-    ? t.fg(MODE_COLOR[r.mode] ?? "muted", pad(r.mode.toUpperCase(), 8))
-    : t.fg("dim", pad("—", 8))
+  const archived = r.archivedAt !== null ? `${t.fg("dim", "ARCHIVED")} ` : ""
   const age = t.fg("muted", relativeAge(r.lastLoggedAt, o.now).padStart(4))
   // Cross-repo lists show the scope in place of the title, as cue.nvim does.
   const rest = o.mixed ? t.fg("muted", r.scope) : t.fg("muted", r.title)
-  return clip(`${pin} ${name} ${age} ${mode} ${rest}`, o.width)
+  return clip(`${pin} ${name} ${age} ${archived}${rest}`, o.width)
 }

@@ -88,7 +88,7 @@ describe("exploreContext", () => {
     store = await mkdtemp(join(tmpdir(), "cue-explore-"))
     fake = {
       contexts: [
-        { scope: "o/r", context: "demo", title: "Demo", kind: "work", mode: "build",
+        { scope: "o/r", context: "demo", title: "Demo", kind: "work",
           parent: "o/r/root", refs: ["x/y/other", "o/r/root/spec/index.md"] },
         { scope: "o/r", context: "root", title: "Root", kind: "coord" },
         { scope: "x/y", context: "other", title: "Other scope", kind: "reference" },
