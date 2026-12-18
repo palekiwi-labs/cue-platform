@@ -69,19 +69,19 @@ Bounded priority classification on tasks:
 `priority: critical|high|normal|low`. Priority is the only scheduling field.
 Contexts carry no priority field.
 
-### `kind:` and `mode:`
+### `kind:`
 
-Context-level fields on `context.md`, not artifact fields:
+On a context, `kind: work|coord|reference` says what ends it (archival
+policy):
 
-- `kind: work|coord|reference` says what ends a context (archival policy):
-  - `work`: terminates when its goal is met. Moves through modes.
-  - `coord`: terminates when its children terminate. Standing arrangement
-    across child contexts or repositories.
-  - `reference`: never terminates. An entity: a codebase, a person, a
-    domain. It goes cold; it does not complete.
-- `mode: research|design|build|review|learn` is an advisory default for the
-  behavioural contract a session in that context adopts (see "Session Mode"
-  below).
+- `work`: terminates when its goal is met.
+- `coord`: terminates when its children terminate. Standing arrangement
+  across child contexts or repositories.
+- `reference`: never terminates. An entity: a codebase, a person, a
+  domain. It goes cold; it does not complete.
+
+On a task, `kind: research|design|build|review|learn` says what sort of
+work it is and selects the session skill (see "Session Kind" below).
 
 ### Contexts Carry No Status
 
@@ -227,7 +227,7 @@ Because cue has no default or fallback context, a new piece of work begins by
 creating its context first:
 
 ```bash
-cue context create <slug> --title "Title" --kind work --mode design \
+cue context create <slug> --title "Title" --kind work \
   --parent <scope>/<parent-context>
 ```
 
@@ -300,11 +300,10 @@ the session; its context is the task's context.
 - `$CUE_TASK` carries the active task address to shell commands, so
   hooks and scripts can correlate their events with the task.
 
-## Session Mode (`mode:`)
+## Session Kind (task `kind:`)
 
-A session's behavioural contract comes from its **mode**, not from the task
-it is working on. Mode is a property of the session; the context carries an
-advisory default in its `mode:` field.
+A session's behavioural contract comes from the **kind** of its active task.
+Contexts carry no mode.
 
 - **`research`**: Exploration & feasibility analysis.
 - **`design`**: Specification, blueprinting & context setup.
@@ -312,19 +311,15 @@ advisory default in its `mode:` field.
 - **`review`**: Code review & evaluation trace generation.
 - **`learn`**: Tutoring & capability growth for the user.
 
-Each mode has a corresponding skill carrying its behavioural contract,
+Each kind has a corresponding skill carrying its behavioural contract,
 expected outputs, and completion rule: `cue-research`, `cue-design`,
 `cue-build`, `cue-review`, `cue-learn`.
 
-Resolve the mode in this order and load the matching skill:
+Resolve the kind in this order and load the matching skill:
 
 1. An explicit instruction from the operator for this session.
-2. The active context's `mode:` field (`cue status` prints it).
-3. Otherwise infer it from the work at hand and say which mode was assumed.
-
-The context's `kind:` (`work|coord|reference`) selects no skill. It says what
-ends the context, which is an archival question rather than a behavioural
-one.
+2. The active task's `kind:` field.
+3. Otherwise infer it from the work at hand and say which kind was assumed.
 
 ### `spec` (WHY)
 
@@ -388,7 +383,7 @@ Tracks step-by-step progress using GFM checkboxes (`- [ ]` / `- [x]`).
 - **Metadata changes**: Change frontmatter fields with `cue update`, never by
   editing the file. It covers `title`, `status`, `priority`, `parent` and
   `refs` on tasks, plans and notes, and `title`, `description`, `kind`,
-  `mode`, `parent` and `refs` on contexts (3-segment address). Several flags
+  `parent` and `refs` on contexts (3-segment address). Several flags
   in one call are applied as one atomic write:
 
       cue update <scope>/<context>/task/<name>.md --status complete
@@ -548,7 +543,7 @@ them (e.g. from the artifact browser).
 
 - **DO** use YAML frontmatter as the single source of truth for metadata (`status`, `priority`, `kind`, `parent`, `refs`).
 - **DO** set `status` to `complete` with `cue update` when all plan/task criteria are met.
-- **DO** change `title`, `status`, `priority`, `parent`, `refs` (and context `description`, `kind`, `mode`) only through `cue update`.
+- **DO** change `title`, `status`, `priority`, `parent`, `refs` (and context `description`, `kind`) only through `cue update`.
 - **DON'T** edit frontmatter by hand (`edit`, `sed`); hand edits skip validation and emit no events.
 - **DO** delete artifacts with `cue delete`, never `rm` in the store; close abandoned work instead of deleting it.
 - **DO** prefer harness-specific integration tools (`cue-*`) over shell CLI commands when creating artifacts.

@@ -1,7 +1,7 @@
 ---
 name: cue-build
 description: |
-  Use when the session mode is build, or when executing an implementation
+  Use when the active task kind is build, or when executing an implementation
   plan.
 ---
 
@@ -28,5 +28,5 @@ Implementation outcomes are verified against the agreed specification (`spec/ind
 - Implement the requested scope only. Capture out-of-scope discoveries as
   `note` or `task` artifacts.
 
-<!-- Placeholder. Extend with behavioural guidance as this mode is
+<!-- Placeholder. Extend with behavioural guidance as this kind is
 exercised in practice. -->

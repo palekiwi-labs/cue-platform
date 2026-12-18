@@ -1,7 +1,7 @@
 ---
 name: cue-research
 description: |
-  Use when the session mode is research, or when performing technical
+  Use when the active task kind is research, or when performing technical
   exploration and investigation in any session.
 ---
 
