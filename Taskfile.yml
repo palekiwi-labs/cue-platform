@@ -1,0 +1,11 @@
+version: "3"
+
+tasks:
+  station:
+    desc: Build and run station from a checkout (DIR=<worktree>, default this one)
+    vars:
+      DIR: '{{.DIR | default .ROOT_DIR}}'
+    dir: '{{.DIR}}'
+    cmds:
+      - '{{.DIR}}/station/bin/station-dev {{.CLI_ARGS}}'
+    interactive: true
