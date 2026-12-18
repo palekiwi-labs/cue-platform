@@ -336,6 +336,27 @@ test("C toggles the sidebar back to files and esc returns to the diff", () => {
   assert.match(screen(v), /enter lines/);
 });
 
+test("left folds a directory in the files tree and right unfolds it", () => {
+  const { v } = view();
+  keys(v, "\t");
+  assert.match(screen(v), /▾ src\//);
+  keys(v, "k");
+  keys(v, "\x1b[D");
+  assert.match(screen(v), /▸ src\//);
+  assert.doesNotMatch(screen(v), /│[^│\n]*a\.ts/);
+  keys(v, "j", "\r");
+  assert.match(screen(v), /b\.txt/);
+  keys(v, "\t", "\x1b[A", "\x1b[C");
+  assert.match(screen(v), /▾ src\//);
+  assert.match(screen(v), /│[^│\n]*a\.ts/);
+});
+
+test("left on a file moves to its directory", () => {
+  const { v } = view();
+  keys(v, "\t", "\x1b[D", "\x1b[D");
+  assert.match(screen(v), /▸ src\//);
+});
+
 test("S in the navigator submits every listed draft and clears them", () => {
   const { v, submitted, comments } = view({
     schema: "station/comments@1",

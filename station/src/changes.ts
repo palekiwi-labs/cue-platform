@@ -1,6 +1,6 @@
 import { randomUUID } from "node:crypto";
 import { type Component, matchesKey, stripTerminalSequences, truncateToWidth, visibleWidth, wrapTextWithAnsi } from "@earendil-works/pi-tui";
-import { buildTree, middleTruncate, treeOrder, type TreeRow } from "./file-tree.js";
+import { buildTree, dirsOf, middleTruncate, parentRow, treeOrder, visibleRows, type TreeRow } from "./file-tree.js";
 import type { Packet, PacketChunk, PacketFile } from "./packet.js";
 import { type Highlights, untab } from "./highlight.js";
 import type { DiffRoundComment } from "./round.js";
@@ -185,7 +185,8 @@ export class ChangesView implements Component {
     comments: CommentState;
   } | null = null;
   private readonly pane: CommentsPane;
-  private fileCursor = 0;
+  private sideKey = "f:0";
+  private readonly collapsed = new Set<string>();
   private lastHeight = 20;
 
   constructor(opts: ChangesOptions) {
@@ -258,7 +259,7 @@ export class ChangesView implements Component {
       : this.stops.findIndex((s) => this.packet.files[s.file]?.path === path);
     this.cursor = Math.max(0, stop);
     this.refold();
-    this.fileCursor = this.current().file;
+    this.syncSideCursor();
     this.reveal();
   }
 
@@ -879,7 +880,7 @@ export class ChangesView implements Component {
   private showFiles(): void {
     if (this.sideMode !== "files") this.sidebarOffset = 0;
     this.sideMode = "files";
-    this.fileCursor = this.current().file;
+    this.syncSideCursor();
   }
 
   private deleteComment(): void {
@@ -990,27 +991,77 @@ export class ChangesView implements Component {
     }
   }
 
+  private visibleTree(): TreeRow[] {
+    return visibleRows(this.tree, this.collapsed);
+  }
+
+  private syncSideCursor(): void {
+    const file = this.current().file;
+    for (const dir of dirsOf(this.tree, file)) this.collapsed.delete(dir);
+    this.sideKey = `f:${file}`;
+  }
+
+  private sideRow(rows: TreeRow[]): number {
+    return Math.max(0, rows.findIndex((r) => rowKey(r) === this.sideKey));
+  }
+
+  private moveSide(rows: TreeRow[], to: number): void {
+    const row = rows[Math.max(0, Math.min(rows.length - 1, to))];
+    if (row !== undefined) this.sideKey = rowKey(row);
+  }
+
+  private foldSide(rows: TreeRow[]): void {
+    const i = this.sideRow(rows);
+    const row = rows[i];
+    if (row?.kind === "dir" && !this.collapsed.has(row.path)) {
+      this.collapsed.add(row.path);
+      return;
+    }
+    const p = parentRow(rows, i);
+    if (p >= 0) this.moveSide(rows, p);
+  }
+
+  private openSide(rows: TreeRow[], jump: boolean): void {
+    const i = this.sideRow(rows);
+    const row = rows[i];
+    if (row === undefined) return;
+    if (row.kind === "dir") {
+      if (this.collapsed.has(row.path)) this.collapsed.delete(row.path);
+      else this.moveSide(rows, i + 1);
+      return;
+    }
+    if (!jump) return;
+    this.jumpFile(row.index);
+    this.sideFocus = false;
+  }
+
   private handleFilesInput(data: string): void {
-    const n = this.packet.files.length;
+    const rows = this.visibleTree();
     switch (data) {
       case "j":
       case "\x1b[B":
-        this.fileCursor = Math.min(n - 1, this.fileCursor + 1);
+        this.moveSide(rows, this.sideRow(rows) + 1);
         return;
       case "k":
       case "\x1b[A":
-        this.fileCursor = Math.max(0, this.fileCursor - 1);
+        this.moveSide(rows, this.sideRow(rows) - 1);
         return;
       case "g":
-        this.fileCursor = 0;
+        this.moveSide(rows, 0);
         return;
       case "G":
-        this.fileCursor = n - 1;
+        this.moveSide(rows, rows.length - 1);
+        return;
+      case "h":
+      case "\x1b[D":
+        this.foldSide(rows);
+        return;
+      case "\x1b[C":
+        this.openSide(rows, false);
         return;
       case "\r":
       case "l":
-        this.jumpFile(this.fileCursor);
-        this.sideFocus = false;
+        this.openSide(rows, true);
         return;
       case "\t":
         this.sideFocus = false;
@@ -1169,7 +1220,7 @@ export class ChangesView implements Component {
         }
         this.sidebar = true;
         this.sideFocus = true;
-        this.fileCursor = this.current().file;
+        this.syncSideCursor();
         return;
       case "e":
         this.open();
@@ -1294,34 +1345,49 @@ export class ChangesView implements Component {
     const label = this.sideFocus ? C.accent : C.text;
     out.push(C.barBg + fit(` ${label}${BOLD}Files${RESET}${C.barBg} ${C.dim}${files.length}`, w) + RESET);
     const listH = height - 1;
-    const cur = this.sideFocus ? this.fileCursor : this.current().file;
-    const curRow = Math.max(0, this.tree.findIndex((r) => r.kind === "file" && r.index === cur));
+    const rows = this.visibleTree();
+    const curRow = this.sideFocus ? this.sideRow(rows) : this.currentFileRow(rows);
     let top = curRow;
-    while (top > 0 && this.tree[top - 1]?.kind === "dir") top--;
+    if (rows[curRow]?.kind === "file") while (top > 0 && rows[top - 1]?.kind === "dir") top--;
     if (top < this.sidebarOffset) this.sidebarOffset = top;
     if (curRow >= this.sidebarOffset + listH) this.sidebarOffset = curRow - listH + 1;
-    for (let r = this.sidebarOffset; r < this.tree.length && out.length < height; r++) {
-      const row = this.tree[r] as TreeRow;
+    for (let r = this.sidebarOffset; r < rows.length && out.length < height; r++) {
+      const row = rows[r] as TreeRow;
       const indent = "  ".repeat(row.depth);
+      const on = r === curRow;
+      const base = on ? C.selBg : "";
+      const marker = on ? `${C.accent}▎` : " ";
       if (row.kind === "dir") {
-        const nameW = Math.max(4, w - 2 - indent.length);
-        out.push(fit(`  ${indent}${C.dim}${middleTruncate(`${row.name}/`, nameW)}`, w) + RESET);
+        const folded = this.collapsed.has(row.path);
+        const nameW = Math.max(4, w - 4 - indent.length);
+        const style = on ? `${C.text}${BOLD}` : C.dim;
+        const line = `${marker}${indent}${C.dim}${folded ? "▸" : "▾"} ${style}${middleTruncate(`${row.name}/`, nameW)}`;
+        out.push(base + fit(line, w) + RESET);
         continue;
       }
       const f = files[row.index] as PacketFile;
-      const on = row.index === cur;
       const counts = f.binary ? "bin" : `+${f.additions} -${f.deletions}`;
       const nameW = Math.max(4, w - 6 - indent.length - counts.length);
       const name = middleTruncate(row.name, nameW);
       const pad = " ".repeat(Math.max(1, w - 5 - indent.length - visibleWidth(name) - counts.length));
-      const base = on ? C.selBg : "";
-      const marker = on ? `${C.accent}▎` : " ";
       const pathStyle = on ? `${C.text}${BOLD}` : this.fileFolded(row.index) ? C.faint : C.text;
       const line = `${marker}${indent}${statusLetter(f)} ${pathStyle}${name}${RESET}${base}${pad}${C.dim}${counts}`;
       out.push(base + fit(line, w) + RESET);
     }
     while (out.length < height) out.push(" ".repeat(w));
     return out;
+  }
+
+  private currentFileRow(rows: TreeRow[]): number {
+    const file = this.current().file;
+    const at = rows.findIndex((r) => r.kind === "file" && r.index === file);
+    if (at >= 0) return at;
+    const dirs = new Set(dirsOf(this.tree, file));
+    let best = 0;
+    rows.forEach((r, i) => {
+      if (r.kind === "dir" && dirs.has(r.path)) best = i;
+    });
+    return best;
   }
 
   private renderCommitsPane(height: number, w: number): string[] {
@@ -1393,7 +1459,7 @@ export class ChangesView implements Component {
       : this.sideFocus && this.sideMode === "comments"
       ? ` ${k("j/k", "comment")}${k("enter", "jump")}${k("E/d", "edit/delete")}${k("S", "submit all")}${k("N", "files")}${k("tab/esc", "back to diff")}`
       : this.sideFocus
-      ? ` ${C.text}j/k${C.dim} file  ${C.text}enter${C.dim} jump  ${C.text}N${C.dim} comments  ${C.text}C${C.dim} commits  ${C.text}tab/esc${C.dim} back to diff`
+      ? ` ${C.text}j/k${C.dim} move  ${C.text}←/→${C.dim} fold/unfold  ${C.text}enter${C.dim} jump  ${C.text}N${C.dim} comments  ${C.text}C${C.dim} commits  ${C.text}tab/esc${C.dim} back to diff`
       : this.item !== null
       ? ` ${k("j/k", "line")}${k("V", this.anchor === null ? "range" : "end range")}${k("c", "comment")}${k("y", "copy loc")}${k("E/d", "edit/delete")}${k("e", "open")}${k("esc", this.anchor === null ? "chunks" : "clear range")}`
       : ` ${C.text}j/k${C.dim} chunk  ${C.text}enter${C.dim} lines  ${C.text}c${C.dim} comment  ${C.text}y${C.dim} copy loc  ${C.text}N${C.dim} comments  ${C.text}^↑/^↓${C.dim} file  ${C.text}space${C.dim} fold  ${C.text}f${C.dim} ${this.focus ? "unfocus" : "focus"}  ${C.text}F${C.dim} fold file  ${this.opts.onRefresh === undefined ? "" : `${C.text}R${C.dim} refresh  `}${C.text}t${C.dim} top  ${C.text}⇧↑/⇧↓${C.dim} scroll  ${C.text}tab${C.dim} files  ${C.text}T${C.dim} hide  ${C.text}e${C.dim} open  ${C.text}q${C.dim} ${this.opts.quitLabel ?? "quit"}`;
@@ -1416,4 +1482,8 @@ export function commitCells(c: Commit, authorW: number, subjectStyle: string): s
   const author = truncateToWidth(c.author, authorW, "…");
   const authorPad = " ".repeat(authorW - visibleWidth(author));
   return `${sha}  ${C.dim}${commitDate(c.time)}  ${author}${authorPad}  ${subjectStyle}${c.subject}`;
+}
+
+function rowKey(row: TreeRow): string {
+  return row.kind === "dir" ? `d:${row.path}` : `f:${row.index}`;
 }
