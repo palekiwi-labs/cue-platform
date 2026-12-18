@@ -15,7 +15,6 @@
 export function contextCreateFlags(args: {
   title?: string
   kind?: string
-  mode?: string
   description?: string
   parent?: string
   refs?: string[]
@@ -30,7 +29,6 @@ export function contextCreateFlags(args: {
 
   push("--title", args.title)
   push("--kind", args.kind)
-  push("--mode", args.mode)
   push("--description", args.description)
   push("--parent", args.parent)
 

@@ -30,23 +30,6 @@ const parameters = Type.Object({
         "done. Default: work.",
     }),
   ),
-  mode: Type.Optional(
-    Type.Union(
-      [
-        Type.Literal("research"),
-        Type.Literal("design"),
-        Type.Literal("build"),
-        Type.Literal("review"),
-        Type.Literal("learn"),
-      ],
-      {
-        description:
-          "Advisory default session mode, the behavioural contract a session " +
-          "in this context adopts. Advisory only: a single session may " +
-          "override it.",
-      },
-    ),
-  ),
   description: Type.Optional(
     Type.String({ description: "One-line description for listings." }),
   ),

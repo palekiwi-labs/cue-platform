@@ -189,7 +189,7 @@ def ensure-context [repo: path, slug: string, title: string, parent: any, strict
     }
   } else {
     let args = if $parent == null { [] } else { [--parent $parent] }
-    let created = (do { ^cue context create $slug --title $title --mode review -C $repo ...$args } | complete)
+    let created = (do { ^cue context create $slug --title $title -C $repo ...$args } | complete)
     if $created.exit_code != 0 { die $created.stderr }
     log $"created context ($slug)"
   }
