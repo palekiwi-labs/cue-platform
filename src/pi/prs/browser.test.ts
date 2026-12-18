@@ -439,8 +439,8 @@ describe("host actions", () => {
   })
 })
 
-const contextRow = (slug: string, mode: ContextRow["mode"] = null): ContextRow => ({
-  address: `o/r/${slug}`, scope: "o/r", slug, title: slug, mode, kind: "work", pinned: false,
+const contextRow = (slug: string): ContextRow => ({
+  address: `o/r/${slug}`, scope: "o/r", slug, title: slug, kind: "work", pinned: false,
   lastLoggedAt: Math.floor(Date.now() / 1000), createdAt: null, archivedAt: null, path: "",
   depth: 0, connectors: [], isLast: true,
 })
@@ -492,7 +492,7 @@ describe("PR conversation context selection", () => {
     })
 
     test(`${JSON.stringify(key)} selects an existing review context without creating or changing its mode`, async () => {
-      const rows = [contextRow("branch-2"), contextRow("review-branch-2", "review")]
+      const rows = [contextRow("branch-2"), contextRow("review-branch-2")]
       const before = structuredClone(rows)
       const s = conversations(rows)
       await tick()

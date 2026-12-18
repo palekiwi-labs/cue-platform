@@ -16,6 +16,7 @@ test("cue preview uses shifted arrows without changing selection", async () => {
   }, "here")
   const state = browser as unknown as { previewScroll: number; view?: { selected: number } }
   await Promise.resolve()
+  browser.handleInput("\x1bp")
   const selected = state.view?.selected
   browser.handleInput("\x1b[1;2B")
   expect(state.previewScroll).toBeGreaterThan(0)

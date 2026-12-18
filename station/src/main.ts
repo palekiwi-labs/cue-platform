@@ -10,7 +10,7 @@ import {
   TuiAltScreen,
 } from "@earendil-works/pi-tui";
 import { ChangesView, type ComposeRequest } from "./changes.js";
-import { run } from "./git.js";
+import { run, spawnAsync } from "./git.js";
 import { FindingsView, headInRepo, loadRun, loadSources } from "./findings.js";
 import { createNatsClient } from "../../src/nats/client.js";
 import { chooseFindingStatus } from "./finding-status.js";
@@ -29,7 +29,7 @@ import { walkthroughSaveCommand } from "./walkthrough-save.js";
 import { fromDemo, fromPr, fromRange, highlights, resolvePr, type PrSummary, prRepo, repoSlug, type Review } from "./source.js";
 import { commitPacket, listCommits } from "./commits.js";
 import { buildRound, ensureContext, osc52, reviewContext, type RoundComment, submitRound } from "./round.js";
-import { openChat } from "./chat.js";
+import { openChat, prChatTarget, worktreeSessionId } from "./chat.js";
 import {
   loadComments,
   loadFolds,
@@ -112,6 +112,7 @@ function changesView(
   quitLabel?: string,
   drafts = reviewDrafts(router, review),
   onRefreshed?: () => void,
+  onChat?: () => void,
 ): ChangesView {
   const refresh = review.refresh === undefined
     ? undefined
@@ -133,6 +134,7 @@ function changesView(
     onOpen: (file, line) => openEditor(router.tui, review.repoPath, file, line, review.packet.base_sha),
     drafts,
     onRefresh: refresh,
+    onChat,
     commits: () => listCommits(review.repoPath, review.packet.base_sha, review.packet.head_sha, review.pr !== null),
     onCommit: (sha) => {
       const packet = commitPacket(review.repoPath, sha);
@@ -350,9 +352,32 @@ function prTabs(
 async function startChat(router: Router, review: Review, pr: number, repo: string): Promise<void> {
   try {
     const context = await ensureContext(repo, `review-pr-${pr}`, `Review PR #${pr}`);
-    await openChat({ repoSlug: review.repo, pr, cwd: review.repoPath, context });
+    await openChat(prChatTarget(review.repo, pr, review.repoPath, context));
   } catch (e) {
     router.showPopup({ title: "chat", text: e instanceof Error ? e.message : String(e), error: true, footer: "any key" }, true);
+    router.tui.requestRender();
+  }
+}
+
+async function branchContextAddress(path: string, branch: string): Promise<string | null> {
+  let context: string;
+  try {
+    context = run(path, ["config", `branch.${branch}.cue-context`]).trim();
+  } catch {
+    return null;
+  }
+  if (context === "") return null;
+  const status = await spawnAsync("cue", ["status", "-C", path, "--context", context, "--json"], path);
+  return (JSON.parse(status) as { address: string }).address;
+}
+
+async function startWorktreeChat(router: Router, repo: string, row: WorktreeRow): Promise<void> {
+  try {
+    if (row.branch === null) throw new Error("pi needs a branch; this worktree is detached");
+    const context = await branchContextAddress(row.path, row.branch);
+    await openChat({ sessionId: worktreeSessionId(repo, row.branch), window: row.branch, cwd: row.path, context });
+  } catch (e) {
+    router.showPopup({ title: "chat", text: errText(e), error: true, footer: "any key" }, true);
     router.tui.requestRender();
   }
 }
@@ -479,7 +504,8 @@ function showPrs(repo: string): void {
   const loadWorktrees = (): WorktreeRow[] => worktreeRows(repo, listWorktrees(repo));
   const openWorktree = (row: WorktreeRow, sha?: string): void => {
     try {
-      const view = changesView(router, fromRange(row.path, undefined), toList, "back");
+      const view = changesView(router, fromRange(row.path, undefined), toList, "back", undefined, undefined,
+        () => void startWorktreeChat(router, repoSlug(repo), row));
       if (sha !== undefined) view.openCommit(sha);
       router.show(view);
     } catch (e) {

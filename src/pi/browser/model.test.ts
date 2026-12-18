@@ -18,7 +18,6 @@ const node = (context: string, extra: Record<string, unknown> = {}) => ({
   scope: "org/repo",
   title: context.toUpperCase(),
   kind: "work",
-  mode: "build",
   pinned: false,
   last_logged_at: 100,
   path: `/store/org/repo/${context}/context.md`,
@@ -31,14 +30,14 @@ describe("parseContextTree", () => {
     const json = JSON.stringify({
       roots: [
         node("a", { children: [node("b", { children: [node("c")] }), node("d")] }),
-        node("e", { pinned: true, mode: null, last_logged_at: null }),
+        node("e", { pinned: true, last_logged_at: null }),
       ],
     })
     const rows = parseContextTree(json)
     expect(rows.map((r) => r.slug)).toEqual(["a", "b", "c", "d", "e"])
     expect(rows.map(treePrefix)).toEqual(["", "├─", "│ └─", "└─", ""])
     expect(rows[0]!.address).toBe("org/repo/a")
-    expect(rows[4]!).toMatchObject({ pinned: true, mode: null, lastLoggedAt: null })
+    expect(rows[4]!).toMatchObject({ pinned: true, lastLoggedAt: null })
   })
 
   test("reads archived_at", () => {

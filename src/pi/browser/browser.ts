@@ -41,7 +41,7 @@ import { entryAddress, entryLink, fmtStamp, type LogEntry, logPreview, tracePath
 import { ActionMenu, actionMenuWidth, ACTIONS_KEY, type MenuSection } from "./action-menu"
 import { type Setting, SETTINGS_KEY, SettingsForm, settingsWidth } from "./settings-menu"
 import { type Binding, findBinding, helpWidth, HELP_KEYS, hintText, type KeyGroup, KeyHelp } from "./keymap"
-import { contextLine, shownContexts, slugWidthFor, treeRows } from "./context-list"
+import { clip as cutRow, contextLine, shownContexts, slugWidthFor, treeRows } from "./context-list"
 import {
   ancestorsOf,
   artifactFilename,
@@ -68,7 +68,8 @@ import {
   contextGroups,
   groupSessions,
   NO_CONTEXT,
-  sessionHeadline,
+  sessionColumns,
+  columnWidths,
   taskText,
   type SessionListRow,
   type SessionRow,
@@ -288,7 +289,7 @@ export class CueBrowser implements Component {
   private previewCache: { key: string; lines: string[] } | undefined
   private busy = false
   private target: Target
-  private showPreview = true
+  private showPreview = false
   /** View kinds whose preview sits below the list; alt+l toggles the current one. */
   private stacked = new Set<string>(["activity", "log"])
   private wizard: Wizard | undefined
@@ -319,7 +320,7 @@ export class CueBrowser implements Component {
   /** Contexts view lists archived contexts too. */
   private showArchived = false
   /** alt+s: only the repository's own scope (cue --scope repo). */
-  private repoScope = false
+  private repoScope = true
 
   constructor(
     private tui: TUI,
@@ -607,7 +608,7 @@ export class CueBrowser implements Component {
       const labeled = v.sessions.filter((s) => s.label !== undefined)
       return flat(v.query.trim() === "" ? labeled : this.matchSessions(v, labeled))
     }
-    const orphans = this.recencyDays === ALL_TIME_DAYS && !v.context
+    const orphans = (this.recencyDays === ALL_TIME_DAYS || this.repoScope) && !v.context
     if (this.sessionsFlat && v.query.trim() === "") {
       // Newest first across contexts; recent keeps the window by session time.
       const since = this.recencyDays === ALL_TIME_DAYS ? -Infinity : this.now() - this.recencyDays * 86400
@@ -1915,6 +1916,7 @@ export class CueBrowser implements Component {
       return m ? " " + t.fg("dim", m) : ""
     }
     const nameWidth = Math.max(10, width - 12)
+    const widths = columnWidths(rows.flatMap((r) => (r.kind === "session" ? [r] : [])), nameWidth)
     const [a, b] = this.window(rows.length, v.selected, height)
     const out: string[] = []
     for (let i = a; i < b; i++) {
@@ -1935,11 +1937,11 @@ export class CueBrowser implements Component {
         const task = taskText(s.task)
         const lead = s.path === current ? t.fg("accent", task) : s.task ? task : t.fg("dim", task)
         name = flat
-          ? "  " + sessionHeadline(t, r.context.slug, s.description, s.label, s.path === current, s.task) + cwdTag(s)
+          ? "  " + sessionColumns(t, r.context, widths, s, s.path === current)
           : "    " + lead + t.fg("dim", ` | ${s.description}`) + label(s) + cwdTag(s)
         tail = s
       }
-      const line = pad(`${pad(name, nameWidth)} ${right(tail)}`, width)
+      const line = cutRow(`${cutRow(name, nameWidth)} ${right(tail)}`, width)
       out.push(sel ? t.bg("selectedBg", line) : line)
     }
     return out

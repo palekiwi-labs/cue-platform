@@ -16,7 +16,6 @@ const INJECTION = [
   "<identity>",
   "address: o/r/demo",
   "kind: work",
-  "mode: design",
   "</identity>",
   "",
   "Read an artifact at /s/<address>.",
@@ -40,11 +39,10 @@ const INJECTION = [
 ].join("\n")
 
 describe("summarizeInjection", () => {
-  test("splits sections and reads address, kind and mode", () => {
+  test("splits sections and reads address and kind", () => {
     const s = summarizeInjection(INJECTION)
     expect(s.address).toBe("o/r/demo")
     expect(s.kind).toBe("work")
-    expect(s.mode).toBe("design")
     expect(s.sections.map((x) => x.label)).toEqual([
       "session", "identity", "log (2 of 5)", "tasks (2)", "hand-off", "note",
     ])
@@ -63,7 +61,7 @@ describe("collapsedLines", () => {
   test("header, totals with skill line, one row per section", () => {
     const s = summarizeInjection(INJECTION)
     const lines = collapsedLines(t, s, 9600)
-    expect(lines[0]).toBe("cue context  o/r/demo  work · design")
+    expect(lines[0]).toBe("cue context  o/r/demo  work")
     expect(lines[1]).toContain("cue skill in system prompt ~9.6k every turn")
     expect(lines).toHaveLength(2 + s.sections.length)
     expect(lines[2]).toMatch(/^ {2}session +\d+ {2}█/)

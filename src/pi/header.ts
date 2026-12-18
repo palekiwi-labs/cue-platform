@@ -4,7 +4,7 @@ import { fileURLToPath } from "node:url"
 import type { ExtensionAPI, ExtensionContext, Theme } from "@earendil-works/pi-coding-agent"
 import { truncateToWidth, visibleWidth } from "@earendil-works/pi-tui"
 import { parseContextTree, ALL_TIME_DAYS, RECENCY_STEPS, recencyIndex, relativeAge } from "./browser/model"
-import { NO_CONTEXT, recentSessions, sessionHeadline, type SessionRow } from "./browser/sessions"
+import { columnWidths, recentSessions, sessionColumns, type SessionRow } from "./browser/sessions"
 import type { ContextRow } from "./browser/model"
 import { loadSessions, SESSIONS_SHORTCUT, storedRecencyDays } from "./commands/cue-browser"
 import { cueBestEffort } from "./commands/common"
@@ -67,10 +67,10 @@ export function headerLines(
   out.push(fit(title + " ".repeat(gap) + hint))
   if (!recent) out.push("  " + t.fg("dim", "loading…"))
   else if (recent.length === 0) out.push("  " + t.fg("dim", "no recent sessions"))
+  const widths = columnWidths(recent ?? [], width - 8)
   for (const { session: s, context } of recent ?? []) {
     const age = t.fg("muted", relativeAge(s.modified, now).padStart(4))
-    const where = context.address === NO_CONTEXT ? "-" : context.slug
-    out.push(fit(`  ${age}  ${sessionHeadline(t, where, s.description, s.label, false, s.task)}`))
+    out.push(fit(`  ${age}  ${sessionColumns(t, context, widths, s)}`))
   }
   out.push("")
   return out

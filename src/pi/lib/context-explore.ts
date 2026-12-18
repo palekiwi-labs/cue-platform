@@ -20,7 +20,6 @@ interface ContextRecord {
   scope: string
   title?: string | null
   kind?: string | null
-  mode?: string | null
   description?: string | null
   archived_at?: number | null
   parent?: string | null
@@ -115,7 +114,6 @@ function identityBlock(
   const lines = [`address: ${address}`]
   if (self.title) lines.push(`title: ${self.title}`)
   if (self.kind) lines.push(`kind: ${self.kind}`)
-  if (self.mode) lines.push(`mode: ${self.mode}`)
   if (self.description) lines.push(`description: ${self.description}`)
   if (self.archived_at) lines.push("archived: yes")
   if (self.parent) lines.push("parent:", linkLine(self.parent, byAddress))

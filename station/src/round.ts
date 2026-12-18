@@ -109,7 +109,7 @@ export async function ensureContext(dir: string, context: string, title: string)
   try {
     status = await spawnAsync("cue", ["status", "-C", dir, "--context", context, "--json"], dir);
   } catch {
-    await spawnAsync("cue", ["context", "create", context, "--title", title, "--mode", "review", "-C", dir], dir);
+    await spawnAsync("cue", ["context", "create", context, "--title", title, "-C", dir], dir);
     status = await spawnAsync("cue", ["status", "-C", dir, "--context", context, "--json"], dir);
   }
   return (JSON.parse(status) as { address: string }).address;

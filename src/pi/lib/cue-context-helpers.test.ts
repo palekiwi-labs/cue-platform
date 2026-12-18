@@ -7,7 +7,6 @@ describe("contextCreateFlags", () => {
       contextCreateFlags({
         title: "Auth Redesign",
         kind: "work",
-        mode: "build",
         description: "Rework auth",
         parent: "palekiwi/palekiwi/platform",
       }),
@@ -16,8 +15,6 @@ describe("contextCreateFlags", () => {
       "Auth Redesign",
       "--kind",
       "work",
-      "--mode",
-      "build",
       "--description",
       "Rework auth",
       "--parent",

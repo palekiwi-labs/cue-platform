@@ -1,6 +1,6 @@
 import { readFileSync, statSync } from "node:fs"
 import { join } from "node:path"
-import { cueStoreRoot, parseFrontmatterField } from "./context-mode"
+import { cueStoreRoot, parseFrontmatterField } from "./store-fields"
 
 /** The kinds of work a task can be; they select the session's mode skill. */
 export const TASK_KINDS = ["research", "design", "build", "review", "learn"] as const

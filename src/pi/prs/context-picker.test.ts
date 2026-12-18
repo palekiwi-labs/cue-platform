@@ -6,7 +6,7 @@ import type { Pr } from "./model"
 import { type PickerResult, ContextPicker } from "./context-picker"
 
 const row = (slug: string, depth = 0): ContextRow => ({
-  address: `o/r/${slug}`, scope: "o/r", slug, title: slug, mode: null, kind: "work", pinned: false,
+  address: `o/r/${slug}`, scope: "o/r", slug, title: slug, kind: "work", pinned: false,
   lastLoggedAt: Math.floor(Date.now() / 1000), createdAt: null, archivedAt: null, path: "", depth, connectors: [], isLast: true,
 })
 

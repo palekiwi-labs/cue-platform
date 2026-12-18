@@ -45,7 +45,6 @@ async function setup(view: BrowserStart["view"] = "contexts", days = 30) {
     ? { view }
     : { view, context: { address: "o/r/fresh", slug: "fresh" } }
   const browser = new CueBrowser(tui, theme, kb, deps, () => {}, start, "here")
-  browser.handleInput("\x1bp")
   await new Promise(resolve => setTimeout(resolve, 0))
   return { browser, saved, resumed, artifactsOf, setTasks, newSessions, artifacts, text: () => browser.render(160).join("\n") }
 }
@@ -59,7 +58,7 @@ describe("CueBrowser alt+a artifacts", () => {
     await tick()
     expect(s.artifactsOf).toEqual(["o/r/old-context"])
     s.browser.handleInput("\x1b")
-    expect(s.text()).toContain("old-session")
+    expect(s.text()).toContain("old-context")
   })
 
   test("activity: artifacts replace activity, esc goes past both", async () => {
@@ -141,7 +140,7 @@ describe("CueBrowser recency", () => {
     })
   }
 
-  for (const [view, old] of [["contexts", "old-context"], ["activity", "old-activity"], ["log", "old-log"], ["sessions", "old-session"]] as const) {
+  for (const [view, old] of [["contexts", "old-context"], ["activity", "old-activity"], ["log", "old-log"], ["sessions", "old-context"]] as const) {
     test(`${view}: stored all-time shows old rows, narrowing hides them`, async () => {
       const s = await setup(view, 0)
       expect(s.text()).toContain("all-time")

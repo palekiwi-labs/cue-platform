@@ -1,7 +1,7 @@
 ---
 name: cue-review
 description: |
-  Review sessions and the cue-review CLI. Use when the session mode is
+  Review sessions and the cue-review CLI. Use when the active task kind is
   review, when the operator asks to review a PR or branch, start or check
   review runs, or discuss/triage review findings.
 ---
@@ -30,8 +30,8 @@ review artifacts.
 ## Lifecycle
 
 1. **Context**: PR reviews always use `<org>/<repo>/review-pr-<N>`;
-   other targets use `review-<branch-slug>` (`cue context create ...
-   --mode review`, or let cue-review create it). When you create it,
+   other targets use `review-<branch-slug>` (`cue context create ...`,
+   or let cue-review create it). When you create it,
    parent it under the context of the work being reviewed, or the
    scope's review root if that work has no context. Sessions reviewing
    that work link to it (`cue-session-link`). Never run

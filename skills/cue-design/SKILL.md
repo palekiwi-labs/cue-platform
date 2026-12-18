@@ -1,7 +1,7 @@
 ---
 name: cue-design
 description: |
-  Use when the session mode is design, when running a collaborative
+  Use when the active task kind is design, when running a collaborative
   design or specification session, or when the user asks to discuss and refine
   an idea before building it.
 ---

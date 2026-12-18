@@ -16,7 +16,6 @@ export interface InjectionSection {
 export interface InjectionSummary {
   address?: string
   kind?: string
-  mode?: string
   sections: InjectionSection[]
   total: number
 }
@@ -88,8 +87,7 @@ export function summarizeInjection(content: string): InjectionSummary {
     const body = lines.slice(i + 1, close).join("\n")
     if (tag === "identity") {
       summary.kind = /^kind: (.+)$/m.exec(body)?.[1]
-      summary.mode = /^mode: (.+)$/m.exec(body)?.[1]
-    }
+        }
     const block = lines.slice(i, close + 1).join("\n")
     sections.push({ label: sectionLabel(tag, open[2] ?? "", body), tokens: countTokens(block) })
     i = close
@@ -137,7 +135,7 @@ export function collapsedLines(
   summary: InjectionSummary,
   skillTokens: number | undefined,
 ): string[] {
-  const tags = [summary.kind, summary.mode].filter(Boolean).join(" · ")
+  const tags = summary.kind ?? ""
   const head =
     theme.fg("accent", theme.bold("cue context")) +
     (summary.address ? `  ${summary.address}` : "") +

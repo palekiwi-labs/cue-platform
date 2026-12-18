@@ -1,12 +1,16 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
-import { CHAT_OPTION, chatSessionDir, chatSessionId, findChatWindow, openChat, piCommand } from "../src/chat.js";
+import { CHAT_OPTION, chatSessionDir, chatSessionId, findChatWindow, openChat, piCommand, prChatTarget, worktreeSessionId } from "../src/chat.js";
 
-const target = { repoSlug: "Spabreaks/Spabreaks", pr: 42, cwd: "/r/worktrees/review/pr-42", context: "spabreaks/spabreaks/review-pr-42" };
+const target = prChatTarget("Spabreaks/Spabreaks", 42, "/r/worktrees/review/pr-42", "spabreaks/spabreaks/review-pr-42");
 
 test("session id is stable per repo and PR", () => {
   assert.equal(chatSessionId("Spabreaks/Spabreaks", 42), "station-spabreaks-spabreaks-pr-42");
   assert.equal(chatSessionId("a/b.c", 1), "station-a-b.c-pr-1");
+});
+
+test("worktree session id is stable per repo and branch", () => {
+  assert.equal(worktreeSessionId("Acme/Widgets", "feat/x"), "station-acme-widgets-branch-feat-x");
 });
 
 test("session dir lives under the pi agent dir", () => {
@@ -15,6 +19,7 @@ test("session dir lives under the pi agent dir", () => {
 
 test("pi command pins session dir, id and context", () => {
   assert.equal(piCommand("s", "/d", "a/b/c"), "pi --session-dir '/d' --session-id 's' --cue-inject 'a/b/c'");
+  assert.equal(piCommand("s", "/d", null), "pi --session-dir '/d' --session-id 's'");
 });
 
 test("finds the tagged window", () => {

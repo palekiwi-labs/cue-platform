@@ -3,9 +3,8 @@
 // - context shown as absolute tokens (same figure as cue-context-usage),
 //   coloured by the cue context-usage thresholds;
 // - up-arrow shows total input (input + cacheRead + cacheWrite).
-// The subscriptions and plan-usage statuses are right-aligned on the
+// The subscriptions status is right-aligned on the
 // second line; other statuses render left-aligned as in pi.
-import { execFile } from "node:child_process";
 import { isAbsolute, relative, resolve, sep } from "node:path";
 import { currentWorkdir } from "./lib/session-workdir";
 import { buildReport, type Thresholds } from "./lib/context-usage";
@@ -21,7 +20,6 @@ import type {
 } from "@earendil-works/pi-coding-agent";
 import { truncateToWidth, visibleWidth } from "@earendil-works/pi-tui";
 
-const RIGHT_STATUS_KEY = "plan-usage";
 // Session context and active task, shown right after the context tokens.
 const SESSION_KEY = "cue-session";
 
@@ -35,47 +33,6 @@ function formatTokens(count: number): string {
   if (count < 1000000) return `${Math.round(count / 1000)}k`;
   if (count < 10000000) return `${(count / 1000000).toFixed(1)}M`;
   return `${Math.round(count / 1000000)}M`;
-}
-
-const BRANCH_TTL_MS = 5000;
-
-export type BranchLookup = (dir: string) => Promise<string | undefined>;
-
-const gitBranch: BranchLookup = (dir) =>
-  new Promise((done) => {
-    execFile("git", ["-C", dir, "rev-parse", "--abbrev-ref", "HEAD"], { encoding: "utf8" }, (err, out) =>
-      done(err ? undefined : out.trim() || undefined),
-    );
-  });
-
-/**
- * Git branch of one directory at a time, looked up in the background.
- * `get` answers from the cache and starts a refresh when the directory
- * changed or the entry is older than the TTL; `onUpdate` fires when a
- * refresh changes the answer.
- */
-export function workdirBranchCache(
-  onUpdate: () => void,
-  lookup: BranchLookup = gitBranch,
-  now: () => number = Date.now,
-) {
-  let entry: { dir: string; at: number; branch: string | undefined } | undefined;
-  let pending: string | undefined;
-  return {
-    get(dir: string): string | undefined {
-      const fresh = entry?.dir === dir && now() - entry.at < BRANCH_TTL_MS;
-      if (!fresh && pending !== dir) {
-        pending = dir;
-        lookup(dir).then((branch) => {
-          if (pending === dir) pending = undefined;
-          const changed = entry?.dir !== dir || entry.branch !== branch;
-          entry = { dir, at: now(), branch };
-          if (changed) onUpdate();
-        });
-      }
-      return entry?.dir === dir ? entry.branch : undefined;
-    },
-  };
 }
 
 function formatCwd(cwd: string, home: string | undefined): string {
@@ -153,11 +110,9 @@ function joinLR(left: string, right: string, width: number): string {
 export function registerFooter(pi: ExtensionAPI, thresholds: (ctx: HasSession) => Thresholds): void {
   pi.on("session_start", (_event, ctx) => {
     if (!ctx.hasUI) return;
-    ctx.ui.setFooter((tui, theme, footerData) => {
-      const unsub = footerData.onBranchChange(() => tui.requestRender());
-      const workdirBranches = workdirBranchCache(() => tui.requestRender());
+    ctx.ui.setFooter((_tui, theme, footerData) => {
       return {
-        dispose: unsub,
+        dispose() {},
         invalidate() {},
         render(width: number): string[] {
           const { totals } = sessionTotals(ctx);
@@ -165,12 +120,9 @@ export function registerFooter(pi: ExtensionAPI, thresholds: (ctx: HasSession) =
           const model = ctx.model;
           const dim = (s: string) => theme.fg("dim", s);
 
-          // Line 1: workdir (branch)    ...    (provider) model • level
-          const anchor = ctx.sessionManager.getCwd();
-          const cwd = currentWorkdir(ctx);
-          let pwd = formatCwd(cwd, process.env.HOME);
-          const branch = cwd === anchor ? footerData.getGitBranch() : workdirBranches.get(cwd);
-          if (branch) pwd = `${pwd} (${branch})`;
+          // Line 1: tokens cost context statuses    ...    (provider) model • level
+          // Line 2: workdir    ...    subscriptions
+          const pwd = formatCwd(currentWorkdir(ctx), process.env.HOME);
 
           const modelName = model?.id || "no-model";
           let modelText = modelName;
@@ -186,14 +138,8 @@ export function registerFooter(pi: ExtensionAPI, thresholds: (ctx: HasSession) =
               : modelText;
           const statuses = footerData.getExtensionStatuses();
           const speaking = speechActive(statuses.get(SPEECH_STATUS_KEY));
-          const left1 = dim(pwd);
           const right1 = dim(withProvider);
-          const line1 =
-            visibleWidth(left1) + 2 + visibleWidth(right1) <= width
-              ? joinLR(left1, right1, width)
-              : joinLR(left1, dim(modelText), width);
 
-          // Line 2: tokens cost context statuses    ...    subscriptions plan-usage
           const totalIn = totals.input + totals.cacheRead + totals.cacheWrite;
           const tokenParts: string[] = [];
           if (totalIn) tokenParts.push(`↑${formatTokens(totalIn)}`);
@@ -214,7 +160,6 @@ export function registerFooter(pi: ExtensionAPI, thresholds: (ctx: HasSession) =
           const others = Array.from(statuses.entries())
             .filter(
               ([k]) =>
-                k !== RIGHT_STATUS_KEY &&
                 k !== SUBSCRIPTIONS_STATUS_KEY &&
                 k !== SPEECH_STATUS_KEY &&
                 k !== SESSION_KEY,
@@ -222,9 +167,7 @@ export function registerFooter(pi: ExtensionAPI, thresholds: (ctx: HasSession) =
             .sort(([a], [b]) => a.localeCompare(b))
             .map(([k, t]) => styleStatus(k, sanitizeStatusText(t), theme));
           const subs = statuses.get(SUBSCRIPTIONS_STATUS_KEY);
-          const right = [subs ? dim(sanitizeStatusText(subs)) : "", statuses.get(RIGHT_STATUS_KEY) ?? ""]
-            .filter(Boolean)
-            .join(" ");
+          const right = subs ? dim(sanitizeStatusText(subs)) : "";
 
           const build = (withCost: boolean) =>
             [
@@ -241,11 +184,15 @@ export function registerFooter(pi: ExtensionAPI, thresholds: (ctx: HasSession) =
               .filter(Boolean)
               .join(" ");
           // Drop cost first when narrow; it says little on a subscription.
-          let left = build(true);
-          if (right && visibleWidth(left) + 2 + visibleWidth(right) > width) {
-            left = build(false);
+          let left1 = build(true);
+          if (visibleWidth(left1) + 2 + visibleWidth(right1) > width) {
+            left1 = build(false);
           }
-          return [line1, joinLR(left, right, width)];
+          const line1 =
+            visibleWidth(left1) + 2 + visibleWidth(right1) <= width
+              ? joinLR(left1, right1, width)
+              : joinLR(left1, dim(modelText), width);
+          return [line1, joinLR(dim(pwd), right, width)];
         },
       };
     });

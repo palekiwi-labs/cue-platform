@@ -1,5 +1,5 @@
 export type TreeRow =
-  | { kind: "dir"; depth: number; name: string }
+  | { kind: "dir"; depth: number; name: string; path: string }
   | { kind: "file"; depth: number; name: string; index: number };
 
 interface Dir {
@@ -33,7 +33,7 @@ export function buildTree(paths: string[]): TreeRow[] {
     dir.files.push({ name, index });
   });
   const rows: TreeRow[] = [];
-  const walk = (dir: Dir, depth: number): void => {
+  const walk = (dir: Dir, depth: number, prefix: string): void => {
     for (const key of [...dir.dirs.keys()].sort(byName)) {
       let name = key;
       let sub = dir.dirs.get(key) as Dir;
@@ -42,15 +42,44 @@ export function buildTree(paths: string[]): TreeRow[] {
         name = `${name}/${childName}`;
         sub = child;
       }
-      rows.push({ kind: "dir", depth, name });
-      walk(sub, depth + 1);
+      const path = `${prefix}${name}`;
+      rows.push({ kind: "dir", depth, name, path });
+      walk(sub, depth + 1, `${path}/`);
     }
     for (const f of [...dir.files].sort((a, b) => byName(a.name, b.name))) {
       rows.push({ kind: "file", depth, name: f.name, index: f.index });
     }
   };
-  walk(root, 0);
+  walk(root, 0, "");
   return rows;
+}
+
+/** Returns the rows left visible when the directories whose paths are in collapsed are folded. */
+export function visibleRows(rows: TreeRow[], collapsed: ReadonlySet<string>): TreeRow[] {
+  const out: TreeRow[] = [];
+  let hideBelow = -1;
+  for (const row of rows) {
+    if (hideBelow >= 0 && row.depth > hideBelow) continue;
+    hideBelow = -1;
+    out.push(row);
+    if (row.kind === "dir" && collapsed.has(row.path)) hideBelow = row.depth;
+  }
+  return out;
+}
+
+/** Returns the index of the directory row containing rows[i], or -1 at the top level. */
+export function parentRow(rows: TreeRow[], i: number): number {
+  const depth = rows[i]?.depth ?? 0;
+  for (let r = i - 1; r >= 0; r--) if ((rows[r] as TreeRow).depth < depth) return r;
+  return -1;
+}
+
+/** Returns the paths of the directory rows that contain the file row for index. */
+export function dirsOf(rows: TreeRow[], index: number): string[] {
+  const i = rows.findIndex((r) => r.kind === "file" && r.index === index);
+  const out: string[] = [];
+  for (let r = parentRow(rows, i); r >= 0; r = parentRow(rows, r)) out.push((rows[r] as { path: string }).path);
+  return out;
 }
 
 /** Returns the indexes of paths in the order their file rows appear in the tree. */
