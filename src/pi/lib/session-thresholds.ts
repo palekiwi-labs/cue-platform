@@ -1,7 +1,5 @@
 import type { ExtensionAPI } from "@earendil-works/pi-coding-agent"
 import { type DefaultsSource, resolveDefaults } from "./config"
-import { currentTask } from "./session-task"
-import { taskKind } from "./task-kind"
 import { DEFAULT_THRESHOLDS, type Thresholds } from "./context-usage"
 
 /** Why a set of thresholds was rejected, or null when it is valid. */
@@ -48,12 +46,6 @@ export interface HasSession {
 /** Where a session's effective thresholds come from. */
 export type ThresholdsSource = { kind: "session" } | DefaultsSource
 
-/** The session's task kind: the `kind:` of its active task, if any. */
-export function sessionTaskKind(branch: readonly BranchEntry[]): string | undefined {
-  const task = currentTask(branch)
-  return task === undefined ? undefined : taskKind(task)
-}
-
 /** The thresholds set with /thresholds on the branch, if any. */
 export function ownThresholds(branch: readonly BranchEntry[]): Thresholds | undefined {
   for (let i = branch.length - 1; i >= 0; i--) {
@@ -70,22 +62,22 @@ function branchOf(ctx: HasSession): readonly BranchEntry[] {
   return typeof ctx.sessionManager?.getBranch === "function" ? ctx.sessionManager.getBranch() : []
 }
 
-/** The effective thresholds of a session, the defaults for its task kind, and their source. */
+/** The effective thresholds of a session, the defaults, and their source. */
 export function resolveThresholds(ctx: HasSession): {
   thresholds: Thresholds
   defaults: Thresholds
   source: ThresholdsSource
 } {
   const branch = branchOf(ctx)
-  const d = resolveDefaults(sessionTaskKind(branch))
+  const d = resolveDefaults()
   const own = ownThresholds(branch)
   if (own) return { thresholds: own, defaults: d.thresholds, source: { kind: "session" } }
   return { thresholds: d.thresholds, defaults: d.thresholds, source: d.source }
 }
 
-/** Effective thresholds of a session given its own entry and active task, as read from its file. */
-export function storedThresholds(own: Thresholds | undefined, task: string | undefined): Thresholds {
-  return own ?? resolveDefaults(task === undefined ? undefined : taskKind(task)).thresholds
+/** Effective thresholds of a session given its own entry, as read from its file. */
+export function storedThresholds(own: Thresholds | undefined): Thresholds {
+  return own ?? resolveDefaults().thresholds
 }
 
 /** The effective thresholds of the session behind a context. */
