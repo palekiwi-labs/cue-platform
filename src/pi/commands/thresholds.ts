@@ -46,7 +46,7 @@ export type PopupResult = { kind: "apply"; thresholds: Thresholds } | { kind: "c
 /** Human label of a thresholds source. */
 export function sourceLabel(source: ThresholdsSource): string {
   if (source.kind === "session") return "session"
-  if (source.kind === "mode") return `mode ${source.mode}`
+  if (source.kind === "task-kind") return `task kind ${source.taskKind}`
   return source.kind
 }
 

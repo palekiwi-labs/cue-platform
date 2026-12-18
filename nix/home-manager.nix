@@ -344,7 +344,7 @@ in
       example = lib.literalExpression ''
         {
           context.thresholds = { soft = 120000; hard = 160000; };
-          context.modes.design.thresholds = { soft = 140000; hard = 170000; };
+          context.kinds.design.thresholds = { soft = 140000; hard = 170000; };
         }
       '';
       description = "cue-platform settings, written to ~/.config/cue-platform/cue-platform.json when non-empty.";

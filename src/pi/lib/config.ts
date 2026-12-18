@@ -11,8 +11,8 @@ export interface CuePlatformConfig {
     thresholds: Thresholds
     /** Whether `context.thresholds` came from the file rather than the built-ins. */
     configured: boolean
-    /** Complete thresholds per session mode, missing fields filled from the global ones. */
-    modes: Record<string, Thresholds>
+    /** Complete thresholds per task kind, missing fields filled from the global ones. */
+    kinds: Record<string, Thresholds>
   }
 }
 
@@ -29,7 +29,7 @@ export function configPath(env: NodeJS.ProcessEnv = process.env): string {
 }
 
 function builtIn(): CuePlatformConfig {
-  return { context: { thresholds: { ...DEFAULT_THRESHOLDS }, configured: false, modes: {} } }
+  return { context: { thresholds: { ...DEFAULT_THRESHOLDS }, configured: false, kinds: {} } }
 }
 
 function isObject(v: unknown): v is Record<string, unknown> {
@@ -63,11 +63,11 @@ export function parseConfig(text: string): LoadedConfig {
       }
     }
   }
-  const modes = context.modes
-  if (modes === undefined) return { config, warnings }
-  if (!isObject(modes)) return { config, warnings: [...warnings, "context.modes must be an object"] }
-  for (const [mode, entry] of Object.entries(modes)) {
-    const where = `context.modes.${mode}.thresholds`
+  const kinds = context.kinds
+  if (kinds === undefined) return { config, warnings }
+  if (!isObject(kinds)) return { config, warnings: [...warnings, "context.kinds must be an object"] }
+  for (const [kind, entry] of Object.entries(kinds)) {
+    const where = `context.kinds.${kind}.thresholds`
     const mt = isObject(entry) ? entry.thresholds : undefined
     if (!isObject(mt)) {
       warnings.push(`${where} must be an object`)
@@ -76,7 +76,7 @@ export function parseConfig(text: string): LoadedConfig {
     const merged = mergeThresholds(config.context.thresholds, mt, where, warnings)
     const error = thresholdsError(merged)
     if (error !== null) warnings.push(`${where}: ${error}; using the global defaults`)
-    else config.context.modes[mode] = merged
+    else config.context.kinds[kind] = merged
   }
   return { config, warnings }
 }
@@ -117,19 +117,19 @@ export function config(): CuePlatformConfig {
 }
 
 /** Where a set of default thresholds comes from. */
-export type DefaultsSource = { kind: "mode"; mode: string } | { kind: "config" } | { kind: "built-in" }
+export type DefaultsSource = { kind: "task-kind"; taskKind: string } | { kind: "config" } | { kind: "built-in" }
 
-/** The default thresholds for a session in `mode`, and where they come from. */
-export function resolveDefaults(mode?: string): { thresholds: Thresholds; source: DefaultsSource } {
+/** The default thresholds for a session whose active task is of `taskKind`, and where they come from. */
+export function resolveDefaults(taskKind?: string): { thresholds: Thresholds; source: DefaultsSource } {
   const c = current.context
-  const byMode = mode === undefined ? undefined : Object.hasOwn(c.modes, mode) ? c.modes[mode] : undefined
-  if (byMode) return { thresholds: { ...byMode }, source: { kind: "mode", mode: mode! } }
+  const byKind = taskKind === undefined ? undefined : Object.hasOwn(c.kinds, taskKind) ? c.kinds[taskKind] : undefined
+  if (byKind) return { thresholds: { ...byKind }, source: { kind: "task-kind", taskKind: taskKind! } }
   return { thresholds: { ...c.thresholds }, source: { kind: c.configured ? "config" : "built-in" } }
 }
 
-/** The default thresholds new sessions start from, for an optional session mode. */
-export function defaultThresholds(mode?: string): Thresholds {
-  return resolveDefaults(mode).thresholds
+/** The default thresholds new sessions start from, for an optional task kind. */
+export function defaultThresholds(taskKind?: string): Thresholds {
+  return resolveDefaults(taskKind).thresholds
 }
 
 /** Reload the config on every session start (incl. /reload) and report problems. */

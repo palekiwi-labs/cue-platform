@@ -30,7 +30,7 @@ describe("parseConfig", () => {
   })
 
   test("an empty object is the built-in config", () => {
-    expect(parseConfig("{}")).toEqual({ config: { context: { thresholds: DEFAULT_THRESHOLDS, configured: false, modes: {} } }, warnings: [] })
+    expect(parseConfig("{}")).toEqual({ config: { context: { thresholds: DEFAULT_THRESHOLDS, configured: false, kinds: {} } }, warnings: [] })
   })
 
   test("invalid values warn and keep the built-in value", () => {
@@ -82,37 +82,37 @@ describe("loadConfig and registerConfig", () => {
   })
 })
 
-describe("mode thresholds", () => {
+describe("task kind thresholds", () => {
   const global = { soft: 120_000, hard: 160_000 }
 
-  test("mode entries fill missing fields from the global ones", () => {
+  test("kind entries fill missing fields from the global ones", () => {
     const { config, warnings } = parseConfig(JSON.stringify({
-      context: { thresholds: global, modes: { build: { thresholds: { soft: 130_000 } } } },
+      context: { thresholds: global, kinds: { build: { thresholds: { soft: 130_000 } } } },
     }))
-    expect(config.context.modes.build).toEqual({ soft: 130_000, hard: 160_000 })
+    expect(config.context.kinds.build).toEqual({ soft: 130_000, hard: 160_000 })
     expect(warnings).toEqual([])
   })
 
-  test("invalid mode entries warn and are dropped", () => {
+  test("invalid kind entries warn and are dropped", () => {
     const { config, warnings } = parseConfig(JSON.stringify({
-      context: { modes: { a: 1, b: { thresholds: { soft: 150_000 } }, c: { thresholds: { soft: "x" } } } },
+      context: { kinds: { a: 1, b: { thresholds: { soft: 150_000 } }, c: { thresholds: { soft: "x" } } } },
     }))
-    expect(Object.keys(config.context.modes)).toEqual(["c"])
-    expect(warnings.join("\n")).toContain("context.modes.a.thresholds must be an object")
-    expect(warnings.join("\n")).toContain("context.modes.b.thresholds: soft must be below hard")
-    expect(warnings.join("\n")).toContain("context.modes.c.thresholds.soft")
-    expect(parseConfig('{"context":{"modes":[]}}').warnings[0]).toContain("context.modes must be")
+    expect(Object.keys(config.context.kinds)).toEqual(["c"])
+    expect(warnings.join("\n")).toContain("context.kinds.a.thresholds must be an object")
+    expect(warnings.join("\n")).toContain("context.kinds.b.thresholds: soft must be below hard")
+    expect(warnings.join("\n")).toContain("context.kinds.c.thresholds.soft")
+    expect(parseConfig('{"context":{"kinds":[]}}').warnings[0]).toContain("context.kinds must be")
   })
 
-  test("resolveDefaults picks the mode, else config, else built-in", () => {
-    const dir = mkdtempSync(join(tmpdir(), "cue-platform-modes-"))
+  test("resolveDefaults picks the task kind, else config, else built-in", () => {
+    const dir = mkdtempSync(join(tmpdir(), "cue-platform-kinds-"))
     const file = join(dir, "cue-platform.json")
     const pi = { on: () => {} } as unknown as ExtensionAPI
-    writeFileSync(file, JSON.stringify({ context: { modes: { build: { thresholds: { hard: 170_000 } } } } }))
+    writeFileSync(file, JSON.stringify({ context: { kinds: { build: { thresholds: { hard: 170_000 } } } } }))
     registerConfig(pi, () => file)
     expect(resolveDefaults("build")).toEqual({
       thresholds: { ...DEFAULT_THRESHOLDS, hard: 170_000 },
-      source: { kind: "mode", mode: "build" },
+      source: { kind: "task-kind", taskKind: "build" },
     })
     expect(resolveDefaults("design").source).toEqual({ kind: "built-in" })
     expect(resolveDefaults("toString").source).toEqual({ kind: "built-in" })

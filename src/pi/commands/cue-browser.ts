@@ -233,7 +233,7 @@ async function sessionRow(path: string): Promise<SessionRow | null> {
     label: meta.label,
     task: meta.task,
     tokens: meta.tokens,
-    level: meta.tokens === null ? undefined : buildReport(meta.tokens, storedThresholds(meta.thresholds, meta.address)).level,
+    level: meta.tokens === null ? undefined : buildReport(meta.tokens, storedThresholds(meta.thresholds, meta.task)).level,
     modified: Math.floor(modified / 1000),
   }
 }

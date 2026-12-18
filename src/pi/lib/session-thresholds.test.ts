@@ -1,63 +1,54 @@
 import { describe, expect, test } from "bun:test"
+import { mkdirSync, mkdtempSync, writeFileSync } from "node:fs"
+import { tmpdir } from "node:os"
+import { join } from "node:path"
+import type { ExtensionAPI } from "@earendil-works/pi-coding-agent"
+import { registerConfig } from "./config"
 import { DEFAULT_THRESHOLDS } from "./context-usage"
-import {
-  sessionThresholds,
-  setSessionThresholds,
-  thresholdsError,
-  thresholdsOf,
-  THRESHOLDS_TYPE,
-} from "./session-thresholds"
+import { CUE_CONTEXT_TYPE } from "./current-context"
+import { SESSION_TASK_TYPE } from "./session-task"
+import { resolveThresholds, storedThresholds } from "./session-thresholds"
 
-describe("thresholdsError", () => {
-  test("accepts the defaults with and without a window", () => {
-    expect(thresholdsError(DEFAULT_THRESHOLDS)).toBeNull()
-    expect(thresholdsError(DEFAULT_THRESHOLDS, 200_000)).toBeNull()
-  })
+describe("thresholds by active task kind", () => {
+  const root = mkdtempSync(join(tmpdir(), "cue-store-"))
+  const writeTask = (name: string, kind: string) => {
+    mkdirSync(join(root, "o/r/c/task"), { recursive: true })
+    writeFileSync(join(root, "o/r/c/task", `${name}.md`), `---\nkind: ${kind}\n---\n`)
+  }
 
-  test("requires strictly increasing values", () => {
-    expect(thresholdsError({ soft: 150_000, hard: 140_000 })).toMatch(/soft/)
-  })
-
-  test("hard may equal but not exceed a known window", () => {
-    expect(thresholdsError({ soft: 2, hard: 128_000 }, 128_000)).toBeNull()
-    expect(thresholdsError(DEFAULT_THRESHOLDS, 128_000)).toMatch(/context window/)
-  })
-
-  test("rejects non-positive and fractional values", () => {
-    expect(thresholdsError({ soft: 0, hard: 3 })).not.toBeNull()
-    expect(thresholdsError({ soft: 1.5, hard: 3 })).not.toBeNull()
-  })
-})
-
-describe("session thresholds in the transcript", () => {
-  const entry = (data: unknown) => ({ type: "custom", customType: THRESHOLDS_TYPE, data })
-
-  test("defaults when the branch has no thresholds entry", () => {
-    expect(sessionThresholds([])).toEqual(DEFAULT_THRESHOLDS)
-    expect(thresholdsOf({})).toEqual(DEFAULT_THRESHOLDS)
-  })
-
-  test("the newest valid entry wins", () => {
-    const branch = [
-      entry({ soft: 120_000, hard: 160_000 }),
-      { type: "message" },
-      entry({ soft: 125_000, hard: 170_000 }),
-      entry({ soft: 2, hard: 1 }),
-    ]
-    expect(sessionThresholds(branch)).toEqual({ soft: 125_000, hard: 170_000 })
-  })
-
-  test("ignores other custom types and custom messages", () => {
-    const t = { soft: 120_000, hard: 160_000 }
-    expect(sessionThresholds([{ type: "custom", customType: "cue-context", data: t }])).toEqual(DEFAULT_THRESHOLDS)
-    expect(sessionThresholds([{ type: "custom_message", customType: THRESHOLDS_TYPE, data: t }])).toEqual(DEFAULT_THRESHOLDS)
-  })
-
-  test("setSessionThresholds appends valid values only", () => {
-    const appended: [string, unknown][] = []
-    const pi = { appendEntry: (type: string, data: unknown) => appended.push([type, data]) }
-    expect(setSessionThresholds(pi, { soft: 120_000, hard: 160_000 }, 200_000)).toBeNull()
-    expect(setSessionThresholds(pi, { soft: 2, hard: 300_000 }, 200_000)).not.toBeNull()
-    expect(appended).toEqual([[THRESHOLDS_TYPE, { soft: 120_000, hard: 160_000 }]])
+  test("the active task's kind selects the defaults; a session entry wins", () => {
+    const prev = process.env.CUE_STORE
+    process.env.CUE_STORE = root
+    writeTask("b", "build")
+    writeTask("d", "design")
+    const file = join(root, "cfg.json")
+    writeFileSync(file, JSON.stringify({ context: { kinds: { build: { thresholds: { hard: 170_000 } } } } }))
+    registerConfig({ on: () => {} } as unknown as ExtensionAPI, () => file)
+    const link = { type: "custom", customType: CUE_CONTEXT_TYPE, data: { address: "o/r/c" } }
+    const task = (name: string) => ({
+      type: "custom",
+      customType: SESSION_TASK_TYPE,
+      data: { address: `o/r/c/task/${name}.md` },
+    })
+    const ctx = (branch: unknown[]) => ({ sessionManager: { getBranch: () => branch as never } })
+    try {
+      const build = resolveThresholds(ctx([link, task("b")]))
+      expect(build.source).toEqual({ kind: "task-kind", taskKind: "build" })
+      expect(build.thresholds.hard).toBe(170_000)
+      expect(resolveThresholds(ctx([link, task("d")])).source).toEqual({ kind: "built-in" })
+      expect(resolveThresholds(ctx([link])).source).toEqual({ kind: "built-in" })
+      const own = { type: "custom", customType: "cue-thresholds", data: { soft: 2, hard: 3 } }
+      const r = resolveThresholds(ctx([link, task("b"), own]))
+      expect(r.source).toEqual({ kind: "session" })
+      expect(r.defaults.hard).toBe(170_000)
+      expect(storedThresholds(undefined, "o/r/c/task/b.md").hard).toBe(170_000)
+      expect(storedThresholds(undefined, undefined)).toEqual(DEFAULT_THRESHOLDS)
+      expect(storedThresholds({ soft: 2, hard: 3 }, "o/r/c/task/b.md").hard).toBe(3)
+    } finally {
+      if (prev === undefined) delete process.env.CUE_STORE
+      else process.env.CUE_STORE = prev
+      writeFileSync(file, "{}")
+      registerConfig({ on: () => {} } as unknown as ExtensionAPI, () => file)
+    }
   })
 })
