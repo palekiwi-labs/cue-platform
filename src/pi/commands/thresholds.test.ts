@@ -213,7 +213,6 @@ describe("/thresholds end to end", () => {
   test("applied thresholds are recorded in the session and change the tool reports", async () => {
     const { tools, commands, branch, toolCtx, commandCtx } = harness()
     const usage = tools.find((t) => t.name === "cue-context-usage")!
-    const log = tools.find((t) => t.name === "cue-log")!
 
     const before: any = await usage.execute("id", {}, undefined, undefined, toolCtx)
     expect(before.content[0].text).toContain("Level: NOMINAL")
@@ -226,9 +225,6 @@ describe("/thresholds end to end", () => {
     expect(after.content[0].text).toContain("Limits: soft 85,000 / hard 140,000")
     expect(after.content[0].text).toContain("Level: EXCEEDED_SOFT")
     expect(after.details.soft_limit).toBe(85_000)
-
-    const logged: any = await log.execute("id", { title: "t", context: "c" }, undefined, undefined, toolCtx)
-    expect(logged.content[0].text).toContain("above the soft saturation limit")
 
     branch.length = 0
     const fresh: any = await usage.execute("id", {}, undefined, undefined, toolCtx)

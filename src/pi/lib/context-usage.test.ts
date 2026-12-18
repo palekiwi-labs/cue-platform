@@ -1,7 +1,6 @@
 import { describe, expect, test } from "bun:test"
 import {
   buildReport,
-  contextNote,
   DEFAULT_THRESHOLDS,
   formatReport,
 } from "./context-usage"
@@ -32,13 +31,6 @@ describe("formatReport", () => {
     expect(text).toContain("Context Saturation Checkpoint")
     expect(text).toContain("Tokens: 50,000")
     expect(text).toContain("Level: NOMINAL")
-  })
-})
-
-describe("contextNote", () => {
-  test("level name only, no numbers", () => {
-    expect(contextNote("nominal")).toBe("Context: nominal.")
-    expect(contextNote("critical")).not.toMatch(/\d/)
   })
 })
 

@@ -79,14 +79,14 @@ Do not report them unless they cause one of the defects above.
 1. **Construct Findings JSON with Proof-of-Work**: Assemble your findings
    conforming strictly to the schema below. Do not self-report model or
    execution metadata: the runner records provenance in `run.json`.
-2. **Save Review Artifact via `cue-review`**:
-   - Use the `cue-review` tool with:
-     - `filename`: review filename specified in your prompt (or
+2. **Save Review Artifact with `cue add`**:
+   - Run `cue add -t review --context <context> <filename>` with the
+     complete JSON on stdin through a quoted heredoc (`<<'EOF'`):
+     - `<filename>`: review filename specified in your prompt (or
        `reviewer-<model-alias>.json`)
-     - `context`: the cue context slug provided in the prompt. There is no
+     - `<context>`: the cue context provided in the prompt. There is no
        default or fallback context; if the prompt gave you none, report
        that and stop rather than guessing.
-     - `content`: the complete, formatted JSON string
 3. **Completion Response**: Return the created artifact path and count of
    findings. Do not dump the full JSON payload into the message.
 

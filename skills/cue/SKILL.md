@@ -210,7 +210,7 @@ when the artifact cannot.**
 
 Context resolution order:
 
-1. Explicit `--context <slug>` flag (or harness `context` parameter)
+1. Explicit `--context <slug>` flag
 2. `$CUE_CONTEXT` environment variable
 3. Current branch configuration: `git config branch.<branch>.cue-context`
 4. **unset**
@@ -231,15 +231,13 @@ cue context create <slug> --title "Title" --kind work \
   --parent <scope>/<parent-context>
 ```
 
-In agent harnesses, use the `cue-context` tool.
-
 Every new context gets a parent. Real roots are rare and the existing ones
 already cover most work; a context created without a parent becomes a new
 root by accident.
 
 1. If the conversation already names the parent, use it.
-2. Otherwise search with `cue-recall` (the topic of the new context as the
-   query), inspect the strongest candidates (`cue status --context <slug>`
+2. Otherwise search with `cue-recall -q "<topic>" [--terms a,b]`,
+   inspect the strongest candidates (`cue status --context <slug>`
    or their `context.md`), and pick the nearest context the new work fits
    under. Fall back to the fitting root (`cue context tree`, or contexts
    without a parent in `cue context list`).
@@ -254,9 +252,9 @@ A related context that is not the parent goes in `refs`, not `parent`.
 
 Agents operate under strict context isolation:
 
-1. **Explicit Context Parameter Required**: Agents MUST explicitly pass
-   `context: "<slug>"` on every cue tool call (`cue-add`, `cue-log`, `cue-plan`,
-   `cue-task`, etc.) and `--context <slug>` on CLI queries.
+1. **Explicit Context Required**: Agents MUST explicitly pass
+   `--context <slug>` on every cue write (`cue add`, `cue log add`) and
+   query.
 2. **Never Mutate Branch Context Associations**: Agents must never run
    `cue context switch` or alter git branch configuration; branch association is
    operator state.
@@ -264,8 +262,8 @@ Agents operate under strict context isolation:
    (`cue-session-link`) is allowed when the operator states clear working
    intent ("let's work on <address>"), never because a context was merely
    mentioned or explored. Always say in your reply which context you
-   linked. Linking only labels the session: keep passing `context`
-   explicitly on every cue tool call. While an active task is set,
+   linked. Linking only labels the session: keep passing `--context`
+   explicitly on every cue command. While an active task is set,
    linking a different context fails: clear the task first.
 4. **Subagent Scope Propagation**: When delegating work to subagents, the
    primary agent MUST include the context directive in the subagent prompt
@@ -361,9 +359,7 @@ Tracks step-by-step progress using GFM checkboxes (`- [ ]` / `- [x]`).
   the object, never a YAML prefix. No `created_at` or revision stamps.
 - Names and nested paths are caller-controlled (e.g.
   `review/<run-id>/findings.json`); extensionless names get `.json`.
-- Review artifacts are written with the dedicated `cue-review` tool —
-  the only door for the type; `cue-add` does not
-  expose it. The CLI keeps `cue add --type review`.
+- Written with `cue add -t review`.
 
 ### `bin`
 
@@ -374,12 +370,17 @@ Tracks step-by-step progress using GFM checkboxes (`- [ ]` / `- [x]`).
 
 ## Artifact Lifecycle Operations
 
-- **Creation**: Create new artifacts using available harness tools (`cue-add`,
-  `cue-plan`, `cue-task`, etc.) or CLI helpers (`cue add`).
-- **Critical Note - Harness Tool Preference**: Always prefer harness-specific
-  integration tools (`cue-*`) over raw shell CLI commands when creating artifacts.
-  Passing text containing code snippets, symbols, quotes, or backticks directly as
-  bash arguments frequently leads to shell escaping failures and corrupted files.
+- **Creation**: `cue add -t <type> <name> --context <slug>`, metadata as
+  repeatable `-f KEY=VALUE` (a repeated key becomes a list), body on stdin
+  through a quoted heredoc (`<<'EOF'`) so backticks and quotes survive:
+
+      cue add -t task fix-login.md --context auth -f title="Fix login" \
+        -f parent=<scope>/auth <<'EOF'
+      ## Goal
+      ...
+      EOF
+
+  Never pass a body as a command-line argument.
 - **Metadata changes**: Change frontmatter fields with `cue update`, never by
   editing the file. It covers `title`, `status`, `priority`, `parent` and
   `refs` on tasks, plans and notes, and `title`, `description`, `kind`,
@@ -403,12 +404,11 @@ Tracks step-by-step progress using GFM checkboxes (`- [ ]` / `- [x]`).
 - **Body changes**: Update the body in-place using standard text editing
   tools (`edit`), leaving the frontmatter block untouched. Never use file
   overwrite tools that strip or corrupt YAML frontmatter.
-- **Querying & Discovery**: Discover artifacts exclusively using `cue list` (or
-  harness query tools).
+- **Querying & Discovery**: Discover artifacts exclusively using `cue list`.
 
 ## Querying & Discovery (`cue list`)
 
-Always use `cue list` (or harness tools) to discover and inspect artifacts.
+Always use `cue list` to discover and inspect artifacts.
 
 ### Key Flags & Filtering
 
@@ -457,7 +457,7 @@ this session: parallel sessions share a context, and recency implies
 neither relevance nor unresolved work. Do not read or act on a listed
 hand-off by default; see "Hand-Offs" below.
 
-## History & Logging (`cue-log`)
+## History & Logging (`cue log add`)
 
 Record durable milestones, architectural choices, non-obvious discoveries, and
 dead-ends in the context log (`log/<timestamp>.json`).
@@ -477,8 +477,12 @@ output to companion `trace` artifacts.
 - **Open**: Unresolved domain ambiguities or external blockers (never
   next-step plan items or workflow actions). Omit if empty.
 
+Write an entry with `cue log add --context <slug> --title "..."`, plus
+`--found`, `--decided`, `--open` (each repeatable, one bullet per flag) and
+`--trace <address>`.
+
 For routine commits with no new domain learnings or decisions, log only the
-milestone title and omit all bullet arrays.
+milestone title and omit all bullet flags.
 
 To inspect recent history:
 
@@ -532,7 +536,7 @@ them (e.g. from the artifact browser).
 - **Scope Compliance**: Implement requested scope only. Capture out-of-scope
   items in `note` or `task` artifacts rather than performing unrequested work.
 - **Context Awareness**: Verify active context at session start. Explicitly pass
-  context slug on all tool calls and sub-agent handoffs.
+  context slug on all cue commands and sub-agent handoffs.
 - **Central Store Isolation**: Memory artifacts live in `$CUE_STORE`, outside the
   git repository tree. Never attempt to add or commit cue artifacts to the project's
   git repository.
@@ -546,7 +550,7 @@ them (e.g. from the artifact browser).
 - **DO** change `title`, `status`, `priority`, `parent`, `refs` (and context `description`, `kind`) only through `cue update`.
 - **DON'T** edit frontmatter by hand (`edit`, `sed`); hand edits skip validation and emit no events.
 - **DO** delete artifacts with `cue delete`, never `rm` in the store; close abandoned work instead of deleting it.
-- **DO** prefer harness-specific integration tools (`cue-*`) over shell CLI commands when creating artifacts.
+- **DO** pass artifact bodies to `cue add` on stdin through a quoted heredoc.
 - **DO** use the `edit` tool to update an existing artifact's body in-place.
 - **DON'T** prepend markdown headers like `# Status: complete` above or below frontmatter.
 - **DON'T** overwrite existing cue artifacts using destructive write tools that strip frontmatter.
@@ -559,7 +563,7 @@ them (e.g. from the artifact browser).
 
 ### Context & Task Organization
 
-- **DO** create a context first (`cue-context` or `cue context create`) before creating artifacts.
+- **DO** create a context first (`cue context create`) before creating artifacts.
 - **DO** give every new context a parent, found via `cue-recall` when the conversation does not name it, and say which parent you picked.
 - **DON'T** create a parentless (root) context without the operator's explicit approval.
 - **DO** store task cards inside their relevant context at `task/<slug>.md`.
@@ -572,7 +576,7 @@ them (e.g. from the artifact browser).
 ### Execution & Git Discipline
 
 - **DO** discover and inspect artifacts using `cue list` instead of searching the filesystem directly.
-- **DO** pass `context: "<slug>"` explicitly on all cue tool calls (`cue-add`, `cue-log`, `cue-plan`, `cue-task`).
+- **DO** pass `--context <slug>` explicitly on every cue write (`cue add`, `cue log add`).
 - **DO** log after every commit and during active discovery; omit empty fields.
 - **DO** link the session with `cue-session-link` when the operator says to work on a context, and announce the link.
 - **DO** set the active task with `cue-session-task` when the operator says to work on a task, clear it when that work ends, and announce both.

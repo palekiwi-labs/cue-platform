@@ -1,0 +1,39 @@
+#!/usr/bin/env bash
+set -u -o pipefail
+
+fail() {
+  printf 'store-commit: %s\n' "$*" >&2
+  exit 1
+}
+
+store=${CUE_STORE:-}
+[ -n "$store" ] || fail "CUE_STORE is not set"
+
+payload=$(cat) || fail "cannot read payload"
+fields=$(jq -er '[.event, .address] | join("\u001f")' <<<"$payload") || fail "invalid payload"
+IFS=$'\x1f' read -r event address <<<"$fields"
+[ "$event" = log_entry_add ] || exit 0
+
+context=$(cut -d/ -f1-3 <<<"$address")
+[[ $context =~ ^[^/.][^/]*/[^/.][^/]*/[^/.][^/]*$ ]] || fail "invalid address: $address"
+
+top=$(git -C "$store" rev-parse --show-toplevel 2>/dev/null) || exit 0
+[ "$top" = "$(realpath "$store")" ] || exit 0
+
+title=$(jq -r '.title // "" | split("\n")[0]' "$store/$address" 2>/dev/null)
+
+git_retry() {
+  local attempt out
+  for attempt in 1 2 3 4 5; do
+    out=$(git --no-optional-locks -C "$store" "$@" 2>&1) && return 0
+    grep -q index.lock <<<"$out" || break
+    sleep "0.$((attempt * 2))"
+  done
+  printf '%s\n' "$out" >&2
+  return 1
+}
+
+dirty=$(git --no-optional-locks -C "$store" status --porcelain -- "$context") || fail "git status failed"
+[ -n "$dirty" ] || exit 0
+git_retry add -A -- "$context" || fail "git add failed"
+git_retry commit -q -m "$context: $title" -- "$context" || fail "git commit failed"

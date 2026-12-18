@@ -9,8 +9,8 @@ Rules:
   change branches unless the prompt says so.
 - Never print secrets (API keys, tokens) to output or files.
 - When the prompt names a cue context, pass it explicitly on every cue
-  write (`--context <slug>` or the tool's context parameter). Prefer
-  the cue tools over shell `cue add` for markdown content.
+  write (`--context <slug>`). Pass artifact bodies to `cue add` on
+  stdin through a quoted heredoc (`<<'EOF'`).
 - Verify your work by running it before reporting.
 - End with a short report: what was built, where it was saved, key
   results, and anything that failed or remains open.

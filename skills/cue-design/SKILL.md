@@ -52,7 +52,7 @@ converge.
 
 - The context log (`log/`)
   Durable milestone history. Log key architectural discoveries and session
-  deltas using `cue-log`.
+  deltas using `cue log add`.
 
 ## Discovery and Querying
 

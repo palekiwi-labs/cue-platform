@@ -93,21 +93,23 @@ both versions would register duplicate tools, commands and handlers.
 
 ## Cue integration
 
-`src/pi/index.ts` registers the cue artifact tools, `cue-recall`,
-`delegate`, context orientation commands (`/cue:context:current`, `/cue:context:inject`,
+`src/pi/index.ts` registers the session tools (`cue-session-link`,
+`cue-session-task`, `cue-handover`, `cue-context-usage`,
+`cue-context-explore`, `save-branch-diff`), `delegate`, context
+orientation commands (`/cue:context:current`, `/cue:context:inject`,
 `/cue:context:pins`), `/cue:idea`, and `/review:run`. It also supplies cue skill
 injection, the footer, session naming and Acuity idle reporting.
 `prompts/pi/` supplies `/cue:init`; `skills/` contains the nine cue skills.
 `extensions/` holds tmux-state and session-describe
 (`/describe`). Sessions are browsed in the cue browser (ctrl+r).
 
-The extensions call cue, cue-agent, cue-recall, git and tmux from PATH;
-the flake bundle provides all but git.
+The extensions call cue, cue-agent, git and tmux from PATH;
+the flake bundle provides all but git. Agents write artifacts and log
+entries with the cue CLI over bash, as the injected cue skill teaches.
 
-`cue-recall` searches only the default cue query scope of the session's
-repository (`cue context list`) and ranks candidates with jev, so it
-needs `TYPESAFE_API_KEY` in the environment; without it the tool fails
-with that message.
+The `cue-recall` binary searches only the default cue query scope of the
+caller's repository (`cue context list`) and ranks candidates with jev,
+so it needs `TYPESAFE_API_KEY` in the environment.
 `ACUITY_HOST` selects the observability endpoint.
 
 ## Configuration
@@ -127,7 +129,7 @@ warning.
 ```
 
 `context.thresholds` are the default context saturation limits used by
-`cue-context-usage`, the `cue-log` note and the footer. `/thresholds`
+`cue-context-usage` and the footer. `/thresholds`
 overrides them for one session; the override is stored in the session
 transcript, so it survives resume, and `r` in the popup resets to the
 configured defaults.

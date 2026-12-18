@@ -5,7 +5,8 @@ import { join } from "node:path"
 import { liveFiles } from "./log-files"
 import { acquireLock, lockPath } from "./lock"
 import { type CompactionKind, contextFiles, PROPOSAL_FILE, runPipeline } from "./pipeline"
-import { maybeCompact, registerCompactionTrigger } from "./trigger"
+import { payloadContext } from "./hook"
+import { maybeCompact } from "./trigger"
 
 const ADDRESS = "org/repo/ctx"
 const BASE = 1792814113359612000n
@@ -145,48 +146,15 @@ describe("maybeCompact", () => {
   })
 })
 
-describe("registerCompactionTrigger", () => {
-  type Handler = (event: Record<string, unknown>, ctx: Record<string, unknown>) => Promise<void>
-
-  function harness(status: { code: number; stdout: string; stderr?: string }) {
-    let handler: Handler | undefined
-    const calls: string[][] = []
-    const pi = {
-      on: (_: string, h: Handler) => (handler = h),
-      exec: async (_: string, argv: string[]) => {
-        calls.push(argv)
-        return { stderr: "", ...status }
-      },
-    }
-    const spawned: string[] = []
-    registerCompactionTrigger(pi as never, (_, run) => void spawned.push(run))
-    const warnings: string[] = []
-    const ctx = { cwd: store, hasUI: true, ui: { notify: (m: string) => warnings.push(m) } }
-    return { fire: (e: Record<string, unknown>) => handler!(e, ctx), calls, spawned, warnings }
-  }
-
-  const ok = () => ({ code: 0, stdout: JSON.stringify({ store, address: ADDRESS }) })
-
-  test("spawns after a successful cue-log call and passes its flags", async () => {
-    const h = harness(ok())
-    await h.fire({ toolName: "cue-log", isError: false, input: { context: "ctx", store } })
-    expect(h.spawned).toHaveLength(1)
-    expect(h.calls[0]).toEqual(["status", "--json", "--store", store, "--context", "ctx"])
+describe("payloadContext", () => {
+  test("takes the context of a log_entry_add address", () => {
+    expect(payloadContext({ event: "log_entry_add", address: "o/r/c/log/1.json" })).toBe("o/r/c")
   })
 
-  test("ignores other tools and failed calls", async () => {
-    const h = harness(ok())
-    await h.fire({ toolName: "bash", isError: false, input: {} })
-    await h.fire({ toolName: "cue-log", isError: true, input: {} })
-    expect(h.calls).toEqual([])
-    expect(h.spawned).toEqual([])
-  })
-
-  test("warns instead of throwing when the context cannot be resolved", async () => {
-    const h = harness({ code: 1, stdout: "", stderr: "no context" })
-    await h.fire({ toolName: "cue-log", isError: false, input: {} })
-    expect(h.spawned).toEqual([])
-    expect(h.warnings[0]).toContain("no context")
+  test("ignores other events and malformed addresses", () => {
+    expect(payloadContext({ event: "artifact_create", address: "o/r/c/task/t.md" })).toBeNull()
+    expect(payloadContext({ event: "log_entry_add", address: "o/../c/log/1.json" })).toBeNull()
+    expect(payloadContext({ event: "log_entry_add" })).toBeNull()
   })
 })
 
