@@ -16,10 +16,10 @@ do not start new work once the sequence begins.
 ## Context Saturation
 
 Reasoning quality degrades as a session's context grows, and every
-session has finite capacity. The `cue-log` tool reports the session's
-context state at the end of each entry. When that note says the session
-is above the soft saturation limit, the remaining context is no longer
-reliable for substantial work: hand off via this skill instead of
+session has finite capacity. Check it with the `cue-context-usage`
+tool at milestones. When it reports the session is above the soft
+saturation limit, the remaining context is no longer reliable
+for substantial work: hand off via this skill instead of
 starting anything new. Above the hard limit, stop editing and hand off
 immediately. Handing off is a normal part of the workflow, not a
 failure.
@@ -32,7 +32,7 @@ failure.
    partially done items state remaining sub-items. Ensure any deferred
    obligations are captured as tasks (`task/`).
 3. **Write the hand-off trace** (see "Hand-Off Trace" below).
-4. **Log the hand-off** with `cue-log`, attaching the trace by its
+4. **Log the hand-off** with `cue log add --trace`, attaching the trace by its
    canonical address.
 5. **Emit the final hand-off summary** to the operator: stopping point,
    state of the master plan, committed vs uncommitted
@@ -53,7 +53,7 @@ that task as its active task.
    and a `prompt` only when the operator wants something other than the
    default "reply and wait for confirmation". No operator
    approval is requested.
-3. **Log the hand-over** with `cue-log`, attaching the trace address the
+3. **Log the hand-over** with `cue log add --trace`, attaching the trace address the
    tool returns. If the tool fails after saving the trace (its error
    names the trace), still log with that trace and report the failure.
 4. **Emit the final summary**, naming the successor session id and

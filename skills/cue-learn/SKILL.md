@@ -42,7 +42,7 @@ Before teaching anything, establish two things with the user:
 Keep state light; most of the work is conversation.
 
 - Record demonstrated understanding, corrected misconceptions, and
-  disclosed prior knowledge in the context log via `cue-log` so later sessions
+  disclosed prior knowledge in the context log via `cue log add` so later sessions
   calibrate.
 - Settle the mission in `spec/index.md` once it is agreed.
 - Treat `plan/` as a curriculum and exercises, but only when

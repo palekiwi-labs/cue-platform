@@ -141,7 +141,9 @@ cue add [OPTIONS] <FILENAME> [CONTENT]
 - `--context <CONTEXT>`: Context slug to write into (required; cue has no fallback context).
 - `--type <TYPE>`, `-t <TYPE>`: Type of artifact (`spec` [default], `task`, `plan`,
   `note`, `trace`, `review`, `bin`, `tmp`).
-- `--file <FILE>`: Read content from a file (recommended for AI agents to avoid escaping issues).
+- `[CONTENT]`: omit it, or pass `-`, to read the body from stdin; agents use a
+  quoted heredoc (`<<'EOF'`).
+- `--file <FILE>`: Read content from a file.
 - `-f <KEY=VALUE>`, `--frontmatter <KEY=VALUE>`: Metadata fields (repeatable,
   `KEY=VALUE`). Cue is the sole writer. Markdown types carry them as a YAML
   frontmatter block; `review` merges them as top-level keys of the JSON
@@ -243,7 +245,7 @@ cue log add --context <slug> --title "Summary" [OPTIONS]
 **Flags:**
 - `--title <TITLE>`: Entry title (required unless `--file` is used).
 - `--context <CONTEXT>`: Target context slug.
-- `--trace <TRACE>`: Context-relative (`trace/<name>.md`) or canonical address to a trace.
+- `--trace <TRACE>`: Canonical address of a trace in this context.
 - `--found <FOUND>`: Findings (repeatable).
 - `--decided <DECIDED>`: Architectural decisions (repeatable).
 - `--open <OPEN>`: Open questions (repeatable).

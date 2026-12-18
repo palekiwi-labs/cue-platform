@@ -13,8 +13,8 @@ not implementation—never create a task or start building.
 ## Destination
 
 - Target context: `inbox` in the current repository scope (`kind: reference`).
-- If `inbox` does not exist in this scope, create it first using `cue-context`
-  (`name: "inbox"`, `kind: "reference"`, `title: "Inbox"`).
+- If `inbox` does not exist in this scope, create it first:
+  `cue context create inbox --kind reference --title "Inbox"`.
 
 ## Protocol
 
@@ -26,12 +26,9 @@ not implementation—never create a task or start building.
    - If a match exists, report it and ask whether to update that note.
 
 2. **Capture the note**:
-   - Write via `cue-add`:
-     - `context: "inbox"`
-     - `type: "note"`
-     - `filename: "<kebab-slug>.md"`
-     - `frontmatter: { status: "open" }`
-     - `content`: concise summary of the idea and why it came up.
+   - `cue add -t note <kebab-slug>.md --context inbox -f status=open`,
+     with a concise summary of the idea and why it came up on stdin
+     (quoted heredoc).
 
 3. **Report & Stop**:
    - Report the canonical address (`<scope>/inbox/note/<slug>.md`) and stop.
