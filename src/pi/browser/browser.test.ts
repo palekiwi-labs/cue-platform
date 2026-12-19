@@ -4,8 +4,9 @@ import { KeybindingsManager as TuiKeybindingsManager, TUI_KEYBINDINGS, type TUI 
 import { CueBrowser, type BrowserDeps, type BrowserStart } from "./browser"
 import { parseContextTree } from "./model"
 import type { StoreArtifact } from "../task-graph/graph"
+import type { TaskCounts } from "../lib/task-counts"
 
-async function setup(view: BrowserStart["view"] = "contexts", days = 30) {
+async function setup(view: BrowserStart["view"] = "contexts", days = 30, taskCounts = new Map<string, TaskCounts>()) {
   const saved: number[] = []
   const resumed: string[] = []
   const artifactsOf: string[] = []
@@ -20,6 +21,7 @@ async function setup(view: BrowserStart["view"] = "contexts", days = 30) {
     recencyDays: () => days,
     saveRecencyDays: (d: number) => saved.push(d),
     loadContexts: async () => contexts,
+    loadTaskCounts: async () => taskCounts,
     sessionAddress: () => undefined,
     loadActivity: async () => [{
       id: "old", timestamp: 0, kind: "artifact_created", host: null, harness: null,
@@ -166,5 +168,15 @@ describe("CueBrowser recency", () => {
     s.browser.handleInput("\t")
     await new Promise(resolve => setTimeout(resolve, 0))
     expect(s.text()).toContain("(all-time)")
+  })
+})
+
+describe("CueBrowser task counts", () => {
+  test("context rows show outstanding wip and open counts with an urgency mark", async () => {
+    const s = await setup("contexts", 0, new Map([["o/r/fresh", { open: 3, wip: 1, urgent: 1 }]]))
+    await tick()
+    const line = (slug: string) => s.text().split("\n").find((l) => l.includes(slug)) ?? ""
+    expect(line("fresh")).toMatch(/! 1w 3o/)
+    expect(line("old-context")).not.toMatch(/\d[wo]/)
   })
 })

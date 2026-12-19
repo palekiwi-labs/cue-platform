@@ -21,6 +21,7 @@ import { parseLog, sortLog } from "../browser/log"
 import { parseContextTree } from "../browser/model"
 import { loadArtifacts } from "../task-graph/load"
 import { updateStatus } from "../lib/mutations"
+import { loadTaskCounts } from "../lib/task-counts"
 import { fallbackDescription, parseSession, type SessionRow, scopeOfRemote } from "../browser/sessions"
 import { loadSessionRows, sessionFiles, type SessionRowsProgress } from "../lib/session-files"
 import { currentContext, slugOf } from "../lib/current-context"
@@ -332,6 +333,7 @@ export async function openBrowser(
               ...(repoScope ? ["--scope", "repo"] : []),
             ]),
           ),
+        loadTaskCounts: (addresses) => loadTaskCounts(storeRoot(currentWorkdir(ctx)), addresses),
         recencyDays: () => storedRecencyDays(currentWorkdir(ctx)),
         saveRecencyDays: (days) => saveRecencyDays(currentWorkdir(ctx), days),
         loadArtifacts: (address) => loadArtifacts(currentWorkdir(ctx), storeRoot(currentWorkdir(ctx)), address),

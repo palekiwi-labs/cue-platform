@@ -19,6 +19,7 @@ test("sessions view renders partial rows while the load runs", async () => {
   const deps = {
     recencyDays: () => 30,
     loadContexts: async () => contexts,
+    loadTaskCounts: async () => new Map(),
     sessionAddress: () => undefined,
     loadSessions: (_: boolean, onProgress?: SessionRowsProgress) => {
       loads++

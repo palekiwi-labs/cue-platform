@@ -6,6 +6,7 @@
 import type { Theme } from "../prs/ui"
 import { fuzzyFilter, sliceByColumn, truncateToWidth, visibleWidth } from "@earendil-works/pi-tui"
 import { collapseTree, type ContextRow, filterRecent, relativeAge, sortFlatContexts, treePrefix } from "./model"
+import type { TaskCounts } from "../lib/task-counts"
 
 const pad = (s: string, w: number): string => truncateToWidth(s, w, "…", true)
 
@@ -71,6 +72,40 @@ export interface ContextLineOpts {
   slugWidth: number
   now: number
   width: number
+  /** Outstanding tasks per address and their column layout; no column when absent. */
+  tasks?: { counts: ReadonlyMap<string, TaskCounts>; layout: TaskColumns }
+}
+
+/** Widths of the wip and open sub-columns; 0 hides one. */
+export interface TaskColumns {
+  wip: number
+  open: number
+}
+
+const wipText = (c: TaskCounts | undefined) => (c && c.wip > 0 ? `${c.wip}w` : "")
+const openText = (c: TaskCounts | undefined) => (c && c.open > 0 ? `${c.open}o` : "")
+
+/** Sub-column widths fitting every count in `counts`. */
+export function taskColumns(counts: Iterable<TaskCounts>): TaskColumns {
+  let wip = 0
+  let open = 0
+  for (const c of counts) {
+    wip = Math.max(wip, wipText(c).length)
+    open = Math.max(open, openText(c).length)
+  }
+  return { wip, open }
+}
+
+/**
+ * Task column: urgency mark (`!` for high or critical), then wip and
+ * open counts right-aligned in their sub-columns; blank when none.
+ */
+export function taskCell(t: Theme, c: TaskCounts | undefined, l: TaskColumns): string {
+  if (l.wip === 0 && l.open === 0) return ""
+  const mark = c && c.urgent > 0 ? t.fg("error", "!") : " "
+  const sub = (text: string, w: number, tone: Parameters<Theme["fg"]>[0]) =>
+    w === 0 ? "" : " " + " ".repeat(w - text.length) + (text ? t.fg(tone, text) : "")
+  return ` ${mark}${sub(wipText(c), l.wip, "accent")}${sub(openText(c), l.open, "muted")}`
 }
 
 /** One context row: pin, tree and slug, age, title. */
@@ -90,5 +125,6 @@ export function contextLine(t: Theme, r: ContextRow, o: ContextLineOpts): string
   const age = t.fg("muted", relativeAge(r.lastLoggedAt, o.now).padStart(4))
   // Cross-repo lists show the scope in place of the title, as cue.nvim does.
   const rest = o.mixed ? t.fg("muted", r.scope) : t.fg("muted", r.title)
-  return clip(`${pin} ${name} ${age} ${archived}${rest}`, o.width)
+  const tasks = o.tasks ? taskCell(t, o.tasks.counts.get(r.address), o.tasks.layout) : ""
+  return clip(`${pin} ${name} ${age}${tasks} ${archived}${rest}`, o.width)
 }

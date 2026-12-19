@@ -41,7 +41,8 @@ import { entryAddress, entryLink, fmtStamp, type LogEntry, logPreview, tracePath
 import { ActionMenu, actionMenuWidth, ACTIONS_KEY, type MenuSection } from "./action-menu"
 import { type Setting, SETTINGS_KEY, SettingsForm, settingsWidth } from "./settings-menu"
 import { type Binding, findBinding, helpWidth, HELP_KEYS, hintText, type KeyGroup, KeyHelp } from "./keymap"
-import { clip as cutRow, contextLine, shownContexts, slugWidthFor, treeRows } from "./context-list"
+import { clip as cutRow, contextLine, shownContexts, slugWidthFor, taskColumns, treeRows } from "./context-list"
+import type { TaskCounts } from "../lib/task-counts"
 import {
   ancestorsOf,
   artifactFilename,
@@ -88,6 +89,8 @@ export interface BrowserDeps {
    * request; only the repository's own scope when `repoScope`.
    */
   loadContexts(archived: boolean, repoScope: boolean): Promise<ContextRow[]>
+  /** Outstanding task counts of the given context addresses. */
+  loadTaskCounts(addresses: string[]): Promise<Map<string, TaskCounts>>
   /** Stored recency window in days for this repository, if any. */
   recencyDays(): number | undefined
   /** Remember the recency window for this repository. */
@@ -295,6 +298,8 @@ export class CueBrowser implements Component {
   private wizard: Wizard | undefined
   /** Contexts whose children are hidden; survives tab toggles. */
   private collapsed = new Set<string>()
+  /** Outstanding tasks per context, filled in after the tree loads. */
+  private taskCounts = new Map<string, TaskCounts>()
   /** Slug column width; only grows, so tab and filtering never shift it. */
   private slugWidth = 12
   /** Contexts whose sessions are folded; set up on the first sessions load. */
@@ -380,6 +385,12 @@ export class CueBrowser implements Component {
     this.growSlugWidth(v.rows)
     if (!(keep && this.selectContext(v, keep)) && v.query === "") this.selectHere(v)
     this.refresh()
+    const rows = v.rows
+    void this.deps.loadTaskCounts(rows.map((r) => r.address)).then((counts) => {
+      if (v.rows !== rows) return
+      this.taskCounts = counts
+      this.refresh()
+    }, () => {})
   }
 
   private selectHere(v: ContextsView): void {
@@ -1880,12 +1891,14 @@ export class CueBrowser implements Component {
     const hidden = tree ? collapseTree(this.treeRows(v), this.collapsed).hidden : new Map<string, number>()
     const slugWidth = this.slugWidth
     const now = Math.floor(Date.now() / 1000)
+    const counts = this.taskCounts
+    const tasks = { counts, layout: taskColumns(counts.values()) }
     const [a, b] = this.window(rows.length, v.selected, height)
     const out: string[] = []
     for (let i = a; i < b; i++) {
       const r = rows[i]!
       const sel = i === v.selected
-      const line = contextLine(t, r, { tree, here, mixed, hidden, slugWidth, now, width })
+      const line = contextLine(t, r, { tree, here, mixed, hidden, slugWidth, now, width, tasks })
       out.push(sel ? t.bg("selectedBg", line) : line)
     }
     return out
