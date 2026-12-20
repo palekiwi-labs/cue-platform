@@ -44,17 +44,28 @@ function run(argv: string[]): { code: number; text: string } {
 }
 
 describe("cli", () => {
-  test("sessionDir encodes the cwd like pi", () => {
-    expect(sessionDir("/home/pl/code/x", "/a")).toBe("/a/sessions/--home-pl-code-x--")
+  function globalSession(name: string, cwd: string, mtime?: number): string {
+    const dir = sessionDir(root)
+    mkdirSync(dir, { recursive: true })
+    const file = join(dir, name)
+    writeFileSync(file, JSON.stringify({ type: "session", cwd }) + "\n")
+    if (mtime) utimesSync(file, mtime, mtime)
+    return file
+  }
+
+  test("sessionDir defaults to sessions/global and follows settings.json", () => {
+    expect(sessionDir("/a")).toBe("/a/sessions/global")
+    const custom = mkdtempSync(join(tmpdir(), "cb-settings-"))
+    writeFileSync(join(custom, "settings.json"), JSON.stringify({ sessionDir: "/x/s" }))
+    expect(sessionDir(custom)).toBe("/x/s")
+    rmSync(custom, { recursive: true, force: true })
   })
 
-  test("latestSession picks the newest file", () => {
-    const dir = sessionDir("/proj", root)
-    mkdirSync(dir, { recursive: true })
-    writeFileSync(join(dir, "old.jsonl"), "")
-    writeFileSync(join(dir, "new.jsonl"), "")
-    utimesSync(join(dir, "old.jsonl"), 1, 1)
-    expect(latestSession("/proj", root)).toBe(join(dir, "new.jsonl"))
+  test("latestSession picks the newest file whose header cwd matches", () => {
+    globalSession("old.jsonl", "/proj", 1)
+    const recent = globalSession("new.jsonl", "/proj")
+    globalSession("other.jsonl", "/elsewhere")
+    expect(latestSession("/proj", root)).toBe(recent)
     expect(latestSession("/none", root)).toBeNull()
   })
 

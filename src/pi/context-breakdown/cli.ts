@@ -1,4 +1,4 @@
-import { existsSync, readdirSync, readFileSync, statSync } from "node:fs"
+import { closeSync, existsSync, openSync, readdirSync, readFileSync, readSync, statSync } from "node:fs"
 import { homedir } from "node:os"
 import { join, resolve } from "node:path"
 import { latestSnapshot, transcriptSnapshot } from "./breakdown"
@@ -16,21 +16,41 @@ const USAGE = `usage: bun run context <session.jsonl | --latest [cwd]> [options]
   --misses <n|all>   misses listed (default 15)
   --top <n>          items listed per source (default 8)`
 
-/** Directory pi stores sessions for `cwd` in. */
-export function sessionDir(cwd: string, agentDir = join(homedir(), ".pi", "agent")): string {
-  const safe = `--${resolve(cwd).replace(/^[/\\]/, "").replace(/[/\\:]/g, "-")}--`
-  return join(agentDir, "sessions", safe)
+/** Directory pi stores sessions in: `sessionDir` from settings.json, else sessions/global. */
+export function sessionDir(agentDir = join(homedir(), ".pi", "agent")): string {
+  try {
+    const settings = JSON.parse(readFileSync(join(agentDir, "settings.json"), "utf8"))
+    if (typeof settings.sessionDir === "string" && settings.sessionDir) return settings.sessionDir
+  } catch {}
+  return join(agentDir, "sessions", "global")
 }
 
-/** Newest session file for `cwd`, by modification time. */
+function headerCwd(file: string): string | null {
+  const fd = openSync(file, "r")
+  try {
+    const buf = Buffer.alloc(4096)
+    const n = readSync(fd, buf, 0, buf.length, 0)
+    const line = buf.toString("utf8", 0, n).split("\n", 1)[0] ?? ""
+    const header = JSON.parse(line)
+    return header.type === "session" && typeof header.cwd === "string" ? header.cwd : null
+  } catch {
+    return null
+  } finally {
+    closeSync(fd)
+  }
+}
+
+/** Newest session whose header cwd is `cwd`, by modification time. */
 export function latestSession(cwd: string, agentDir?: string): string | null {
-  const dir = sessionDir(cwd, agentDir)
+  const dir = sessionDir(agentDir)
   if (!existsSync(dir)) return null
+  const want = resolve(cwd)
   const files = readdirSync(dir)
     .filter((f) => f.endsWith(".jsonl"))
     .map((f) => join(dir, f))
-    .sort((a, b) => statSync(b).mtimeMs - statSync(a).mtimeMs)
-  return files[0] ?? null
+    .map((f) => ({ f, mtime: statSync(f).mtimeMs }))
+    .sort((a, b) => b.mtime - a.mtime)
+  return files.find(({ f }) => headerCwd(f) === want)?.f ?? null
 }
 
 type Args = {
@@ -95,7 +115,7 @@ export function main(argv: string[], out: (s: string) => void = console.log): nu
   }
   const file = args.file ?? latestSession(args.latest!)
   if (!file || !existsSync(file)) {
-    out(args.file ? `no such file: ${args.file}` : `no sessions under ${sessionDir(args.latest!)}`)
+    out(args.file ? `no such file: ${args.file}` : `no session for ${resolve(args.latest!)} under ${sessionDir()}`)
     return 1
   }
   const report = load(file)
