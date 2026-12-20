@@ -3,8 +3,8 @@
 # and window picker.
 #
 # nu has no signal trap: on Ctrl-C it aborts with exit 1. This wrapper
-# records SIGINT and maps the exit to 130. cue-agent receives the same
-# SIGINT and cleans up its own runs.
+# records SIGINT and maps the exit to 130. cue-supervisor receives the same
+# SIGINT and cancels its batch.
 
 set_review_state() {
   if [ -n "${TMUX:-}" ] && command -v tmux >/dev/null 2>&1; then

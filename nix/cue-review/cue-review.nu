@@ -1,4 +1,4 @@
-# cue-review: deterministic multi-agent code review driving cue-agent.
+# cue-review: deterministic multi-agent code review driving cue-supervisor.
 #
 # Spec: palekiwi/palekiwi/cue-review-script/spec/index.md
 # Interfaces: palekiwi/palekiwi/cue-review-script/note/concrete-interfaces.md
@@ -16,7 +16,7 @@
 # SIGINT before it can report). Progress on stderr, summary on stdout.
 
 const PHASES = [reviewers merge verifiers]
-const ENTRY_FIELDS = [name agent prompt model thinking system_prompt groups]
+const ENTRY_FIELDS = [name agent prompt model groups]
 const MAX_ENTRIES = 4
 const MIN_GROUPED_CANDIDATES = 6
 const DEFAULT_MANIFEST = "default"
@@ -124,10 +124,6 @@ def load-manifest [file: path] {
         agent: $e.agent
         prompt: (resolve-text $e.prompt $dir $"($at).prompt")
         model: ($e | get -o model)
-        thinking: ($e | get -o thinking)
-        system_prompt: (if ($e | get -o system_prompt) == null { null } else {
-          resolve-text $e.system_prompt $dir $"($at).system_prompt"
-        })
       }
     })
     let names = ($resolved | get -o name | default [])
@@ -263,11 +259,44 @@ def entry-file [phase: string, e: record] {
   $e | get -o file | default $"($phase)-($e.name)"
 }
 
-# Keep receipt metrics, not response text or container-local logs. `model`
-# is configuration-first in cue-agent; it is not an observed-model guarantee.
-def entry-receipt [run: any] {
-  if $run == null { return null }
-  $run | select -o run_id batch_id agent model outcome exit_code signal duration_ms turns tokens_input tokens_output cost_usd error events_malformed events_oversized events_truncated persistence_errors cleanup_errors
+def supervisor-runs-dir [] {
+  let root = ($env.CUE_SUPERVISOR_STATE? | default ($env.HOME | path join .local state cue-supervisor))
+  $root | path join runs
+}
+
+def read-json [path: path] {
+  try { open --raw $path | from json } catch { null }
+}
+
+# One supervisor run as a receipt: run id, resolved agent and model, outcome,
+# usage and timing. Response text stays in the run directory. `model` is the
+# resolved configuration; observed models come from events.
+def supervisor-receipt [batch_id: any, entry: any] {
+  if not ($entry | describe | str starts-with "record") { return null }
+  let run_path = (supervisor-runs-dir | path join ($entry | get -o runId | default ""))
+  let resolved = (read-json ($run_path | path join run.json) | get -o resolved)
+  let started = (read-json ($run_path | path join started.json) | get -o startedAt)
+  let finished = (read-json ($run_path | path join outcome.json) | get -o finalizedAt)
+  let result = ($entry | get -o result)
+  let usage = ($result | get -o usage)
+  {
+    run_id: ($entry | get -o runId)
+    batch_id: $batch_id
+    state: ($entry | get -o state)
+    agent: ($resolved | get -o agent.name)
+    model_alias: ($resolved | get -o model.alias)
+    model: ($resolved | get -o model.id)
+    system_prompt_sha256: ($resolved | get -o agent.systemPromptSha256)
+    outcome: ($result | get -o outcome | default "unknown")
+    partial: ($result | get -o partial)
+    error: ($result | get -o error)
+    turns: ($result | get -o turns)
+    usage: $usage
+    cost_usd: ($usage | get -o cost)
+    duration_ms: (if $started != null and $finished != null { [0 ($finished - $started)] | math max } else { null })
+    cleanup: ($entry | get -o cleanup)
+    run_path: $run_path
+  }
 }
 
 # Observe requests, not successful reads or comprehension. Never retain raw
@@ -334,37 +363,25 @@ def save-run-record [path: path, record: record] {
   }
 }
 
-# Run one phase through cue-agent, returning artifacts and durable entry data.
+# Run one phase as one supervisor batch, returning artifacts and durable entry data.
 def run-phase [ctx: record, phase: string, entries: list, inputs: list<string>] {
   let tasks = ($entries | each {|e|
     let ins = ($e | get -o inputs | default $inputs)
     let block = (input-block $ctx $phase $e.name $ins (entry-file $phase $e))
     let prompt = $"($e.prompt | str trim --right)\n\n($block)\n"
-    mut t = {
-      agent: $e.agent
+    let request = {
+      cwd: $ctx.repo
+      context: $ctx.address
       prompt: $prompt
-      label: $"($phase)-($e.name)"
+      agent: $e.agent
+      worktree: { base: $ctx.head }
     }
-    for k in [model thinking system_prompt] {
-      let v = ($e | get $k)
-      if $v != null { $t = ($t | insert $k $v) }
-    }
-    $t
+    if $e.model == null { $request } else { $request | insert model $e.model }
   })
   let spec = {
-    label: $"review-($ctx.run_id)-($phase)"
-    # One job per review run, so monitors group its phase batches.
-    job: {
-      id: $ctx.run_id
-      label: $ctx.label
-    }
-    defaults: {
-      cwd: $ctx.repo
-      worktree: { base: $ctx.head, ephemeral: true }
-      context: $ctx.address
-      env: { CUE_CONTEXT: $ctx.slug }
-    }
-    tasks: $tasks
+    label: (batch-label $ctx $phase)
+    job: $"review-($ctx.run_id)"
+    runs: $tasks
   }
   let spec_file = (mktemp -t cue-review-spec.XXXXXX.json)
   let receipt_file = (mktemp -t cue-review-receipt.XXXXXX.json)
@@ -372,13 +389,9 @@ def run-phase [ctx: record, phase: string, entries: list, inputs: list<string>] 
 
   log $"phase ($phase): starting ($entries | length) agent\(s\): ($entries | get name | str join ', ')"
   let start = (date now)
-  # stdout (receipt) to a file; cue-agent stderr passes through.
+  # stdout (receipt) to a file; cue-supervisor stderr passes through.
   let code = try {
-    if ($env.CUE_DELEGATE_BACKEND? | default "") == "supervisor" {
-      ^cue-supervisor submit --wait --spec $spec_file o> $receipt_file
-    } else {
-      ^cue-agent run --json --spec $spec_file o> $receipt_file
-    }
+    ^cue-supervisor submit $spec_file o> $receipt_file
     0
   } catch {|err| $env.LAST_EXIT_CODE? | default 1 }
   rm -f $spec_file
@@ -392,15 +405,15 @@ def run-phase [ctx: record, phase: string, entries: list, inputs: list<string>] 
   } else { null }
   rm -f $receipt_file
   if $receipt == null {
-    log $"phase ($phase): no readable cue-agent receipt \(exit ($code)\)"
+    log $"phase ($phase): no readable supervisor receipt \(exit ($code)\)"
     # Missing receipts are not evidence of interruption. Still preserve any
     # artifacts produced before the supervisor failed.
   }
 
+  let batch_id = ($receipt | get -o batchId)
   let runs = ($receipt | get -o runs | default [])
   let results = ($entries | enumerate | each {|it|
-    let candidate = ($runs | get -o $it.index)
-    let run = if ($candidate | describe | str starts-with "record") { $candidate } else { null }
+    let run = (supervisor-receipt $batch_id ($runs | get -o $it.index))
     let path = (artifact-address $ctx (entry-file $phase $it.item))
     let ok = ([$ctx.store $path] | path join | path exists)
     let outcome = ($run | get -o outcome | default "unknown")
@@ -411,7 +424,10 @@ def run-phase [ctx: record, phase: string, entries: list, inputs: list<string>] 
     let err = ($run | get -o error)
     if (not $ok) and $err != null { $line = $"($line) -- ($err)" }
     log $line
-    for c in ($run | get -o cleanup_errors | default []) { log $"  cleanup: ($c)" }
+    let cleanup = ($run | get -o cleanup)
+    if ($cleanup | describe | str starts-with "record") and ($cleanup | get -o status) == "failed" {
+      log $"  cleanup: ($cleanup | get -o error | default 'failed')"
+    }
     {
       ok: $ok, path: $path, outcome: $outcome
       entry: {
@@ -422,30 +438,34 @@ def run-phase [ctx: record, phase: string, entries: list, inputs: list<string>] 
         artifact: $path
         artifact_present: $ok
         receipt_status: (if $run == null { "missing" } else { "available" })
-        receipt: (entry-receipt $run)
+        receipt: $run
         observed: (observed-activity $run)
       }
     }
   })
   let produced = ($results | where ok | get path)
-  let interrupted = ($results | any {|r| $r.outcome == "aborted" })
   let elapsed = ((date now) - $start | format duration sec | str replace -r '\.\d+' '')
   log $"phase ($phase): ($produced | length)/($entries | length) artifacts in ($elapsed)"
   {
     produced: $produced
     missing: (($entries | length) - ($produced | length))
-    interrupted: ($interrupted or $code == 130)
+    interrupted: ($code == 130)
     receipt_missing: ($results | any {|r| $r.entry.receipt_status == "missing" })
     provenance: {
       phase: $phase
       state: "finished"
       supervisor_exit_code: $code
-      batch_id: ($receipt | get -o batch_id)
-      harness: ($receipt | get -o harness)
-      harness_version: ($receipt | get -o harness_version)
+      batch_id: $batch_id
+      label: ($receipt | get -o label)
+      job: ($receipt | get -o job)
       entries: ($results | get entry)
     }
   }
+}
+
+# Batch labels are printable ASCII up to 200 characters.
+def batch-label [ctx: record, phase: string] {
+  $"($phase): ($ctx.label)" | str replace -a -r '[^\x20-\x7e]' "?" | str substring 0..199
 }
 
 def is-list [v: any] {
@@ -713,7 +733,7 @@ def run-review [
       ($target.subject? | default $"($base_sha | str substring 0..6)..($head_sha | str substring 0..6)")
       $context
       ($manifest | path parse | get stem)
-    ] | str join " \u{b7} ")
+    ] | str join " / ")
   }
   tag-window { review_context: $context, review_run: $run_id }
   log $"run ($run_id): ($base_sha | str substring 0..9)..($head_sha | str substring 0..9) in ($st.address)"

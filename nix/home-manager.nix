@@ -549,6 +549,7 @@ in
         };
         assertions = agentAssertions;
         home.packages = [ sup.package ];
+        home.sessionVariables.CUE_SUPERVISOR_STATE = sup.stateDir;
         xdg.configFile."cue-platform/agents.json".source = sup.rosterFile;
         systemd.user.services.cue-supervisor = {
           Unit.Description = "Cue run supervisor";
