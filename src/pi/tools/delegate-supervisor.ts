@@ -1,29 +1,19 @@
 import type { ExtensionContext, ToolDefinition } from "@earendil-works/pi-coding-agent"
 import { execFileSync } from "node:child_process"
 import { Type } from "typebox"
-import type { RunSpec } from "../../supervisor/spec"
+import type { BatchSpec, RunSpec } from "../../supervisor/spec"
 import { parseStatusAddress } from "../commands/context-current"
 import { currentContext } from "../lib/current-context"
-import { type Roster, formatReceipt } from "../lib/delegate-helpers"
+import { type Roster, batchLabel, checkedPrompts, formatReceipt } from "../lib/delegate-helpers"
+import { cancel, status, submitAndWait, submitDetached } from "../lib/supervisor-cli"
 import {
   type DelegateTask,
-  type SupervisorRunState,
   formatBackgroundSubmission,
-  isTerminal,
   requestIdFor,
   resolveRun,
   toBatchReceipt,
 } from "../lib/supervisor-client"
-import { connectSupervisor, fetchRuns, submitWithRetry } from "../../supervisor/client"
 import { currentWorkdir } from "../lib/session-workdir"
-
-export const BACKEND_ENV = "CUE_DELEGATE_BACKEND"
-
-export function supervisorBackendSelected(env: NodeJS.ProcessEnv = process.env): boolean {
-  return env[BACKEND_ENV] === "supervisor"
-}
-
-const POLL_MS = 2_000
 
 /** The explicit context, else the session's active context, else an error. */
 export function delegateContext(explicit: string | undefined, ctx: ExtensionContext): string {
@@ -42,25 +32,14 @@ export function delegateContext(explicit: string | undefined, ctx: ExtensionCont
   throw new Error("delegate: no cue context; pass context or link the session to one")
 }
 
-function sleep(ms: number, signal: AbortSignal | undefined): Promise<void> {
-  return new Promise((resolve) => {
-    const timer = setTimeout(done, ms)
-    function done() {
-      clearTimeout(timer)
-      signal?.removeEventListener("abort", done)
-      resolve()
-    }
-    signal?.addEventListener("abort", done, { once: true })
-  })
-}
-
 export interface SupervisorDelegateArgs {
-  tasks: DelegateTask[]
+  prompt?: string
+  tasks: Array<Omit<DelegateTask, "prompt"> & { prompt?: string }>
   context?: string
   background?: boolean
 }
 
-/** Run one delegate call through the supervisor (foreground or background). */
+/** Run one delegate call through the cue-supervisor CLI (foreground or background). */
 export async function executeSupervisorDelegate(
   toolCallId: string,
   args: SupervisorDelegateArgs,
@@ -69,33 +48,24 @@ export async function executeSupervisorDelegate(
   ctx: ExtensionContext,
 ) {
   const context = delegateContext(args.context, ctx)
-  const runs: RunSpec[] = args.tasks.map((task) => resolveRun(task, roster, context))
-  const agents = args.tasks.map((task) => task.agent)
-  const started = Date.now()
-  const client = await connectSupervisor()
-  try {
-    const { batchId, runIds } = await submitWithRetry(client, requestIdFor(toolCallId), { runs })
-    if (args.background) {
-      return {
-        content: [{ type: "text" as const, text: formatBackgroundSubmission(batchId, runIds, agents) }],
-        details: { batch_id: batchId, run_ids: runIds },
-      }
+  const prompts = checkedPrompts(args.prompt ?? null, args.tasks.map((t) => t.prompt ?? null))
+  const tasks: DelegateTask[] = args.tasks.map((task, i) => ({ ...task, prompt: prompts[i] }))
+  const runs: RunSpec[] = tasks.map((task) => resolveRun(task, roster, context))
+  const spec: BatchSpec = { label: asciiLabel(batchLabel(tasks)), runs }
+  const agents = tasks.map((task) => task.agent)
+  const requestId = requestIdFor(toolCallId)
+  const cwd = currentWorkdir(ctx)
+  if (args.background) {
+    const { batchId, runIds } = await submitDetached(spec, requestId, cwd)
+    return {
+      content: [{ type: "text" as const, text: formatBackgroundSubmission(batchId, runIds, agents) }],
+      details: { batch_id: batchId, run_ids: runIds },
     }
-    for (;;) {
-      if (signal?.aborted) {
-        await client.request("cancel", { kind: "batch", batchId }).catch(() => undefined)
-        throw new Error(`delegate aborted; cancellation requested for batch ${batchId}`)
-      }
-      const states = await fetchRuns(client, batchId, runIds)
-      if (states.every(isTerminal)) {
-        const batch = toBatchReceipt(batchId, agents, states, Date.now() - started)
-        return { content: [{ type: "text" as const, text: formatReceipt(batch, roster) }], details: batch }
-      }
-      await sleep(POLL_MS, signal)
-    }
-  } finally {
-    await client.close()
   }
+  const started = Date.now()
+  const reply = await submitAndWait(spec, requestId, { cwd, signal })
+  const batch = toBatchReceipt(reply.batchId, agents, reply.runs ?? [], Date.now() - started)
+  return { content: [{ type: "text" as const, text: formatReceipt(batch, roster) }], details: batch }
 }
 
 const statusParameters = Type.Object({
@@ -107,7 +77,7 @@ const statusParameters = Type.Object({
 })
 
 /** Inspect, collect or cancel supervisor batches started by delegate. */
-export function delegateStatusTool(roster: Roster) {
+export function delegateStatusTool() {
   const tool: ToolDefinition<typeof statusParameters> = {
     name: "delegate-status",
     label: "delegate-status",
@@ -117,31 +87,22 @@ export function delegateStatusTool(roster: Roster) {
     parameters: statusParameters,
     async execute(_toolCallId, args) {
       const target = args.runId
-        ? { kind: "run" as const, runId: args.runId }
+        ? { kind: "run" as const, id: args.runId }
         : args.batchId
-          ? { kind: "batch" as const, batchId: args.batchId }
+          ? { kind: "batch" as const, id: args.batchId }
           : null
       if (!target) throw new Error("delegate-status: pass batchId or runId")
-      const client = await connectSupervisor()
-      try {
-        if (args.action === "cancel") {
-          const report = await client.request("cancel", target)
-          return { content: [{ type: "text", text: JSON.stringify(report, null, 2) }], details: report }
-        }
-        const runs =
-          target.kind === "batch"
-            ? await fetchRuns(client, target.batchId, [])
-            : (await client.request<{ runs: SupervisorRunState[] }>("status", target)).runs
-        if (args.action === "status") {
-          const text = runs.map((r) => `- ${r.runId}: ${r.state}${r.result ? ` (${r.result.outcome})` : ""}`).join("\n")
-          return { content: [{ type: "text", text }], details: { runs } }
-        }
-        const agents = runs.map((r) => agentOf(r.runId))
-        const batch = toBatchReceipt(target.kind === "batch" ? target.batchId : target.runId, agents, runs, 0)
-        return { content: [{ type: "text", text: formatReceipt(batch, roster) }], details: batch }
-      } finally {
-        await client.close()
+      if (args.action === "cancel") {
+        const report = await cancel(target.kind, target.id)
+        return { content: [{ type: "text", text: JSON.stringify(report, null, 2) }], details: report }
       }
+      const runs = (await status(target.kind, target.id)).runs ?? []
+      if (args.action === "status") {
+        const text = runs.map((r) => `- ${r.runId}: ${r.state}${r.result ? ` (${r.result.outcome})` : ""}`).join("\n")
+        return { content: [{ type: "text", text }], details: { runs } }
+      }
+      const batch = toBatchReceipt(target.id, runs.map((r) => agentOf(r.runId)), runs, 0)
+      return { content: [{ type: "text", text: formatReceipt(batch) }], details: batch }
     },
   }
   return tool
@@ -150,4 +111,8 @@ export function delegateStatusTool(roster: Roster) {
 function agentOf(runId: string): string {
   const match = /^\d{8}-\d{6}-[0-9a-f]+-(.+)-\d+$/.exec(runId)
   return match ? match[1] : "agent"
+}
+
+function asciiLabel(label: string): string {
+  return label.replace(/\u2026/g, "...").replace(/[^\x20-\x7e]/g, "?").slice(0, 200)
 }
