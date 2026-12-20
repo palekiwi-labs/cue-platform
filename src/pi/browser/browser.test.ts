@@ -8,10 +8,10 @@ import type { TaskCounts } from "../lib/task-counts"
 
 async function setup(view: BrowserStart["view"] = "contexts", days = 30, taskCounts = new Map<string, TaskCounts>()) {
   const saved: number[] = []
-  const resumed: string[] = []
+  const resumed: { path: string; target: string }[] = []
   const artifactsOf: string[] = []
   const setTasks: string[] = []
-  const newSessions: { address: string; task?: string }[] = []
+  const newSessions: { address: string; target?: string; task?: string }[] = []
   const artifacts: StoreArtifact[] = []
   const contexts = parseContextTree(JSON.stringify({ roots: [
     { context: "fresh", scope: "o/r", last_logged_at: Math.floor(Date.now() / 1000), children: [] },
@@ -27,19 +27,24 @@ async function setup(view: BrowserStart["view"] = "contexts", days = 30, taskCou
     loadSessions: async () => [{ path: "/missing", cwd: "/w", address: "o/r/old-context", description: "old-session", modified: 0, tokens: null }],
     currentSession: () => undefined,
     currentCwd: () => ({ cwd: "/w" }),
-    resume: (s: { path: string }) => { resumed.push(s.path); return undefined },
+    resume: (s: { path: string }, target: string) => { resumed.push({ path: s.path, target }); return undefined },
     storeRoot: () => "/cue",
     loadArtifacts: async (address: string) => { artifactsOf.push(address); return artifacts },
     setTask: async (address: string) => { setTasks.push(address); return undefined },
-    newSession: (address: string, _t: unknown, task?: string) => {
-      newSessions.push({ address, task })
+    newSession: (address: string, target: string, task?: string) => {
+      newSessions.push({ address, target, task })
       return undefined
     },
   } as unknown as BrowserDeps
   const written: string[] = []
   let hardware = false
+  let overlay: { render(w: number): string[]; handleInput?(d: string): void } | undefined
   const tui = {
     requestRender() {},
+    showOverlay: (c: typeof overlay) => {
+      overlay = c
+      return { hide: () => { if (overlay === c) overlay = undefined } }
+    },
     terminal: { rows: 30, columns: 160, write: (d: string) => written.push(d) },
     getShowHardwareCursor: () => hardware,
     setShowHardwareCursor: (on: boolean) => { hardware = on },
@@ -49,17 +54,25 @@ async function setup(view: BrowserStart["view"] = "contexts", days = 30, taskCou
   const start = view === "contexts" || view === "sessions"
     ? { view }
     : { view, context: { address: "o/r/fresh", slug: "fresh" } }
-  const browser = new CueBrowser(tui, theme, kb, deps, () => {}, start, "here")
+  const inner = new CueBrowser(tui, theme, kb, deps, () => {}, start, "here")
+  const browser = new Proxy(inner, {
+    get(target, prop, recv) {
+      if (prop === "handleInput") return (d: string) => overlay?.handleInput ? overlay.handleInput(d) : target.handleInput(d)
+      const val = Reflect.get(target, prop, recv)
+      return typeof val === "function" ? val.bind(target) : val
+    },
+    set(target, prop, val) { return Reflect.set(target, prop, val) },
+  })
   await new Promise(resolve => setTimeout(resolve, 0))
-  return { browser, written, hardware: () => hardware, saved, resumed, artifactsOf, setTasks, newSessions, artifacts, text: () => browser.render(160).join("\n") }
+  return { browser, overlay: () => overlay?.render(80).join("\n") ?? "", written, hardware: () => hardware, saved, resumed, artifactsOf, setTasks, newSessions, artifacts, text: () => browser.render(160).join("\n") }
 }
 
 const tick = () => new Promise(resolve => setTimeout(resolve, 0))
 
-describe("CueBrowser alt+a artifacts", () => {
-  test("sessions: opens the highlighted session's context, esc returns", async () => {
+describe("CueBrowser navigation keys", () => {
+  test("sessions: a opens the highlighted session's context, esc returns", async () => {
     const s = await setup("sessions", 0)
-    s.browser.handleInput("\x1ba")
+    s.browser.handleInput("a")
     await tick()
     expect(s.artifactsOf).toEqual(["o/r/old-context"])
     s.browser.handleInput("\x1b")
@@ -68,7 +81,7 @@ describe("CueBrowser alt+a artifacts", () => {
 
   test("log: artifacts replace log, esc goes past both", async () => {
     const s = await setup("contexts", 0)
-    s.browser.handleInput("\x07")
+    s.browser.handleInput("b")
     await tick()
     s.browser.handleInput("\x1ba")
     await tick()
@@ -77,65 +90,152 @@ describe("CueBrowser alt+a artifacts", () => {
     expect(s.text()).toContain("old-context")
   })
 
-  test("contexts: alt+a opens artifacts, enter resumes the newest session", async () => {
+  test("contexts: a opens artifacts, r resumes the newest session", async () => {
     const s = await setup("contexts", 0)
-    s.browser.handleInput("\x1ba")
+    s.browser.handleInput("a")
     await tick()
     expect(s.artifactsOf).toEqual(["o/r/fresh"])
     s.browser.handleInput("\x1b")
-    s.browser.handleInput("\r")
+    s.browser.handleInput("r")
     await tick()
     expect(s.resumed).toEqual([])
-    expect(s.text()).toContain("no sessions in fresh; ctrl+s for a new one")
+    expect(s.text()).toContain("no sessions in fresh; n for a new one")
+    s.browser.handleInput("\x1b[B")
+    s.browser.handleInput("r")
+    await tick()
+    expect(s.resumed).toEqual([{ path: "/missing", target: "tmux" }])
+  })
+
+  test("contexts: R resumes here, enter does nothing", async () => {
+    const s = await setup("contexts", 0)
     s.browser.handleInput("\x1b[B")
     s.browser.handleInput("\r")
     await tick()
-    expect(s.resumed).toEqual(["/missing"])
+    expect(s.resumed).toEqual([])
+    s.browser.handleInput("R")
+    await tick()
+    expect(s.resumed).toEqual([{ path: "/missing", target: "here" }])
   })
-  test("artifacts: a sets the selected task as the active task", async () => {
+
+  test("contexts: n opens a session in tmux, N here", async () => {
+    const s = await setup("contexts", 0)
+    s.browser.handleInput("n")
+    s.browser.handleInput("N")
+    expect(s.newSessions).toEqual([
+      { address: "o/r/fresh", target: "tmux", task: undefined },
+      { address: "o/r/fresh", target: "here", task: undefined },
+    ])
+  })
+
+  test("artifacts: l sets the selected task as the active task", async () => {
     const s = await setup("artifacts", 30)
     s.artifacts.push(
       { address: "o/r/fresh/task/t.md", type: "task", name: "t", frontmatter: { status: "open" } },
     )
+    s.browser.handleInput("v")
     s.browser.handleInput("r")
     await tick()
-    s.browser.handleInput("a")
+    s.browser.handleInput("l")
     await tick()
     expect(s.setTasks).toEqual([])
-    s.browser.handleInput("j")
-    s.browser.handleInput("a")
+    s.browser.handleInput("\x1b[B")
+    s.browser.handleInput("l")
     await tick()
     expect(s.setTasks).toEqual(["o/r/fresh/task/t.md"])
   })
-  test("artifacts: task tree with plan under its task, s starts a session on it", async () => {
+
+  test("artifacts: task tree with plan under its task, n starts a session on it", async () => {
     const s = await setup("artifacts", 30)
     s.artifacts.push(
       { address: "o/r/fresh/task/t.md", type: "task", name: "t", frontmatter: { status: "open", kind: "build" } },
       { address: "o/r/fresh/plan/p.md", type: "plan", name: "p", frontmatter: { parent: "o/r/fresh/task/t.md" } },
     )
+    s.browser.handleInput("v")
     s.browser.handleInput("r")
     await tick()
     const lines = s.text().split("\n")
     const task = lines.findIndex((l) => l.trimEnd().endsWith("build"))
     expect(task).toBeGreaterThan(0)
     expect(lines[task + 1]).toMatch(/plan +p/)
-    s.browser.handleInput("j")
-    s.browser.handleInput("s")
+    s.browser.handleInput("\x1b[B")
+    s.browser.handleInput("n")
     await tick()
-    expect(s.newSessions).toEqual([{ address: "o/r/fresh", task: "o/r/fresh/task/t.md" }])
+    expect(s.newSessions).toEqual([{ address: "o/r/fresh", target: "tmux", task: "o/r/fresh/task/t.md" }])
+  })
+
+  test("artifacts: j and k are not bound", async () => {
+    const s = await setup("artifacts", 30)
+    s.artifacts.push({ address: "o/r/fresh/task/t.md", type: "task", name: "t", frontmatter: { status: "open" } })
+    s.browser.handleInput("v")
+    s.browser.handleInput("r")
+    await tick()
+    s.browser.handleInput("j")
+    s.browser.handleInput("l")
+    await tick()
+    expect(s.setTasks).toEqual([])
+  })
+})
+
+describe("CueBrowser normal and insert mode", () => {
+  test("old chords are gone from the contexts view", async () => {
+    const s = await setup("contexts", 0)
+    s.browser.handleInput("\x13")
+    s.browser.handleInput("\x1ba")
+    await tick()
+    expect(s.newSessions).toEqual([])
+    expect(s.artifactsOf).toEqual([])
+  })
+
+  test("letters type into the filter in insert mode instead of running", async () => {
+    const s = await setup("contexts", 0)
+    s.browser.handleInput("i")
+    for (const c of "nrab") s.browser.handleInput(c)
+    await tick()
+    expect(s.newSessions).toEqual([])
+    expect(s.resumed).toEqual([])
+    expect(s.artifactsOf).toEqual([])
+    expect(s.text()).toContain("nrab")
+  })
+
+  test("sessions: D asks before deleting in normal mode, types in insert mode", async () => {
+    const s = await setup("sessions", 0)
+    s.browser.handleInput("i")
+    s.browser.handleInput("D")
+    expect(s.text()).not.toMatch(/delete .*\?/i)
+    s.browser.handleInput("\x7f")
+    s.browser.handleInput("\x1b")
+    s.browser.handleInput("D")
+    expect(s.text()).toMatch(/delete/i)
+  })
+
+  test("v opens the view menu; t there switches contexts to flat", async () => {
+    const s = await setup("contexts", 0)
+    expect(s.text()).toContain("tree")
+    s.browser.handleInput("v")
+    expect(s.overlay()).toContain("view: contexts")
+    s.browser.handleInput("t")
+    expect(s.overlay()).toBe("")
+    expect(s.text()).toContain("flat")
+  })
+
+  test("v ] widens recency", async () => {
+    const s = await setup("contexts")
+    s.browser.handleInput("v")
+    s.browser.handleInput("]")
+    expect(s.text()).toContain("all-time")
   })
 })
 
 describe("CueBrowser contexts modal filter", () => {
-  test("opens in normal mode: letters do not filter, j/k move", async () => {
+  test("opens in normal mode: letters do not filter, arrows move", async () => {
     const s = await setup("contexts", 0)
     expect(s.text()).toContain("NORMAL")
     s.browser.handleInput("o")
     expect(s.text()).toContain("fresh")
-    s.browser.handleInput("j")
-    s.browser.handleInput("\r")
+    s.browser.handleInput("\x1b[B")
+    s.browser.handleInput("r")
     await tick()
-    expect(s.resumed).toEqual(["/missing"])
+    expect(s.resumed).toEqual([{ path: "/missing", target: "tmux" }])
   })
 
   test("slash enters insert mode and typing filters; escape keeps the filter", async () => {
@@ -174,7 +274,8 @@ describe("CueBrowser contexts modal filter", () => {
     const s = await setup("contexts", 0)
     s.browser.handleInput("i")
     expect(s.written.at(-1)).toBe("\x1b[6 q")
-    s.browser.handleInput("\x13")
+    s.browser.handleInput("\x1b")
+    s.browser.handleInput("N")
     await tick()
     expect(s.newSessions.length).toBe(1)
     expect(s.written.at(-1)).toBe("\x1b[2 q")
@@ -215,16 +316,18 @@ describe("CueBrowser recency", () => {
   for (const view of ["contexts", "log", "sessions"] as const) {
     test(`${view}: all-time follows 30d and wraps both ways`, async () => {
       const s = await setup(view)
+      const up = () => view === "log" ? s.browser.handleInput("\x1b[1;5A") : (s.browser.handleInput("v"), s.browser.handleInput("]"))
+      const down = () => view === "log" ? s.browser.handleInput("\x1b[1;5B") : (s.browser.handleInput("v"), s.browser.handleInput("["))
       expect(s.text()).toContain("recent 30d")
-      s.browser.handleInput("\x1b[1;5A")
+      up()
       expect(s.text()).toContain("all-time")
       expect(s.text()).not.toContain("0d")
       expect(s.text()).not.toContain("recent/all")
-      s.browser.handleInput("\x1b[1;5A")
+      up()
       expect(s.text()).toContain("recent 1d")
-      s.browser.handleInput("\x1b[1;5B")
+      down()
       expect(s.text()).toContain("all-time")
-      s.browser.handleInput("\x1b[1;5B")
+      down()
       expect(s.text()).toContain("recent 30d")
       expect(s.saved).toEqual([0, 1, 0, 30])
     })
@@ -235,7 +338,11 @@ describe("CueBrowser recency", () => {
       const s = await setup(view, 0)
       expect(s.text()).toContain("all-time")
       expect(s.text()).toContain(old)
-      s.browser.handleInput("\x1b[1;5A")
+      if (view === "log") s.browser.handleInput("\x1b[1;5A")
+      else {
+        s.browser.handleInput("v")
+        s.browser.handleInput("]")
+      }
       expect(s.text()).not.toContain(old)
     })
   }
