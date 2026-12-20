@@ -8,8 +8,11 @@ import { dirname, join } from "node:path"
  * overlap across hosts is accepted (see the spec).
  */
 
-/** Longer than the cue-agent timeout (900 s) plus prepare/finalize. */
-export const STALE_MS = 20 * 60_000
+/** Run timeout the pipeline requests for the compactor. */
+export const COMPACTOR_TIMEOUT_SEC = 900
+
+/** The compactor timeout plus room for submit, prepare and finalize. */
+export const STALE_MS = (COMPACTOR_TIMEOUT_SEC + 5 * 60) * 1000
 
 export function cacheRoot(): string {
   const xdg = process.env.XDG_CACHE_HOME?.trim()
