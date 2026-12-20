@@ -23,10 +23,6 @@ async function setup(view: BrowserStart["view"] = "contexts", days = 30, taskCou
     loadContexts: async () => contexts,
     loadTaskCounts: async () => taskCounts,
     sessionAddress: () => undefined,
-    loadActivity: async () => [{
-      id: "old", timestamp: 0, kind: "artifact_created", host: null, harness: null,
-      sessionId: null, details: { address: "old-activity" },
-    }],
     loadLog: async () => [{ title: "old-log", timestamp: 0 }],
     loadSessions: async () => [{ path: "/missing", cwd: "/w", address: "o/r/old-context", description: "old-session", modified: 0, tokens: null }],
     currentSession: () => undefined,
@@ -63,9 +59,9 @@ describe("CueBrowser alt+a artifacts", () => {
     expect(s.text()).toContain("old-context")
   })
 
-  test("activity: artifacts replace activity, esc goes past both", async () => {
+  test("log: artifacts replace log, esc goes past both", async () => {
     const s = await setup("contexts", 0)
-    s.browser.handleInput("\x01")
+    s.browser.handleInput("\x07")
     await tick()
     s.browser.handleInput("\x1ba")
     await tick()
@@ -124,7 +120,7 @@ describe("CueBrowser alt+a artifacts", () => {
 })
 
 describe("CueBrowser recency", () => {
-  for (const view of ["contexts", "activity", "log", "sessions"] as const) {
+  for (const view of ["contexts", "log", "sessions"] as const) {
     test(`${view}: all-time follows 30d and wraps both ways`, async () => {
       const s = await setup(view)
       expect(s.text()).toContain("recent 30d")
@@ -142,7 +138,7 @@ describe("CueBrowser recency", () => {
     })
   }
 
-  for (const [view, old] of [["contexts", "old-context"], ["activity", "old-activity"], ["log", "old-log"], ["sessions", "old-context"]] as const) {
+  for (const [view, old] of [["contexts", "old-context"], ["log", "old-log"], ["sessions", "old-context"]] as const) {
     test(`${view}: stored all-time shows old rows, narrowing hides them`, async () => {
       const s = await setup(view, 0)
       expect(s.text()).toContain("all-time")

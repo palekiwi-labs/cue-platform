@@ -3,7 +3,6 @@ import { isAbsolute, resolve } from "node:path"
 import { homedir } from "node:os"
 import { Type } from "typebox"
 import { diffFilename, resolveBase } from "../lib/branch-diff-helpers"
-import { provenanceFlags } from "../lib/cue-args"
 import { agentEnv } from "../agent-actor"
 import { runCue } from "../lib/cue-exec"
 import { withTempFile } from "../lib/temp"
@@ -136,7 +135,6 @@ export function saveBranchDiffTool(pi: ExtensionAPI): ToolDefinition<typeof para
             "tmp",
             "--context",
             args.context,
-            ...provenanceFlags(ctx.sessionManager.getSessionId()),
             "--file",
             tempPath,
             filename,

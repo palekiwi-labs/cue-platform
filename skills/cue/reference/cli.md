@@ -26,7 +26,7 @@ git branch configurations.
 ## Primary Commands
 
 ### `cue status`
-Prints the active context metadata (slug, title, kind, scope, store).
+Prints the active context metadata (slug, title, scope, store).
 
 ```bash
 cue status
@@ -46,7 +46,6 @@ cue context create <NAME> [OPTIONS]
 
 **Flags:**
 - `--title <TITLE>`: Presentation name.
-- `--kind <KIND>`: What ends this context (`work` [default], `coord`, `reference`).
 - `--description <DESC>`: One-line listing description.
 - `--parent <PARENT>`: Canonical address of parent context (e.g. `palekiwi/palekiwi/cue-platform-direction`).
 - `--ref <REF>`: Canonical address of related context or artifact (repeatable).
@@ -170,7 +169,7 @@ cue update <ADDRESS> [FIELD FLAGS...] [--dry-run] [--json]
 - `--title <TEXT>`: all targets.
 - `--status open|in-progress|complete|closed`: task, plan, note.
 - `--priority critical|high|normal|low`: task only.
-- `--description <TEXT>`, `--kind work|coord|reference`: context only.
+- `--description <TEXT>`: context only.
 - `--parent <ADDRESS>` / `--no-parent`: a task, plan or note's parent is a
   task or a context; a context's parent is a context. The parent must exist
   and may not be the target or anything below it.

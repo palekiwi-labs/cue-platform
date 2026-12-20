@@ -3,7 +3,7 @@ import { storedThresholds } from "../lib/session-thresholds"
 import { withViewSwitch } from "../lib/view-switch"
 import { defaultTarget } from "../lib/default-target"
 import { spawn, spawnSync } from "node:child_process"
-import { existsSync, mkdirSync, readFileSync, readdirSync, writeFileSync } from "node:fs"
+import { existsSync, mkdirSync, readFileSync, writeFileSync } from "node:fs"
 import { readFile, stat, unlink } from "node:fs/promises"
 import { homedir } from "node:os"
 import { dirname, join } from "node:path"
@@ -16,7 +16,6 @@ import {
 } from "@earendil-works/pi-coding-agent"
 import type { TUI } from "@earendil-works/pi-tui"
 import { type BrowserDeps, type BrowserStart, CueBrowser, type Target } from "../browser/browser"
-import { parseActivity, sortActivity } from "../browser/activity"
 import { parseLog, sortLog } from "../browser/log"
 import { parseContextTree } from "../browser/model"
 import { loadArtifacts } from "../task-graph/load"
@@ -40,8 +39,6 @@ export const CONTEXTS_SHORTCUT = "ctrl+t"
 export const ARTIFACTS_SHORTCUT = "alt+a"
 /** Open the sessions view (the resume picker). */
 export const SESSIONS_SHORTCUT = "ctrl+r"
-/** Open the activity of the session's context. */
-export const ACTIVITY_SHORTCUT = "ctrl+a"
 
 const editorCommand = (): string =>
   process.env.VISUAL || process.env.EDITOR || "nvim"
@@ -239,35 +236,6 @@ async function sessionRow(path: string): Promise<SessionRow | null> {
   }
 }
 
-/** `git show` for an activity commit; null when it fails. */
-function gitShow(root: string, hash: string): string | null {
-  if (!existsSync(root)) return null
-  const r = spawnSync("git", ["-C", root, "show", "--stat", "--patch", hash], { encoding: "utf8", maxBuffer: 16 * 1024 * 1024 })
-  return r.status === 0 ? r.stdout : null
-}
-
-/** pi session file by session id, from one cached scan of pi's sessions dir. */
-let sessionIds: Map<string, string> | undefined
-function sessionFile(sessionId: string): string | undefined {
-  sessionIds ??= (() => {
-    const map = new Map<string, string>()
-    const root = join(getAgentDir(), "sessions")
-    try {
-      for (const dir of readdirSync(root, { withFileTypes: true })) {
-        if (!dir.isDirectory()) continue
-        for (const f of readdirSync(join(root, dir.name))) {
-          const m = /^(?:.+)_([0-9a-f-]{36})\.jsonl$/.exec(f)
-          if (m) map.set(m[1]!, join(root, dir.name, f))
-        }
-      }
-    } catch {
-      // no sessions directory
-    }
-    return map
-  })()
-  return sessionIds.get(sessionId)
-}
-
 /** Prefer the trash CLI, as pi's own picker does; fall back to unlink. */
 async function deleteSessionFile(path: string): Promise<string> {
   try {
@@ -399,17 +367,9 @@ export async function openBrowser(
             SessionManager.open(path).appendCustomEntry("session-description", { text })
           }
         },
-        loadActivity: async (address) =>
-          sortActivity(
-            parseActivity(
-              await cueBestEffort(pi, currentWorkdir(ctx), ["activity", "list", "--context", address, "--json"]),
-            ),
-          ),
         loadLog: async (address) =>
           sortLog(parseLog(await cueBestEffort(pi, currentWorkdir(ctx), ["log", "list", "--context", address]))),
-        gitShow,
         storeRoot: () => storeRoot(currentWorkdir(ctx)),
-        sessionFile,
       }
       const view = new CueBrowser(tui, theme, kb, deps, () => done(), start, target)
       return withViewSwitch(view, ctx, tui, theme, kb, () => done())
@@ -437,21 +397,6 @@ export async function openArtifacts(
   }
   return openBrowser(pi, ctx, {
     view: "artifacts",
-    context: { address, slug: slugOf(address) },
-  })
-}
-
-export async function openActivity(
-  pi: ExtensionAPI,
-  ctx: ExtensionContext,
-): Promise<void> {
-  const address = sessionContext(ctx)
-  if (!address) {
-    ctx.ui.notify("cue: this session has no context", "error")
-    return
-  }
-  return openBrowser(pi, ctx, {
-    view: "activity",
     context: { address, slug: slugOf(address) },
   })
 }
@@ -497,14 +442,6 @@ export function registerCueBrowser(pi: ExtensionAPI): void {
       const path = args.trim()
       if (path) await ctx.switchSession(path)
     },
-  })
-  pi.registerCommand("cue:activity", {
-    description: "Browse activity of the session context",
-    handler: async (_args, ctx) => openActivity(pi, ctx),
-  })
-  pi.registerShortcut(ACTIVITY_SHORTCUT, {
-    description: "Browse activity of the session context",
-    handler: async (ctx) => openActivity(pi, ctx),
   })
   pi.registerShortcut(ARTIFACTS_SHORTCUT, {
     description: "Browse artifacts of the session context",

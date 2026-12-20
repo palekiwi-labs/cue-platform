@@ -19,7 +19,6 @@ interface ContextRecord {
   context: string
   scope: string
   title?: string | null
-  kind?: string | null
   description?: string | null
   archived_at?: number | null
   parent?: string | null
@@ -101,8 +100,7 @@ function asList(v: unknown): string[] {
 function linkLine(address: string, byAddress: Map<string, ContextRecord>): string {
   const c = byAddress.get(address)
   if (!c) return `  - ${address}`
-  const kind = c.kind ? ` [${c.kind}]` : ""
-  return `  - ${address}${kind}${c.title ? `  ${c.title}` : ""}`
+  return `  - ${address}${c.title ? `  ${c.title}` : ""}`
 }
 
 function identityBlock(
@@ -113,7 +111,6 @@ function identityBlock(
 ): string {
   const lines = [`address: ${address}`]
   if (self.title) lines.push(`title: ${self.title}`)
-  if (self.kind) lines.push(`kind: ${self.kind}`)
   if (self.description) lines.push(`description: ${self.description}`)
   if (self.archived_at) lines.push("archived: yes")
   if (self.parent) lines.push("parent:", linkLine(self.parent, byAddress))
@@ -374,7 +371,7 @@ function footer(store: string): string {
 
 /**
  * Describe one context at the given detail. Linked contexts are listed
- * with titles and activity counts, never expanded. Output depends only on
+ * with titles, never expanded. Output depends only on
  * the store and the address, not on the calling session.
  */
 export async function exploreContext(
@@ -418,8 +415,7 @@ export async function exploreContext(
       documentsIndex(address, docs),
       footer(store),
       await logBlock(pi, cwd, address, logs.length, LOG_TAIL[detail]),
-      recency.artifacts,
-      recency.recency,
+      recency,
       tasksBlock(address, artifacts),
     )
   } else {

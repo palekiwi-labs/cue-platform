@@ -11,13 +11,12 @@ import { type CompactionLimits, DEFAULT_LIMITS } from "./split"
 /**
  * Background compaction of one context's log: lock, prepare, compactor
  * agent, finalize, release. Runs as a detached process started by the
- * cue hook (see hook.ts); activity is recorded with `cue activity add`.
+ * cue hook (see hook.ts); failure reasons go to stderr, which the hook
+ * sends to the run's pipeline.log.
  */
 
 export const AGENT = "compactor"
 export const PROPOSAL_FILE = "response.md"
-
-export type CompactionKind = "log_compaction_started" | "log_compacted" | "log_compaction_failed"
 
 export interface AgentResult {
   ok: boolean
@@ -27,7 +26,6 @@ export interface AgentResult {
 
 export interface PipelineDeps {
   runAgent(prompt: string, cwd: string): Promise<AgentResult>
-  record(kind: CompactionKind, details: Record<string, unknown>): Promise<void>
 }
 
 export interface PipelineArgs {
@@ -76,18 +74,11 @@ export async function runPipeline(args: PipelineArgs, deps: PipelineDeps): Promi
   const release = acquireLock(lockPath(args.root ?? cacheRoot(), args.address))
   if (!release) return "locked"
   const paths = { store: args.store, address: args.address }
-  const base = { run_dir: args.runDir }
   try {
     const bundle = prepare({ ...paths, runDir: args.runDir }, limits)
     if (!bundle) return "nothing"
-    await deps.record("log_compaction_started", {
-      ...base,
-      entries: bundle.snapshot.length,
-      head: bundle.split.head.length,
-      merge: bundle.split.merge.length,
-    })
-    const fail = async (reason: string): Promise<PipelineOutcome> => {
-      await deps.record("log_compaction_failed", { ...base, reason })
+    const fail = (reason: string): PipelineOutcome => {
+      console.error(`compaction failed: ${reason}`)
       return "failed"
     }
     const prompt = agentPrompt(join(args.runDir, BUNDLE_FILE), contextFiles(contextDir(paths)))
@@ -102,16 +93,9 @@ export async function runPipeline(args: PipelineArgs, deps: PipelineDeps): Promi
     if (!parsed.ok) return fail(`proposal: ${parsed.errors.join("; ")}`)
     const result = finalize(paths, bundle, parsed.proposal)
     if (!result.ok) return fail(`finalize: ${result.reason}`)
-    await deps.record("log_compacted", {
-      ...base,
-      entries_before: bundle.snapshot.length,
-      replaced: result.applied.reduce((n, a) => n + a.replaced, 0),
-      summaries: result.applied.map((a) => a.summary),
-      archives: result.applied.map((a) => a.archive),
-    })
     return "compacted"
   } catch (err) {
-    await deps.record("log_compaction_failed", { ...base, reason: (err as Error).message ?? String(err) })
+    console.error(`compaction failed: ${(err as Error).message ?? String(err)}`)
     return "failed"
   } finally {
     release()
@@ -147,16 +131,4 @@ export async function cueAgent(prompt: string, cwd: string): Promise<AgentResult
     return { ok: false, text: `${one.outcome}: ${one.error ?? "no error"} (${one.run_path})` }
   }
   return { ok: true, text: one.response }
-}
-
-export function cueRecorder(store: string, address: string) {
-  return async (kind: CompactionKind, details: Record<string, unknown>) => {
-    const argv = ["activity", "add", "--store", store, "--context", address, "--kind", kind, "--details", JSON.stringify(details), "--harness", "pi"]
-    try {
-      const r = await run("cue", argv)
-      if (r.code !== 0) console.error(`activity ${kind} not recorded: ${r.stderr.trim()}`)
-    } catch (err) {
-      console.error(`activity ${kind} not recorded: ${(err as Error).message}`)
-    }
-  }
 }

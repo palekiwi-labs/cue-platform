@@ -140,9 +140,6 @@ describe("/cue:context:inject", () => {
     )
     expect(s.names).toEqual(["other"])
     expect(s.calls).toContainEqual(["status", "--context", "x/y/other"])
-    const rec = s.calls.find((a) => a[0] === "activity" && a[1] === "add")
-    expect(rec).toContain("x/y/other")
-    expect(rec).toContain('{"method":"inject"}')
   })
 
   test("appends a trailing note after the orientation", async () => {
@@ -162,8 +159,6 @@ describe("/cue:context:inject", () => {
         "# Selected state\n</handoff>\n\nsee run 1",
     )
     expect(content.match(/<handoff /g)).toHaveLength(1)
-    const rec = s.calls.find((a) => a[0] === "activity" && a[1] === "add")
-    expect(rec).toContain('{"method":"inject","handoff":"x/y/other/trace/handoff-a.md"}')
   })
 
   test("without --handoff no hand-off content is injected", async () => {
@@ -200,8 +195,6 @@ describe("/cue:context:inject", () => {
     expect(s.entries).toEqual([
       { type: "cue-session-task", data: { address: "x/y/other/task/t.md" } },
     ])
-    const rec = s.calls.find((a) => a[0] === "activity" && a[1] === "add")
-    expect(rec).toContain('{"method":"inject","task":"x/y/other/task/t.md"}')
   })
 
   test("--task and --handoff together: task, then hand-off, then note", async () => {
@@ -218,10 +211,6 @@ describe("/cue:context:inject", () => {
     expect(s.entries).toEqual([
       { type: "cue-session-task", data: { address: "x/y/other/task/t.md" } },
     ])
-    const rec = s.calls.find((a) => a[0] === "activity" && a[1] === "add")
-    expect(rec).toContain(
-      '{"method":"inject","handoff":"x/y/other/trace/handoff-a.md","task":"x/y/other/task/t.md"}',
-    )
   })
 
   test("--task with a bad --handoff: error notice, nothing sent", async () => {

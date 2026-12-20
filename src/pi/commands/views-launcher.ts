@@ -9,11 +9,7 @@ import {
 } from "@earendil-works/pi-tui"
 import { setViewSwitcher, type ViewSwitcher } from "../lib/view-switch"
 import { openAgentMonitor } from "../../nats/monitor-command"
-import {
-  openActivity,
-  openArtifacts,
-  openBrowser,
-} from "./cue-browser"
+import { openArtifacts, openBrowser } from "./cue-browser"
 import { openPrBrowser } from "./prs"
 import { openTaskReader } from "./task-reader"
 
@@ -38,7 +34,6 @@ export const VIEWS: readonly LauncherView[] = [
     label: "sessions",
     open: (pi, ctx) => openBrowser(pi, ctx, { view: "sessions" }),
   },
-  { label: "activity", open: openActivity },
   { label: "GitHub PRs", open: openPrBrowser },
   { label: "agent monitor", open: (_pi, ctx) => openAgentMonitor(ctx) },
 ]

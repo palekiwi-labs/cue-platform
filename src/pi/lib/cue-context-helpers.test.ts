@@ -6,15 +6,12 @@ describe("contextCreateFlags", () => {
     expect(
       contextCreateFlags({
         title: "Auth Redesign",
-        kind: "work",
         description: "Rework auth",
         parent: "palekiwi/palekiwi/platform",
       }),
     ).toEqual([
       "--title",
       "Auth Redesign",
-      "--kind",
-      "work",
       "--description",
       "Rework auth",
       "--parent",
@@ -23,9 +20,9 @@ describe("contextCreateFlags", () => {
   })
 
   test("blank strings are dropped, not forwarded", () => {
-    expect(contextCreateFlags({ title: "  ", kind: "work" })).toEqual([
-      "--kind",
-      "work",
+    expect(contextCreateFlags({ title: "  ", parent: "a/b/c" })).toEqual([
+      "--parent",
+      "a/b/c",
     ])
   })
 

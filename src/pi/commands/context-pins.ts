@@ -2,7 +2,6 @@ import type {
   ExtensionAPI,
   ExtensionContext,
 } from "@earendil-works/pi-coding-agent"
-import { recordActivity, type ActivityCtx } from "../lib/activity"
 import { exploreContext } from "../lib/context-explore"
 import {
   CUE_CONTEXT_TYPE,
@@ -57,7 +56,7 @@ export async function contextOrientation(
  */
 export async function injectContext(
   pi: ExtensionAPI,
-  ctx: ActivityCtx & SessionStateCtx,
+  ctx: SessionStateCtx & { cwd: string },
   address: string,
   note?: string,
   handoff?: { address: string; briefing: string },
@@ -76,26 +75,18 @@ export async function injectContext(
   pi.events.emit("cue:context-linked", { address })
   if (task) setSessionTask(pi, ctx, task.address, "session_birth")
   syncSessionState(ctx)
-  const naming = applyContextName(pi, address)
-  await recordActivity(pi, ctx, address, "session_associated", {
-    method: "inject",
-    ...(handoff ? { handoff: handoff.address } : {}),
-    ...(task ? { task: task.address } : {}),
-  })
-  await naming
+  await applyContextName(pi, address)
 }
 
 /**
  * Associate a context with the session without telling the model: a
  * `custom` session entry (never in the LLM context) records it for
  * currentContext, and the session and tmux window take its slug.
- * Every association, re-selecting the current context included, is
- * recorded as session_associated in the selected context. Safe
- * while the agent is busy since the conversation is untouched.
+ * Safe while the agent is busy since the conversation is untouched.
  */
 export async function linkContext(
   pi: ExtensionAPI,
-  ctx: ActivityCtx & SessionStateCtx,
+  ctx: SessionStateCtx & { cwd: string },
   address: string,
 ): Promise<void> {
   const data: CueContextDetails = { address }
@@ -103,11 +94,7 @@ export async function linkContext(
   pi.appendEntry(CUE_CONTEXT_TYPE, data)
   pi.events.emit("cue:context-linked", { address })
   syncSessionState(ctx)
-  const naming = applyContextName(pi, address)
-  await recordActivity(pi, ctx, address, "session_associated", {
-    method: "link",
-  })
-  await naming
+  await applyContextName(pi, address)
 }
 
 /**

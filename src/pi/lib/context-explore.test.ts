@@ -40,7 +40,6 @@ function fakeExec(store: string, fake: Fake): Exec {
         const n = Number(args[args.length - 1])
         return ok(fake.logs.slice(0, n).map((l) => `## entry ${l.timestamp}`).join("\n\n"))
       }
-      if (line.startsWith("activity list")) return ok([])
       return { stdout: "", stderr: "Error: no such context", code: 1, killed: false }
     }) as Exec["exec"],
   }
@@ -88,11 +87,11 @@ describe("exploreContext", () => {
     store = await mkdtemp(join(tmpdir(), "cue-explore-"))
     fake = {
       contexts: [
-        { scope: "o/r", context: "demo", title: "Demo", kind: "work",
+        { scope: "o/r", context: "demo", title: "Demo",
           parent: "o/r/root", refs: ["x/y/other", "o/r/root/spec/index.md"] },
-        { scope: "o/r", context: "root", title: "Root", kind: "coord" },
-        { scope: "x/y", context: "other", title: "Other scope", kind: "reference" },
-        { scope: "o/r", context: "kid", title: "Kid", kind: "work", parent: A },
+        { scope: "o/r", context: "root", title: "Root" },
+        { scope: "x/y", context: "other", title: "Other scope" },
+        { scope: "o/r", context: "kid", title: "Kid", parent: A },
       ],
       artifacts: [],
       logs: [],
@@ -107,10 +106,10 @@ describe("exploreContext", () => {
   test("identity lists links with titles and nothing else", async () => {
     const out = await exploreContext(fakeExec(store, fake), "/w", A, "identity", NOW)
     expect(out).toContain("title: Demo")
-    expect(out).toContain("  - o/r/root [coord]  Root")
-    expect(out).toContain("  - x/y/other [reference]  Other scope")
+    expect(out).toContain("  - o/r/root  Root")
+    expect(out).toContain("  - x/y/other  Other scope")
     expect(out).toContain("  - o/r/root/spec/index.md")
-    expect(out).toContain("children (1):\n  - o/r/kid [work]  Kid")
+    expect(out).toContain("children (1):\n  - o/r/kid  Kid")
     expect(out).not.toContain("<context-body")
     expect(out).toContain(`Read an artifact at ${store}/<address>`)
   })

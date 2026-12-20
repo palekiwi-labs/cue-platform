@@ -4,7 +4,6 @@ import type { ExtensionAPI, ToolDefinition } from "@earendil-works/pi-coding-age
 import { Type } from "typebox"
 import { linkContext } from "../commands/context-pins"
 import { storeRoot } from "../commands/cue-browser"
-import type { ActivityCtx } from "../lib/activity"
 import { AGENT_ACTOR } from "../../nats/store-events"
 import { currentContext } from "../lib/current-context"
 import {
@@ -39,7 +38,7 @@ export interface SessionTaskResult {
  */
 export async function applySessionTask(
   pi: ExtensionAPI,
-  ctx: ActivityCtx & SessionStateCtx & { cwd: string },
+  ctx: SessionStateCtx & { cwd: string },
   rawAddress: string | undefined,
   root: (cwd: string) => string = storeRoot,
   actor?: string,

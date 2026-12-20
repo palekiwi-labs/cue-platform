@@ -10,7 +10,6 @@ export interface ContextRow {
   scope: string
   slug: string
   title: string
-  kind: string | null
   pinned: boolean
   /** Unix seconds of the newest log entry, or null when never logged. */
   lastLoggedAt: number | null
@@ -73,7 +72,6 @@ export function parseContextTree(stdout: string): ContextRow[] {
       scope,
       slug,
       title: str(n.title) ?? slug,
-      kind: str(n.kind),
       pinned: n.pinned === true,
       lastLoggedAt: num(n.last_logged_at),
       createdAt: num(n.created_at),

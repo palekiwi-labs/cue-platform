@@ -12,9 +12,9 @@ not implementation—never create a task or start building.
 
 ## Destination
 
-- Target context: `inbox` in the current repository scope (`kind: reference`).
+- Target context: `inbox` in the current repository scope.
 - If `inbox` does not exist in this scope, create it first:
-  `cue context create inbox --kind reference --title "Inbox"`.
+  `cue context create inbox --title "Inbox"`.
 
 ## Protocol
 

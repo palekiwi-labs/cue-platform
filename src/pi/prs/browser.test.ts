@@ -440,7 +440,7 @@ describe("host actions", () => {
 })
 
 const contextRow = (slug: string): ContextRow => ({
-  address: `o/r/${slug}`, scope: "o/r", slug, title: slug, kind: "work", pinned: false,
+  address: `o/r/${slug}`, scope: "o/r", slug, title: slug, pinned: false,
   lastLoggedAt: Math.floor(Date.now() / 1000), createdAt: null, archivedAt: null, path: "",
   depth: 0, connectors: [], isLast: true,
 })
