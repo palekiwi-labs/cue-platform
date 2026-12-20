@@ -1,12 +1,12 @@
 import { statSync, readFileSync } from "node:fs"
-import { dirname, resolve } from "node:path"
+import { dirname, join, resolve } from "node:path"
 import { fileURLToPath } from "node:url"
 import type { ExtensionAPI, MessageRenderOptions, Theme } from "@earendil-works/pi-coding-agent"
 import { stripFrontmatter } from "@earendil-works/pi-coding-agent"
 import { Text } from "@earendil-works/pi-tui"
 import { countTokens } from "gpt-tokenizer"
 import { CUE_CONTEXT_TYPE, type CueContextDetails } from "./lib/current-context"
-import { buildCueSkillBlock } from "./skill-injection"
+import { buildSkillBlock, INJECTED_SKILLS } from "./skill-injection"
 
 export interface InjectionSection {
   label: string
@@ -97,20 +97,26 @@ export function summarizeInjection(content: string): InjectionSummary {
   return summary
 }
 
-const PACKAGE_SKILL = resolve(dirname(fileURLToPath(import.meta.url)), "../../skills/cue/SKILL.md")
-let skillCache: { path: string; mtimeMs: number; tokens: number } | undefined
+const PACKAGE_SKILLS = resolve(dirname(fileURLToPath(import.meta.url)), "../../skills")
+let skillCache: { key: string; tokens: number } | undefined
 
 /**
- * Tokens of the cue skill block the system prompt carries on every turn,
- * measured from the skill file with an empty session state.
+ * Tokens of the skill block the system prompt carries on every turn,
+ * measured from the injected skill files with an empty session state;
+ * undefined when any of them cannot be read.
  */
-export function skillBlockTokens(path = PACKAGE_SKILL): number | undefined {
+export function skillBlockTokens(root = PACKAGE_SKILLS): number | undefined {
   try {
-    const mtimeMs = statSync(path).mtimeMs
-    if (skillCache?.path === path && skillCache.mtimeMs === mtimeMs) return skillCache.tokens
-    const body = stripFrontmatter(readFileSync(path, "utf8"))
-    const tokens = countTokens(buildCueSkillBlock(body, path, ""))
-    skillCache = { path, mtimeMs, tokens }
+    const paths = INJECTED_SKILLS.map((name) => join(root, name, "SKILL.md"))
+    const key = paths.map((p) => `${p}:${statSync(p).mtimeMs}`).join("|")
+    if (skillCache?.key === key) return skillCache.tokens
+    const skills = paths.map((path, i) => ({
+      name: INJECTED_SKILLS[i]!,
+      path,
+      body: stripFrontmatter(readFileSync(path, "utf8")),
+    }))
+    const tokens = countTokens(buildSkillBlock(skills, ""))
+    skillCache = { key, tokens }
     return tokens
   } catch {
     return undefined
@@ -144,7 +150,7 @@ export function collapsedLines(
     `~${fmtTok(summary.total)} tokens injected` +
     (skillTokens === undefined
       ? ""
-      : theme.fg("muted", `  ·  cue skill in system prompt ~${fmtTok(skillTokens)} every turn`))
+      : theme.fg("muted", `  ·  cue skills in system prompt ~${fmtTok(skillTokens)} every turn`))
   const width = Math.max(0, ...summary.sections.map((s) => s.label.length))
   const max = Math.max(0, ...summary.sections.map((s) => s.tokens))
   const rows = summary.sections.map(

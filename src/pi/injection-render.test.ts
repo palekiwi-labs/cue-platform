@@ -1,5 +1,5 @@
 import { describe, expect, test } from "bun:test"
-import { mkdtempSync, writeFileSync } from "node:fs"
+import { mkdirSync, mkdtempSync, writeFileSync } from "node:fs"
 import { tmpdir } from "node:os"
 import { join } from "node:path"
 import type { Theme } from "@earendil-works/pi-coding-agent"
@@ -62,7 +62,7 @@ describe("collapsedLines", () => {
     const s = summarizeInjection(INJECTION)
     const lines = collapsedLines(t, s, 9600)
     expect(lines[0]).toBe("cue context  o/r/demo  work")
-    expect(lines[1]).toContain("cue skill in system prompt ~9.6k every turn")
+    expect(lines[1]).toContain("cue skills in system prompt ~9.6k every turn")
     expect(lines).toHaveLength(2 + s.sections.length)
     expect(lines[2]).toMatch(/^ {2}session +\d+ {2}█/)
   })
@@ -74,11 +74,19 @@ describe("collapsedLines", () => {
 })
 
 describe("skillBlockTokens", () => {
-  test("counts the skill file and undefined when missing", () => {
-    const dir = mkdtempSync(join(tmpdir(), "skill-"))
-    const path = join(dir, "SKILL.md")
-    writeFileSync(path, "---\nname: cue\n---\nhello protocol\n")
-    expect(skillBlockTokens(path)).toBeGreaterThan(10)
-    expect(skillBlockTokens(join(dir, "missing.md"))).toBeUndefined()
+  test("counts every injected skill and undefined when one is missing", () => {
+    const root = mkdtempSync(join(tmpdir(), "skills-"))
+    const write = (name: string) => {
+      mkdirSync(join(root, name))
+      writeFileSync(join(root, name, "SKILL.md"), `---\nname: ${name}\n---\nhello protocol\n`)
+    }
+    write("cue")
+    expect(skillBlockTokens(root)).toBeUndefined()
+    write("cue-platform")
+    expect(skillBlockTokens(root)).toBeGreaterThan(20)
+  })
+
+  test("counts the packaged skills", () => {
+    expect(skillBlockTokens()).toBeGreaterThan(1000)
   })
 })
