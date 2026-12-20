@@ -1,15 +1,17 @@
 import { truncateToWidth, visibleWidth } from "@earendil-works/pi-tui"
 import { type Link, type StoreArtifact, taskGraph } from "../task-graph/graph"
-import { STATUSES } from "../lib/mutations"
+import { type PickedField, PRIORITIES, STATUSES } from "../lib/mutations"
 import { readerHeight } from "../turn-reader/reader"
 import { taskLine } from "./row"
-import { FOLDED_STATUSES, type GroupRow, groupTasks, type TaskRow, STATUS_COLORS, TYPE_COLORS, whereFrom } from "./tasks"
+import { FOLDED_STATUSES, type GroupRow, groupTasks, PRIORITY_COLORS, type TaskRow, STATUS_COLORS, TYPE_COLORS, whereFrom } from "./tasks"
 
 const PAD_X = 2
 const CHROME_X = 2 + 2 * PAD_X
 const CHROME_Y = 2
 const TYPE_WIDTH = 7
 const CURRENT_MARK = "✓"
+const CHOICES: Record<PickedField, readonly string[]> = { status: STATUSES, priority: PRIORITIES }
+const CHOICE_COLORS: Record<PickedField, Record<string, string>> = { status: STATUS_COLORS, priority: PRIORITY_COLORS }
 
 interface ReaderTheme {
   fg(color: any, text: string): string
@@ -33,6 +35,7 @@ export class TaskReader {
   private detailOffset = 0
   private linkAt = 0
   private picking: number | undefined
+  private pickField: PickedField = "status"
   private flash = ""
   private tasks: readonly TaskRow[]
   private folded: Set<string>
@@ -78,28 +81,34 @@ export class TaskReader {
     this.linkAt = Math.min(this.linkAt, Math.max(0, this.links().length - 1))
   }
 
-  /** Whether the status picker is open. */
+  /** Whether a field picker is open. */
   isPicking(): boolean {
     return this.picking !== undefined
   }
 
-  /** Open the status picker on the highlighted task's current status. */
-  openPicker(): void {
+  /** The field the open picker sets. */
+  pickedField(): PickedField {
+    return this.pickField
+  }
+
+  /** Open the picker for `field` on the highlighted task's current value. */
+  openPicker(field: PickedField = "status"): void {
     const task = this.current()
     if (!task) return
-    this.picking = Math.max(0, STATUSES.indexOf(task.status as (typeof STATUSES)[number]))
+    this.pickField = field
+    this.picking = Math.max(0, CHOICES[field].indexOf(task[field]))
   }
 
   movePicker(delta: number): void {
     if (this.picking === undefined) return
-    this.picking = Math.max(0, Math.min(STATUSES.length - 1, this.picking + delta))
+    this.picking = Math.max(0, Math.min(CHOICES[this.pickField].length - 1, this.picking + delta))
   }
 
-  /** Close the picker; returns the chosen status when `accept`. */
+  /** Close the picker; returns the chosen value when `accept`. */
   closePicker(accept: boolean): string | undefined {
     const at = this.picking
     this.picking = undefined
-    return accept && at !== undefined ? STATUSES[at] : undefined
+    return accept && at !== undefined ? CHOICES[this.pickField][at] : undefined
   }
 
   /** The highlighted task; undefined on a status section. */
@@ -288,10 +297,11 @@ export class TaskReader {
   private pickerBody(inner: number): { lines: string[]; total: number; from: number } {
     const t = this.theme
     const task = this.current()!
-    const lines = [this.taskLine(task, this.selected, inner, true), "", `  ${t.fg("muted", "set status")}`]
-    STATUSES.forEach((status, at) => {
-      const label = t.fg(STATUS_COLORS[status] ?? "muted", status)
-      const mark = status === task.status ? t.fg("dim", ` ${CURRENT_MARK}`) : ""
+    const lines = [this.taskLine(task, this.selected, inner, true), "", `  ${t.fg("muted", `set ${this.pickField}`)}`]
+    const field = this.pickField
+    CHOICES[field].forEach((value, at) => {
+      const label = t.fg(CHOICE_COLORS[field][value] ?? "muted", value)
+      const mark = value === task[field] ? t.fg("dim", ` ${CURRENT_MARK}`) : ""
       const line = `    ${label}${mark}`
       lines.push(at === this.picking ? t.bg("selectedBg", line + " ".repeat(Math.max(0, inner - visibleWidth(line)))) : line)
     })
@@ -333,10 +343,10 @@ export class TaskReader {
     const head = this.mode === "list" ? ` tasks · ${slug} ` : ` task · ${slug} · ${shown.indexOf(this.selected) + 1}/${shown.length} `
     const scroll = body.total > viewport ? `${body.from + 1}-${body.from + body.lines.length}/${body.total} · ` : ""
     const keys = this.picking !== undefined
-      ? "↑↓ status · enter set · esc cancel"
+      ? `↑↓ ${this.pickField} · enter set · esc cancel`
       : this.mode === "list"
-        ? "↑↓ move · ←→ fold · z all · e edit · S status · l link · y copy · tab details · q close"
-        : "↑↓ item · ←→ task · e edit · S status · l link · y copy · tab list · q close"
+        ? "↑↓ move · ←→ fold · z all · e edit · S status · P priority · l link · y copy · tab details · q close"
+        : "↑↓ item · ←→ task · e edit · S status · P priority · l link · y copy · tab list · q close"
     const foot = ` ${truncateToWidth(this.flash || scroll + keys, Math.max(1, width - 6), "…")} `
 
     const border = (s: string) => t.fg("borderMuted", s)

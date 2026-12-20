@@ -6,6 +6,12 @@ export const OPERATOR_ACTOR = "operator"
 /** Task statuses in the order the status picker offers them. */
 export const STATUSES = ["open", "in-progress", "complete", "closed"] as const
 
+/** Task priorities in the order the priority picker offers them. */
+export const PRIORITIES = ["critical", "high", "normal", "low"] as const
+
+/** Frontmatter fields the pi pickers set. */
+export type PickedField = "status" | "priority"
+
 /** One changed frontmatter field, as `cue update --json` reports it. */
 export interface FieldChange {
   field: string
@@ -31,13 +37,24 @@ const runAsOperator: CueRunner = (cwd, args) => {
 }
 
 /** Set the status of a task, plan or note through `cue update`, as the operator. */
-export async function updateStatus(
+export function updateStatus(
   cwd: string,
   address: string,
   status: string,
   run: CueRunner = runAsOperator,
 ): Promise<MutationResult> {
-  const r = await run(cwd, ["update", address, "--status", status, "--json"])
+  return updateField(cwd, address, "status", status, run)
+}
+
+/** Set one picked field of an artifact through `cue update`, as the operator. */
+export async function updateField(
+  cwd: string,
+  address: string,
+  field: PickedField,
+  value: string,
+  run: CueRunner = runAsOperator,
+): Promise<MutationResult> {
+  const r = await run(cwd, ["update", address, `--${field}`, value, "--json"])
   if (r.code !== 0) return { error: (r.stderr.trim() || r.stdout.trim() || `exit code ${r.code}`).replace(/^Error:\s*/, "") }
   try {
     const parsed = JSON.parse(r.stdout) as { changes?: FieldChange[] }

@@ -8,7 +8,7 @@ import { contextTasks } from "../task-reader/tasks"
 import type { StoreArtifact } from "../task-graph/graph"
 import { loadArtifacts } from "../task-graph/load"
 import { applySessionTask } from "../tools/cue-session-task"
-import { describeResult, type MutationResult, updateStatus } from "../lib/mutations"
+import { describeResult, type MutationResult, type PickedField, updateField } from "../lib/mutations"
 import { MARGIN_Y, readerWidth } from "../turn-reader/reader"
 import { join } from "node:path"
 import { editInTerminal, storeRoot } from "./cue-browser"
@@ -22,6 +22,8 @@ export const LINK_KEY = "l"
 export const EDIT_KEY = "e"
 /** Reader key that opens the status picker for the highlighted task. */
 export const STATUS_KEY = "S"
+/** Reader key that opens the priority picker for the highlighted task. */
+export const PRIORITY_KEY = "P"
 /** Reader key that copies the canonical address of the highlighted task or link. */
 export const COPY_KEY = "y"
 /** Reader key that folds every status section, or unfolds them all. */
@@ -40,8 +42,8 @@ export type ArtifactLoader = (cwd: string, context: string) => Promise<StoreArti
 /** Sets the session's active task; resolves to the message to flash. */
 export type TaskLinker = (ctx: ExtensionContext, address: string) => Promise<string>
 
-/** Sets a task's status; resolves to what cue applied or its error. */
-export type StatusSetter = (cwd: string, address: string, status: string) => Promise<MutationResult>
+/** Sets a task's status or priority; resolves to what cue applied or its error. */
+export type FieldSetter = (cwd: string, address: string, field: PickedField, value: string) => Promise<MutationResult>
 
 /** Writes text to the system clipboard; rejects when no clipboard route works. */
 export type ClipboardWriter = (text: string) => Promise<void>
@@ -59,7 +61,7 @@ export async function copyAddress(address: string, copy: ClipboardWriter): Promi
 interface ReaderDeps {
   load: ArtifactLoader
   link: TaskLinker
-  setStatus: StatusSetter
+  setField: FieldSetter
   copy: ClipboardWriter
 }
 
@@ -68,7 +70,7 @@ let deps: ReaderDeps | undefined
 /** Open the task reader on the session's linked context. */
 export async function openTaskReader(ctx: ExtensionContext): Promise<void> {
   if (!ctx.hasUI || !deps) return
-  const { load, link, setStatus, copy } = deps
+  const { load, link, setField, copy } = deps
   const context = currentContext(ctx.sessionManager.getBranch())
   if (!context) {
     ctx.ui.notify("cue: link a context first", "warning")
@@ -92,10 +94,11 @@ export async function openTaskReader(ctx: ExtensionContext): Promise<void> {
             else if (kb.matches(data, "tui.select.down") || data === "j") reader.movePicker(1)
             else if (kb.matches(data, "tui.select.cancel") || data === "q") reader.closePicker(false)
             else if (kb.matches(data, "tui.select.confirm") && task) {
-              const status = reader.closePicker(true)!
-              if (status === task.status) reader.showFlash("unchanged")
+              const field = reader.pickedField()
+              const value = reader.closePicker(true)!
+              if (value === task[field]) reader.showFlash("unchanged")
               else {
-                void setStatus(currentWorkdir(ctx), task.address, status).then(async (r) => {
+                void setField(currentWorkdir(ctx), task.address, field, value).then(async (r) => {
                   if (!("error" in r)) {
                     const fresh = await load(currentWorkdir(ctx), context)
                     reader.reload(contextTasks(fresh, context), fresh)
@@ -121,7 +124,8 @@ export async function openTaskReader(ctx: ExtensionContext): Promise<void> {
           else if (matchesKey(data, "home") || data === "g") details ? reader.moveLink(-Infinity) : reader.top()
           else if (matchesKey(data, "end") || data === "G") details ? reader.moveLink(Infinity) : reader.bottom()
           else if (matchesKey(data, VIEW_KEY)) reader.toggleView()
-          else if (data === STATUS_KEY) reader.openPicker()
+          else if (data === STATUS_KEY) reader.openPicker("status")
+          else if (data === PRIORITY_KEY) reader.openPicker("priority")
           else if (data === COPY_KEY) {
             const address = (details ? reader.currentLink() : task)?.address
             if (address) void copyAddress(address, copy).then((flash) => {
@@ -180,10 +184,10 @@ export function registerTaskReader(
       return `could not set the task: ${e instanceof Error ? e.message : String(e)}`
     }
   },
-  setStatus: StatusSetter = (cwd, address, status) => updateStatus(cwd, address, status),
+  setField: FieldSetter = (cwd, address, field, value) => updateField(cwd, address, field, value),
   copy: ClipboardWriter = copyToClipboard,
 ): void {
-  deps = { load, link, setStatus, copy }
+  deps = { load, link, setField, copy }
   pi.registerCommand("cue:tasks", {
     description: "Read the tasks of the linked context",
     handler: async (_args, ctx) => openTaskReader(ctx),

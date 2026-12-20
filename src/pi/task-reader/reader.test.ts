@@ -121,6 +121,18 @@ describe("TaskReader", () => {
     expect(g.closePicker(false)).toBeUndefined()
   })
 
+  test("priority picker starts on the current priority and returns the choice", () => {
+    const g = reader()
+    const task = g.current()!
+    g.openPicker("priority")
+    expect(g.pickedField()).toBe("priority")
+    const lines = g.render(60).map(plain)
+    expect(lines.some((l) => /set priority/.test(l))).toBe(true)
+    expect(lines.some((l) => new RegExp(`${task.priority} ✓`).test(l))).toBe(true)
+    g.movePicker(-10)
+    expect(g.closePicker(true)).toBe("critical")
+  })
+
   test("reload keeps the highlighted task after it re-sorts", () => {
     const g = reader()
     expect(g.current()?.name).toBe("high")
