@@ -174,11 +174,11 @@ let
       thinking = "low";
     };
     helium = {
-      id = "google/gemini-helium";
+      id = "google/gemini-4-helium";
       thinking = "low";
     };
     helium-fast = {
-      id = "google/gemini-helium";
+      id = "google/gemini-4-helium";
       thinking = "minimal";
     };
   };
