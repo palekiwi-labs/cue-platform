@@ -176,7 +176,7 @@ describe("CueBrowser task counts", () => {
     const s = await setup("contexts", 0, new Map([["o/r/fresh", { done: 2, wip: 1, open: 0, top: 1 }]]))
     await tick()
     const line = (slug: string) => s.text().split("\n").find((l) => l.includes(slug)) ?? ""
-    expect(line("fresh")).toContain("■■▣")
-    expect(line("old-context")).not.toMatch(/[■▣□]/)
+    expect(line("fresh")).toContain("■■▩")
+    expect(line("old-context")).not.toMatch(/[■▩□]/)
   })
 })
