@@ -21,6 +21,14 @@ describe("ModalFilter", () => {
     expect(f.value).toBe("ab")
   })
 
+  test("i also enters insert mode", () => {
+    const f = make()
+    expect(f.handleInput("i")).toBe("mode")
+    expect(f.mode).toBe("insert")
+    f.handleInput("i")
+    expect(f.value).toBe("i")
+  })
+
   test("escape leaves insert mode and keeps the text", () => {
     const f = make()
     f.handleInput("/")

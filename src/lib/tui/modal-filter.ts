@@ -16,7 +16,7 @@ export type FilterResult = "pass" | "changed" | "handled" | "mode" | "submit"
 /**
  * Mode layer over a single-line pi-tui Input. In normal mode the text
  * stays active but receives no keys, so the view's bindings can use plain
- * letters; `/` enters insert mode, where keys edit the text.
+ * letters; `/` or `i` enters insert mode, where keys edit the text.
  */
 export class ModalFilter {
   private current: Mode = "normal"
@@ -59,7 +59,7 @@ export class ModalFilter {
 
   handleInput(data: string): FilterResult {
     if (!this.editing) {
-      if (data !== "/") return "pass"
+      if (data !== "/" && data !== "i") return "pass"
       this.mode = "insert"
       return "mode"
     }

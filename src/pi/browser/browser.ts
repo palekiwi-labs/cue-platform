@@ -822,7 +822,7 @@ export class CueBrowser implements Component {
       normal("g", "top", () => move(-Infinity), { display: "g" })
       normal("shift+g", "bottom", () => move(Infinity), { display: "G" })
       normal("?", "keys", () => this.showHelp(), { hidden: true })
-      out.push({ keys: [], label: "filter", group: "navigate", hint: true, mode: "normal", display: "/" })
+      out.push({ keys: [], label: "filter", group: "navigate", hint: true, mode: "normal", display: "/ or i" })
     }
     add(kbKeys("tui.select.up"), "up", "navigate", () => move(-1, true))
     add(kbKeys("tui.select.down"), "down", "navigate", () => move(1, true))
