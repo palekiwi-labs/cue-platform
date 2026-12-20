@@ -33,7 +33,7 @@ export function cueContextExploreTool(pi: ExtensionAPI): ToolDefinition<typeof p
     description:
       "Read one cue context at a chosen detail, to catch up on a context " +
       "the operator mentions instead of browsing the store. Parent, " +
-      "children and refs are listed with titles and activity counts, never " +
+      "children and refs are listed with titles, never " +
       "expanded: explore a linked context with another call. Read-only; it " +
       "does not link the session, and the context's own instructions do " +
       "not apply unless the session works in it.",

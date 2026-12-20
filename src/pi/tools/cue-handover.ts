@@ -8,8 +8,7 @@ import type { SessionHandoverData } from "../../nats/handover-events"
 import { AGENT_ACTOR } from "../../nats/store-events"
 import { agentEnv } from "../agent-actor"
 import { injectArgs } from "../commands/context-inject"
-import { originScope, recordActivity } from "../lib/activity"
-import { provenanceFlags } from "../lib/cue-args"
+import { originScope } from "../lib/origin-scope"
 import { runCue } from "../lib/cue-exec"
 import { normalizeTaskAddress, taskContextOf, taskSlug } from "../lib/session-task"
 import { storeRoot } from "../lib/store-root"
@@ -180,8 +179,7 @@ function isDir(path: string): boolean {
  * Hand over to a successor session: save
  * the hand-off trace in the task's context and open pi in a background
  * tmux window with the task and the hand-off injected and the prompt
- * submitted. Once the successor survives LIVENESS_MS, records a
- * session_handover activity in the task's context and emits
+ * submitted. Once the successor survives LIVENESS_MS, emits
  * `cue:session-handover` for the NATS publisher. Throws when a check
  * fails or pi exits within LIVENESS_MS.
  */
@@ -216,7 +214,6 @@ export async function handover(
       pi,
       [
         "add", "--dir", dir, "--context", context,
-        ...provenanceFlags(ctx.sessionManager.getSessionId()),
         "--frontmatter", `refs=${task}`,
         ...revision,
         "--type", "trace", "--file", file, name,
@@ -255,14 +252,6 @@ export async function handover(
     )
   }
   const from = ctx.sessionManager.getSessionId()
-  await recordActivity(pi, ctx, context, "session_handover", {
-    task,
-    handoff,
-    from,
-    to: launch.sessionId,
-    pane,
-    dir,
-  })
   pi.events.emit("cue:session-handover", {
     task,
     handoff,

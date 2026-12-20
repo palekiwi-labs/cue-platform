@@ -1,7 +1,7 @@
 import { spawn } from "node:child_process"
 import { closeSync, mkdirSync, openSync } from "node:fs"
 import { join } from "node:path"
-import { cueAgent, cueRecorder, runPipeline } from "./pipeline"
+import { cueAgent, runPipeline } from "./pipeline"
 import { type ContextPaths, maybeCompact, PIPELINE_LOG, type Spawner } from "./trigger"
 
 /**
@@ -51,7 +51,7 @@ async function main(): Promise<number> {
     }
     const outcome = await runPipeline(
       { store, address, runDir },
-      { runAgent: cueAgent, record: cueRecorder(store, address) },
+      { runAgent: cueAgent },
     )
     console.log(`${new Date().toISOString()} compaction ${outcome}`)
     return outcome === "failed" ? 1 : 0

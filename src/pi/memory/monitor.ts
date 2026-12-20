@@ -8,7 +8,6 @@
 import type { KeybindingsManager, Theme } from "@earendil-works/pi-coding-agent"
 import { getMarkdownTheme, highlightCode } from "@earendil-works/pi-coding-agent"
 import { type Component, Markdown, matchesKey, type TUI, truncateToWidth } from "@earendil-works/pi-tui"
-import { fmtWhen } from "../browser/activity"
 import {
   fmtDuration,
   type MemoryCommit,
@@ -23,6 +22,16 @@ import {
   runTone,
   triggerText,
 } from "./model"
+
+/** Compact date-time: 6d 14:03, or the full date past a week. */
+function fmtWhen(ms: number, now: number): string {
+  const d = new Date(ms)
+  const hhmm = `${String(d.getHours()).padStart(2, "0")}:${String(d.getMinutes()).padStart(2, "0")}`
+  const days = Math.floor((now - ms) / 86400_000)
+  if (days < 1) return `today ${hhmm}`
+  if (days < 7) return `${days}d ${hhmm}`
+  return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, "0")}-${String(d.getDate()).padStart(2, "0")}`
+}
 
 export const POLL_MS = 5000
 

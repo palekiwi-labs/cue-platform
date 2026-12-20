@@ -46,8 +46,8 @@ export function relinkTarget(
 /**
  * Follow store moves of the linked context or the active task: append
  * the new context link and task, resync env, footer, tmux window and
- * subscription, and leave one line for the agent. No activity is
- * recorded and no task_set is published; nothing changed but names.
+ * subscription, and leave one line for the agent. No task_set is
+ * published; nothing changed but names.
  */
 export function registerSessionMove(pi: ExtensionAPI, env: NodeJS.ProcessEnv = process.env): void {
   let ctx: SessionStateCtx | undefined

@@ -27,16 +27,6 @@ import {
   truncateToWidth,
   visibleWidth,
 } from "@earendil-works/pi-tui"
-import {
-  type ActivityEvent,
-  artifactPath,
-  commitDetails,
-  eventPreview,
-  eventSummary,
-  eventValue,
-  fmtWhen,
-  kindLabel,
-} from "./activity"
 import { entryAddress, entryLink, fmtStamp, type LogEntry, logPreview, tracePath } from "./log"
 import { ActionMenu, actionMenuWidth, ACTIONS_KEY, type MenuSection } from "./action-menu"
 import { type Setting, SETTINGS_KEY, SettingsForm, settingsWidth } from "./settings-menu"
@@ -155,16 +145,10 @@ export interface BrowserDeps {
   createContext(parent: string, slug: string): Promise<string | undefined>
   /** Store a session description (the active session included). */
   describeSession(path: string, text: string): Promise<void>
-  /** Activity events of a context, newest first. */
-  loadActivity(address: string): Promise<ActivityEvent[]>
   /** Log entries of a context, newest first. */
   loadLog(address: string): Promise<LogEntry[]>
-  /** `git show` output for a commit, or null when unavailable. */
-  gitShow(root: string, hash: string): string | null
   /** Root of the cue store. */
   storeRoot(): string
-  /** Path of a pi session file by session id, if it exists locally. */
-  sessionFile(sessionId: string): string | undefined
 }
 
 export type { Target } from "../lib/default-target"
@@ -183,7 +167,6 @@ export type BrowserStart =
   | { view: "contexts" }
   | { view: "artifacts"; context: ContextRef }
   | { view: "sessions" }
-  | { view: "activity"; context: ContextRef }
   | { view: "log"; context: ContextRef }
 
 interface ContextsView {
@@ -230,15 +213,6 @@ interface SessionsView {
   loading: boolean
 }
 
-interface ActivityView {
-  kind: "activity"
-  context: ContextRef
-  rows: ActivityEvent[]
-  query: string
-  selected: number
-  loading: boolean
-}
-
 interface LogView {
   kind: "log"
   context: ContextRef
@@ -248,7 +222,7 @@ interface LogView {
   loading: boolean
 }
 
-type View = ContextsView | ArtifactsView | SessionsView | ActivityView | LogView
+type View = ContextsView | ArtifactsView | SessionsView | LogView
 
 const NEXT_SUBSET: Record<SessionSubset, SessionSubset> = {
   recent: "labeled",
@@ -294,7 +268,7 @@ export class CueBrowser implements Component {
   private target: Target
   private showPreview = false
   /** View kinds whose preview sits below the list; alt+l toggles the current one. */
-  private stacked = new Set<string>(["activity", "log"])
+  private stacked = new Set<string>(["log"])
   private wizard: Wizard | undefined
   /** Contexts whose children are hidden; survives tab toggles. */
   private collapsed = new Set<string>()
@@ -341,7 +315,6 @@ export class CueBrowser implements Component {
     this.recencyStep = recencyIndex(deps.recencyDays())
     if (start.view === "contexts") this.pushContexts()
     else if (start.view === "sessions") this.pushSessions()
-    else if (start.view === "activity") this.pushActivity(start.context)
     else if (start.view === "log") this.pushLog(start.context)
     else this.pushArtifacts(start.context)
   }
@@ -411,7 +384,7 @@ export class CueBrowser implements Component {
     } else if (v.kind === "sessions") {
       if (v.subset !== "recent") v.subset = "recent"
       v.selected = 0
-    } else if (v.kind === "activity" || v.kind === "log") {
+    } else if (v.kind === "log") {
       v.selected = 0
     }
     this.notify(`recency window: ${recencyLabel(this.recencyDays)}`)
@@ -475,12 +448,12 @@ export class CueBrowser implements Component {
   }
 
   /**
-   * ctrl+r/a/g and alt+a outside the contexts view: sessions, activity,
-   * log or artifacts of the view's context (the highlighted session's in
-   * the sessions view). Artifacts, activity and log replace each other
-   * so esc returns past all of them.
+   * ctrl+r/g and alt+a outside the contexts view: sessions, log or
+   * artifacts of the view's context (the highlighted session's in the
+   * sessions view). Artifacts and log replace each other so esc returns
+   * past both.
    */
-  private jumpTo(kind: "sessions" | "activity" | "log" | "artifacts"): void {
+  private jumpTo(kind: "sessions" | "log" | "artifacts"): void {
     const v = this.view
     const context = v.kind === "sessions"
       ? this.actionContext()
@@ -489,21 +462,10 @@ export class CueBrowser implements Component {
       this.notify(v.kind === "sessions" ? "this session has no cue context" : "no context")
       return this.tui.requestRender()
     }
-    if (v.kind === "activity" || v.kind === "log" || v.kind === "artifacts") this.views.pop()
+    if (v.kind === "log" || v.kind === "artifacts") this.views.pop()
     if (kind === "sessions") this.pushSessions(context)
-    else if (kind === "activity") this.pushActivity(context)
     else if (kind === "artifacts") this.pushArtifacts(context)
     else this.pushLog(context)
-  }
-
-  private pushActivity(context: ContextRef): void {
-    const v: ActivityView = {
-      kind: "activity", context, rows: [], query: "", selected: 0,
-      loading: true,
-    }
-    this.views.push(v)
-    this.input.setValue("")
-    void this.loadActivity(v)
   }
 
   private pushLog(context: ContextRef): void {
@@ -520,13 +482,6 @@ export class CueBrowser implements Component {
   private async loadLog(v: LogView): Promise<void> {
     v.loading = true
     v.rows = await this.deps.loadLog(v.context.address)
-    v.loading = false
-    this.refresh()
-  }
-
-  private async loadActivity(v: ActivityView): Promise<void> {
-    v.loading = true
-    v.rows = await this.deps.loadActivity(v.context.address)
     v.loading = false
     this.refresh()
   }
@@ -646,14 +601,6 @@ export class CueBrowser implements Component {
     return v.contexts.find((c) => c.address === address) ?? syntheticContext(address)
   }
 
-  private shownActivity(v: ActivityView): ActivityEvent[] {
-    const rows = this.recencyDays !== ALL_TIME_DAYS
-      ? v.rows.filter((e) => e.timestamp >= Date.now() - this.recencyDays * 86400_000)
-      : v.rows
-    const q = v.query.trim()
-    return q === "" ? rows : fuzzyFilter(rows, q, (e) => `${e.kind} ${eventSummary(e)}`)
-  }
-
   private shownLog(v: LogView): LogEntry[] {
     const rows = this.recencyDays !== ALL_TIME_DAYS
       ? v.rows.filter((e) => e.timestamp >= Date.now() - this.recencyDays * 86400_000)
@@ -665,11 +612,6 @@ export class CueBrowser implements Component {
   private selectedLog(): LogEntry | undefined {
     const v = this.view
     return v.kind === "log" ? this.shownLog(v)[v.selected] : undefined
-  }
-
-  private selectedActivity(): ActivityEvent | undefined {
-    const v = this.view
-    return v.kind === "activity" ? this.shownActivity(v)[v.selected] : undefined
   }
 
   private selectedSessionRow(): SessionListRow | undefined {
@@ -770,7 +712,6 @@ export class CueBrowser implements Component {
   private shownCount(): number {
     const v = this.view
     if (v.kind === "sessions") return this.shownSessions(v).length
-    if (v.kind === "activity") return this.shownActivity(v).length
     if (v.kind === "log") return this.shownLog(v).length
     return v.kind === "contexts"
       ? this.shownContexts(v).length
@@ -806,7 +747,7 @@ export class CueBrowser implements Component {
     const s = this.selectedSessionRow()
     if (s) return s.context.address || undefined
     const v = this.view
-    if (v.kind === "activity" || v.kind === "log") return v.context.address
+    if (v.kind === "log") return v.context.address
     return this.selectedArtifact()?.address
   }
 
@@ -883,9 +824,6 @@ export class CueBrowser implements Component {
     if (k === "log") {
       add("ctrl+y", "copy address", "copy", () => this.onCopyLog("address"), m("copy"))
       add("ctrl+h", "copy link", "copy", () => this.onCopyLog("link"), m("copy"))
-    } else if (k === "activity") {
-      add("ctrl+h", "copy context", "copy", () => this.onCopyActivity("context"), m("copy"))
-      add("ctrl+y", "copy path/address/commit", "copy", () => this.onCopyActivity("value"), m("copy"))
     } else {
       add("ctrl+h", "copy address", "copy", () => this.onCopy("address"), m("copy"))
       add("ctrl+y", "copy path", "copy", () => this.onCopy("path"), m("copy"))
@@ -921,7 +859,6 @@ export class CueBrowser implements Component {
         ...m("view"),
       })
       add("alt+a", "artifacts", "navigate", pushContext((c) => this.pushArtifacts(c)), m("open"))
-      add("ctrl+a", "activity", "navigate", pushContext((c) => this.pushActivity(c)), m("open"))
       add("ctrl+g", "log", "navigate", pushContext((c) => this.pushLog(c)), m("open"))
     } else if (v.kind === "sessions") {
       add("tab", "window/labeled", "view", () => {
@@ -951,7 +888,6 @@ export class CueBrowser implements Component {
     }
     if (k !== "contexts") {
       if (k !== "sessions") add("ctrl+r", "sessions", "navigate", () => this.jumpTo("sessions"), m("open"))
-      if (k !== "activity") add("ctrl+a", "activity", "navigate", () => this.jumpTo("activity"), m("open"))
       if (k !== "log") add("ctrl+g", "log", "navigate", () => this.jumpTo("log"), m("open"))
       add("alt+a", "artifacts", "navigate", () => this.jumpTo("artifacts"), m("open"))
       add("alt+p", "preview", "view", () => {
@@ -1021,7 +957,6 @@ export class CueBrowser implements Component {
       this.tui.requestRender()
     })
     add("ctrl+r", "sessions", "navigate", () => this.jumpTo("sessions"), m("open"))
-    add("ctrl+a", "activity", "navigate", () => this.jumpTo("activity"), m("open"))
     add("ctrl+g", "log", "navigate", () => this.jumpTo("log"), m("open"))
     add(ACTIONS_KEY, "actions", "view", () => this.showActions(), { hint: true })
     add(SETTINGS_KEY, "settings", "view", () => this.showSettings())
@@ -1227,7 +1162,6 @@ export class CueBrowser implements Component {
       this.sessionsCache = undefined
       return void this.loadSessions(v)
     }
-    if (v.kind === "activity") return void this.loadActivity(v)
     if (v.kind === "log") return void this.loadLog(v)
     return void this.loadArtifacts(v)
   }
@@ -1306,21 +1240,6 @@ export class CueBrowser implements Component {
     if (!e || v.kind !== "log") return
     const ctx = v.context.address
     await this.copyText(what === "address" ? entryAddress(e, ctx) : entryLink(e, ctx))
-  }
-
-  /**
-   * Activity view: the event's context, or what the event points at.
-   * cue lists only the view context's own events, so that context owns
-   * every row.
-   */
-  private async onCopyActivity(what: "context" | "value"): Promise<void> {
-    const v = this.view
-    const e = this.selectedActivity()
-    if (!e || v.kind !== "activity") return
-    if (what === "context") return this.copyText(v.context.address)
-    const r = eventValue(e, (id) => this.deps.sessionFile(id))
-    if ("text" in r) await this.copyText(r.text)
-    else this.notify(r.missing)
   }
 
   private async copyText(text: string): Promise<void> {
@@ -1778,11 +1697,9 @@ export class CueBrowser implements Component {
       ? this.contextLines(v, w, h)
       : v.kind === "sessions"
         ? this.sessionLines(v, w, h)
-        : v.kind === "activity"
-          ? this.activityLines(v, w, h)
-          : v.kind === "log"
-            ? this.logLines(v, w, h)
-            : this.artifactLines(v, w, h)
+        : v.kind === "log"
+          ? this.logLines(v, w, h)
+          : this.artifactLines(v, w, h)
     const out: string[] = []
     if (!this.previewShown()) {
       const list = listFor(width, body)
@@ -1842,9 +1759,7 @@ export class CueBrowser implements Component {
       ? `Cue contexts ${t.fg("muted", `(${recencyLabel(this.recencyDays)})`)}${t.fg("muted", this.contextsFlat ? " flat" : " tree")}${this.showArchived ? t.fg("muted", " +archived") : ""}`
       : v.kind === "sessions"
         ? `Cue sessions ${t.fg("muted", `(${v.subset === "recent" ? recencyLabel(this.recencyDays) : v.subset}) ${!this.sessionsFlat && v.subset !== "labeled" ? "tree" : "flat"}${v.context ? ` ${v.context.address}` : ""}`)}${this.sessionsProgressTag(v)}`
-        : v.kind === "activity"
-          ? `Cue activity ${t.fg("muted", `${recencyLabel(this.recencyDays)} ${v.context.address}`)}`
-          : v.kind === "log"
+        : v.kind === "log"
           ? `Cue log ${t.fg("muted", `${recencyLabel(this.recencyDays)} ${v.context.address}`)}`
           : `Cue artifacts ${t.fg("muted", `${v.layout === "tree" ? "task tree" : "recent"} ${v.context.address}`)}`
     const target = t.fg(this.target === "here" ? "warning" : "muted", `[${this.target}]`)
@@ -2012,30 +1927,6 @@ export class CueBrowser implements Component {
     return cut + ref + " ".repeat(Math.max(1, width - visibleWidth(cut) - visibleWidth(ref) - visibleWidth(right))) + right
   }
 
-  private activityLines(v: ActivityView, width: number, height: number): string[] {
-    const t = this.theme
-    if (v.loading && v.rows.length === 0) return [t.fg("dim", "loading…")]
-    const rows = this.shownActivity(v)
-    if (rows.length === 0) {
-      return [t.fg("warning", this.recencyDays !== ALL_TIME_DAYS ? `no activity in ${this.recencyDays}d (ctrl+up: widen)` : "no activity")]
-    }
-    v.selected = Math.min(v.selected, rows.length - 1)
-    const now = Date.now()
-    // when(11) badge(9), each followed by a space
-    const summaryWidth = Math.max(10, width - (11 + 1) - (9 + 1))
-    const [a, b] = this.window(rows.length, v.selected, height)
-    const out: string[] = []
-    for (let i = a; i < b; i++) {
-      const e = rows[i]!
-      const sel = i === v.selected
-      const when = pad(fmtWhen(e.timestamp, now), 11)
-      const badge = t.fg(kindLabel(e.kind).color, pad(kindLabel(e.kind).label, 9))
-      const line = pad(`${when} ${badge} ${pad(eventSummary(e), summaryWidth)}`, width)
-      out.push(sel ? t.bg("selectedBg", line) : line)
-    }
-    return out
-  }
-
   private logLines(v: LogView, width: number, height: number): string[] {
     const t = this.theme
     if (v.loading && v.rows.length === 0) return [t.fg("dim", "loading…")]
@@ -2083,35 +1974,6 @@ export class CueBrowser implements Component {
     return path.endsWith(".md") ? previewMarkdown(text) : "```\n" + text + "\n```"
   }
 
-  /** Activity preview markdown for the selected event. */
-  private activityPreview(e: ActivityEvent): string {
-    const extras: { gitShow?: string | null; artifact?: string | null; sessionPreview?: string | null } = {}
-    if (e.kind === "git_commit") {
-      const c = commitDetails(e)
-      extras.gitShow = c?.root ? this.deps.gitShow(c.root, c.hash) : null
-    } else if (e.kind === "artifact_created") {
-      const p = artifactPath(e, this.deps.storeRoot())
-      if (p) {
-        try {
-          extras.artifact = readFileSync(p, "utf8")
-        } catch {
-          extras.artifact = null
-        }
-      }
-    } else if (e.kind === "session_associated" && e.sessionId) {
-      const p = this.deps.sessionFile(e.sessionId)
-      if (p) {
-        try {
-          const text = readFileSync(p, "utf8")
-          extras.sessionPreview = transcript(text) || "_no messages_"
-        } catch {
-          extras.sessionPreview = null
-        }
-      }
-    }
-    return eventPreview(e, extras)
-  }
-
   private previewLines(width: number, height: number): string[] {
     const v = this.view
     if (v.kind === "log") {
@@ -2123,17 +1985,10 @@ export class CueBrowser implements Component {
       }
       return this.sliceAndClamp(this.previewCache.lines, width, height)
     }
-    const selectedEvent = v.kind === "activity" ? this.selectedActivity() : undefined
     const path = v.kind === "sessions" ? this.selectedSession()?.path : this.selectedPath()
-    const key = v.kind === "activity"
-      ? `activity:${selectedEvent?.id ?? ""}`
-      : path!
-    if ((v.kind === "activity" ? selectedEvent === undefined : !path)) return []
-    if (this.previewCache?.key !== key) {
-      const md = v.kind === "activity"
-        ? this.activityPreview(selectedEvent!)
-        : this.previewSource(path!)
-      this.previewCache = { key, lines: this.renderPreview(md) }
+    if (!path) return []
+    if (this.previewCache?.key !== path) {
+      this.previewCache = { key: path, lines: this.renderPreview(this.previewSource(path)) }
     }
     return this.sliceAndClamp(this.previewCache.lines, width, height)
   }

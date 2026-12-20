@@ -127,7 +127,6 @@ describe("handover", () => {
     expect(add.args).toContain("cue")
     expect(add.args.slice(add.args.indexOf("add"))).toEqual([
       "add", "--dir", store, "--context", "o/r/c",
-      "--harness", "pi", "--session-id", "s-old",
       "--frontmatter", `refs=${task}`,
       "--frontmatter", "repo_id=o2/r2", "--frontmatter", "commit_hash=abc1234",
       "--type", "trace", "--file", expect.any(String), "handoff-ship-it-20260531-0907.md",
@@ -148,22 +147,6 @@ describe("handover", () => {
       sessionId: "s-new",
       pane: "%42",
     })
-  })
-
-  test("records a session_handover activity naming both sessions after the successor survives", async () => {
-    await run({ dir: store })
-    const add = calls.find((c) => c.cmd === "cue" && c.args[0] === "activity")!
-    expect(add.args.slice(0, 6)).toEqual(["activity", "add", "--context", "o/r/c", "--kind", "session_handover"])
-    expect(JSON.parse(add.args[add.args.indexOf("--details") + 1]!)).toEqual({
-      task,
-      handoff: "o/r/c/trace/handoff-ship-it-20260531-0907.md",
-      from: "s-old",
-      to: "s-new",
-      pane: "%42",
-      dir: store,
-    })
-    expect(add.args.slice(-4)).toEqual(["--harness", "pi", "--session-id", "s-old"])
-    expect(calls.findIndex((c) => c.cmd === "tmux")).toBeLessThan(calls.indexOf(add))
   })
 
   test("emits cue:session-handover for the NATS publisher", async () => {
@@ -201,7 +184,6 @@ describe("handover", () => {
     exitEarly = "1"
     await expect(run()).rejects.toThrow("pi exited early with status 1 (window %42 kept open)")
     expect(existsSync(statusFile)).toBe(false)
-    expect(calls.some((c) => c.cmd === "cue" && c.args[0] === "activity")).toBe(false)
     expect(emitted).toEqual([])
   })
 

@@ -8,13 +8,10 @@
  * write an empty presentation field into the context record, which reads as a
  * deliberate blank rather than as an absent one.
  *
- * `kind` is emitted only when given; cue defaults it to `work`.
- *
  * Kept pure for unit testing.
  */
 export function contextCreateFlags(args: {
   title?: string
-  kind?: string
   description?: string
   parent?: string
   refs?: string[]
@@ -28,7 +25,6 @@ export function contextCreateFlags(args: {
   }
 
   push("--title", args.title)
-  push("--kind", args.kind)
   push("--description", args.description)
   push("--parent", args.parent)
 

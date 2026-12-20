@@ -4,36 +4,20 @@ type Exec = Pick<ExtensionAPI, "exec">
 
 /**
  * Recency blocks for context orientation: how long this context has been
- * quiet, what its children (grandchildren rolled up) did meanwhile, and
- * which artifacts it created most recently. Everything is derived from
- * the logs and activity streams; children never write into this context.
- *
- * "Last activity" is the newest log entry. Activity events are not used
- * for it, because merely opening a session records one.
+ * quiet and how much its children (grandchildren rolled up) logged
+ * meanwhile. Everything is derived from the logs; children never write
+ * into this context. "Last activity" is the newest log entry.
  */
 
 export interface ChildRow {
   address: string
   logs: number
-  artifacts: number
-}
-
-export interface RecentArtifact {
-  address: string
-  timestamp: number
 }
 
 interface LogEntry {
   timestamp: number
 }
 
-interface ActivityEvent {
-  timestamp: number
-  kind: string
-  details?: { address?: string }
-}
-
-const RECENT_ARTIFACTS = 5
 const NS_PER_MS = 1_000_000
 
 /** Relative age, coarsest unit that is at least one. */
@@ -64,56 +48,22 @@ export function renderLastActivity(
  */
 export function renderChildrenTable(rows: ChildRow[]): string {
   if (rows.length === 0) return ""
-  const header: [string, string, string] = ["child", "logs", "artifacts"]
-  const cells = rows.map(
-    (r) => [r.address, String(r.logs), String(r.artifacts)] as const,
-  )
+  const header: [string, string] = ["child", "logs"]
+  const cells = rows.map((r) => [r.address, String(r.logs)] as const)
   const w0 = Math.max(header[0].length, ...cells.map((c) => c[0].length))
   const w1 = Math.max(header[1].length, ...cells.map((c) => c[1].length))
-  const w2 = Math.max(header[2].length, ...cells.map((c) => c[2].length))
-  const line = (a: string, b: string, c: string) =>
-    `${a.padEnd(w0)}  ${b.padStart(w1)}  ${c.padStart(w2)}`
-  const table = [
-    line(...header),
-    ...cells.map((c) => line(c[0], c[1], c[2])),
-  ].join("\n")
+  const line = (a: string, b: string) => `${a.padEnd(w0)}  ${b.padStart(w1)}`
+  const table = [line(...header), ...cells.map((c) => line(c[0], c[1]))].join(
+    "\n",
+  )
   const block = `<children since-last-activity>\n${table}\n</children>`
-  const active = rows.some((r) => r.logs > 0 || r.artifacts > 0)
+  const active = rows.some((r) => r.logs > 0)
   if (!active) return block
   return (
     `${block}\n` +
     "Children above have logged work since this context's last activity;\n" +
     "check their logs before answering about recent progress."
   )
-}
-
-/** Latest artifacts, deduped by address, newest first. */
-export function recentArtifacts(
-  events: ActivityEvent[],
-  limit = RECENT_ARTIFACTS,
-): RecentArtifact[] {
-  const latest = new Map<string, number>()
-  for (const e of events) {
-    const address = e.details?.address
-    if (e.kind !== "artifact_created" || !address) continue
-    const prev = latest.get(address)
-    if (prev === undefined || e.timestamp > prev) latest.set(address, e.timestamp)
-  }
-  return [...latest]
-    .map(([address, timestamp]) => ({ address, timestamp }))
-    .sort((a, b) => b.timestamp - a.timestamp)
-    .slice(0, limit)
-}
-
-export function renderRecentArtifacts(
-  items: RecentArtifact[],
-  nowMs: number,
-): string {
-  if (items.length === 0) return ""
-  const ages = items.map((i) => formatAge(i.timestamp, nowMs))
-  const w = Math.max(...ages.map((a) => a.length))
-  const lines = items.map((i, n) => `${ages[n]!.padEnd(w)}  ${i.address}`)
-  return `<recent-artifacts>\n${lines.join("\n")}\n</recent-artifacts>`
 }
 
 async function execJson<T>(
@@ -182,31 +132,14 @@ async function logTimestampsMs(
   return (entries ?? []).map((e) => Math.floor(e.timestamp / NS_PER_MS))
 }
 
-async function activity(
-  pi: Exec,
-  cwd: string,
-  address: string,
-  sinceMs?: number,
-): Promise<ActivityEvent[]> {
-  const args = ["activity", "list", "--context", address, "--json"]
-  if (sinceMs !== undefined) args.push("--since", String(sinceMs))
-  return (await execJson<ActivityEvent[]>(pi, cwd, args)) ?? []
-}
-
-async function countSince(
+async function logsSince(
   pi: Exec,
   cwd: string,
   address: string,
   sinceMs: number | undefined,
-): Promise<{ logs: number; artifacts: number }> {
-  const [logs, events] = await Promise.all([
-    logTimestampsMs(pi, cwd, address),
-    activity(pi, cwd, address, sinceMs === undefined ? undefined : sinceMs + 1),
-  ])
-  return {
-    logs: logs.filter((t) => sinceMs === undefined || t > sinceMs).length,
-    artifacts: events.filter((e) => e.kind === "artifact_created").length,
-  }
+): Promise<number> {
+  const logs = await logTimestampsMs(pi, cwd, address)
+  return logs.filter((t) => sinceMs === undefined || t > sinceMs).length
 }
 
 async function childRow(
@@ -218,29 +151,23 @@ async function childRow(
 ): Promise<ChildRow> {
   const nodes = [child, ...(await descendants(pi, cwd, child, seen))]
   const counts = await Promise.all(
-    nodes.map((n) => countSince(pi, cwd, n, sinceMs)),
+    nodes.map((n) => logsSince(pi, cwd, n, sinceMs)),
   )
-  return {
-    address: child,
-    logs: counts.reduce((s, c) => s + c.logs, 0),
-    artifacts: counts.reduce((s, c) => s + c.artifacts, 0),
-  }
+  return { address: child, logs: counts.reduce((s, c) => s + c, 0) }
 }
 
 /**
- * Gather the recency sections for `address`: the last-activity line
- * followed by the children table, and the recent-artifacts block. Each
- * is "" when there is nothing to show; failures degrade to omission.
+ * Gather the recency section for `address`: the last-activity line
+ * followed by the children table. Failures degrade to omission.
  */
 export async function contextRecency(
   pi: Exec,
   cwd: string,
   address: string,
   nowMs = Date.now(),
-): Promise<{ recency: string; artifacts: string }> {
-  const [own, ownEvents, children] = await Promise.all([
+): Promise<string> {
+  const [own, children] = await Promise.all([
     logTimestampsMs(pi, cwd, address),
-    activity(pi, cwd, address),
     listChildren(pi, cwd, address),
   ])
   const lastMs = own.length > 0 ? Math.max(...own) : undefined
@@ -248,12 +175,7 @@ export async function contextRecency(
   const rows = await Promise.all(
     children.map((c) => childRow(pi, cwd, c, lastMs, seen)),
   )
-  const recency = [
-    renderLastActivity(lastMs, nowMs),
-    renderChildrenTable(rows),
-  ]
+  return [renderLastActivity(lastMs, nowMs), renderChildrenTable(rows)]
     .filter((s) => s !== "")
     .join("\n\n")
-  const artifacts = renderRecentArtifacts(recentArtifacts(ownEvents), nowMs)
-  return { recency, artifacts }
 }
