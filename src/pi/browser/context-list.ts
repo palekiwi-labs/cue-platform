@@ -143,7 +143,10 @@ const TEMPERATURE_TONES: Record<Temperature, Tone | undefined> = {
   cool: "muted",
 }
 
-/** One context row: pin, tree and slug, age, title. */
+/**
+ * One context row: pin, tree and slug, age, title. With task counts the
+ * task bar and age lead the row instead, so they hold a fixed column.
+ */
 export function contextLine(t: Theme, r: ContextRow, o: ContextLineOpts): string {
   const pin = r.pinned ? t.fg("warning", "*") : " "
   const hereMark = r.address === o.here ? t.fg("accent", "▸") : " "
@@ -167,5 +170,6 @@ export function contextLine(t: Theme, r: ContextRow, o: ContextLineOpts): string
   // Cross-repo lists show the scope in place of the title, as cue.nvim does.
   const rest = o.mixed ? t.fg("muted", r.scope) : t.fg("muted", r.title)
   const tasks = o.tasks ? taskCell(t, o.tasks.get(r.address)) : ""
-  return clip(`${pin}${hereMark}${name} ${age}${tasks} ${archived}${rest}`, o.width)
+  if (o.tasks) return clip(`${tasks} ${age} ${pin}${hereMark}${name} ${archived}${rest}`, o.width)
+  return clip(`${pin}${hereMark}${name} ${age} ${archived}${rest}`, o.width)
 }
