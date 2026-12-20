@@ -80,7 +80,7 @@ type Tone = Parameters<Theme["fg"]>[0]
 
 /** Bar glyphs: done, in progress, waiting. */
 export const BAR_DONE = "■"
-export const BAR_WIP = "▩"
+export const BAR_WIP = "◩"
 export const BAR_WAITING = "□"
 
 export type BarCell = "done" | "wip" | "waiting"
@@ -88,7 +88,7 @@ export type BarCell = "done" | "wip" | "waiting"
 /**
  * One cell per task up to three, filled from the left: done, then in
  * progress, then waiting. Every state present gets a cell; with three
- * tasks or more the spare one shows `■■▩` when the last work is in
+ * tasks or more the spare one shows `■■◩` when the last work is in
  * progress and `■■□` when one waiting task is left after done work.
  */
 export function taskBar(c: TaskCounts): BarCell[] {
@@ -115,12 +115,8 @@ export function taskBar(c: TaskCounts): BarCell[] {
 export function taskCell(t: Theme, c: TaskCounts | undefined): string {
   if (!c) return "    "
   const cells = taskBar(c)
-  const draw: Record<BarCell, string> = {
-    done: t.fg("success", BAR_DONE),
-    wip: t.fg("dim", BAR_WIP),
-    waiting: t.fg("dim", BAR_WAITING),
-  }
-  return " " + cells.map((cell) => draw[cell]).join("") + " ".repeat(3 - cells.length)
+  const glyph: Record<BarCell, string> = { done: BAR_DONE, wip: BAR_WIP, waiting: BAR_WAITING }
+  return " " + t.fg("success", cells.map((cell) => glyph[cell]).join("")) + " ".repeat(3 - cells.length)
 }
 
 export type Temperature = "hot" | "warm" | "neutral" | "cool"

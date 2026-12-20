@@ -9,6 +9,7 @@ import { cancel, status, submitAndWait, submitDetached } from "../lib/supervisor
 import {
   type DelegateTask,
   formatBackgroundSubmission,
+  isTerminal,
   requestIdFor,
   resolveRun,
   toBatchReceipt,
@@ -101,8 +102,16 @@ export function delegateStatusTool() {
         const text = runs.map((r) => `- ${r.runId}: ${r.state}${r.result ? ` (${r.result.outcome})` : ""}`).join("\n")
         return { content: [{ type: "text", text }], details: { runs } }
       }
-      const batch = toBatchReceipt(target.id, runs.map((r) => agentOf(r.runId)), runs, 0)
-      return { content: [{ type: "text", text: formatReceipt(batch) }], details: batch }
+      const done = runs.filter(isTerminal)
+      const pending = runs.filter((r) => !isTerminal(r))
+      const batch = toBatchReceipt(target.id, done.map((r) => agentOf(r.runId)), done, 0)
+      const sections = [
+        ...(done.length ? [formatReceipt(batch)] : []),
+        ...(pending.length
+          ? [`Still running, no result yet:\n${pending.map((r) => `- ${r.runId}: ${r.state}`).join("\n")}`]
+          : []),
+      ]
+      return { content: [{ type: "text", text: sections.join("\n\n") }], details: { ...batch, pending: pending.map((r) => r.runId) } }
     },
   }
   return tool
