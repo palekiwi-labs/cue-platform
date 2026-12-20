@@ -20,7 +20,7 @@ const roster = parseAgentList(
         extensions: [],
         isolated: false,
       },
-      { name: "summarizer", harness: "pi", models: ["flash"], tools: [], extensions: ["/ext.ts"], isolated: true },
+      { name: "compactor", harness: "pi", models: ["flash"], tools: [], extensions: ["/ext.ts"], isolated: true },
       { name: "claude", harness: "claude-code", models: ["opus"] },
     ],
   }),
@@ -30,7 +30,7 @@ const task = { agent: "reviewer", prompt: "look", cwd: "/repo" }
 
 describe("supervisorRoster", () => {
   test("keeps only pi agents", () => {
-    expect(supervisorRoster(roster).agents.map((a) => a.name)).toEqual(["reviewer", "summarizer"])
+    expect(supervisorRoster(roster).agents.map((a) => a.name)).toEqual(["reviewer", "compactor"])
   })
 })
 

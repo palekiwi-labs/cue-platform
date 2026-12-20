@@ -1,7 +1,7 @@
 import { afterEach, beforeEach, describe, expect, test } from "bun:test"
 import type { ExtensionAPI } from "@earendil-works/pi-coding-agent"
 import { FakeBridge } from "./fake-bridge"
-import { registerSpeech, SPEECH_STOP_COMMAND, SPEECH_STOP_SHORTCUT, SUMMARIZER_ENV } from "./index"
+import { registerSpeech, SPEECH_STOP_COMMAND, SPEECH_STOP_SHORTCUT } from "./index"
 import type { SpeechMode } from "./settings"
 
 type Handler = (event: any, ctx: any) => unknown
@@ -108,17 +108,6 @@ describe("speaking messages", () => {
       await s.speech.sender.settled()
     }
     expect(bridge.paths()).toEqual([])
-  })
-
-  test("registers nothing in the turn summarizer", () => {
-    process.env[SUMMARIZER_ENV] = "1"
-    try {
-      const fake = fakePi()
-      expect(registerSpeech(fake.pi, { url })).toBeUndefined()
-      expect(fake.handlers.size + fake.commands.size + fake.shortcuts.size).toBe(0)
-    } finally {
-      delete process.env[SUMMARIZER_ENV]
-    }
   })
 
   test("warns once while the bridge is down and retries with the next message", async () => {

@@ -49,7 +49,7 @@ describe("runIdOf", () => {
 
 describe("identity sources", () => {
   test("agent name comes from CUE_AGENT_NAME, trimmed", () => {
-    expect(agentNameOf({ CUE_AGENT_NAME: " summarizer " })).toBe("summarizer")
+    expect(agentNameOf({ CUE_AGENT_NAME: " compactor " })).toBe("compactor")
     expect(agentNameOf({ CUE_AGENT_NAME: "  " })).toBeUndefined()
     expect(agentNameOf({})).toBeUndefined()
   })

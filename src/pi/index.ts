@@ -15,7 +15,6 @@ import { registerTaskReader } from "./commands/task-reader"
 import { registerTrailReader } from "./commands/trail-reader"
 import { registerMessageReader } from "./commands/message-reader"
 import { registerSessionMenus } from "./commands/session-menus"
-import { registerTurnSummary } from "./commands/turn-summary"
 import { registerTurnReader } from "./commands/turn-reader"
 import { registerThresholdsCommand } from "./commands/thresholds"
 import { registerSessionNaming } from "./session-name"
@@ -72,8 +71,7 @@ export default function cuePlatform(pi: ExtensionAPI): void {
   registerPrBrowser(pi)
   registerViewsLauncher(pi)
   const speech = registerSpeech(pi)
-  registerSessionMenus(pi, speech?.setting, speech?.voiceSetting)
-  registerTurnSummary(pi, speech)
+  registerSessionMenus(pi, speech.setting, speech.voiceSetting)
   registerTurnReader(pi, speech)
   registerTrailReader(pi, speech)
   registerMessageReader(pi, speech)
