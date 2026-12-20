@@ -177,6 +177,10 @@ let
       id = "google/gemini-helium";
       thinking = "low";
     };
+    helium-fast = {
+      id = "google/gemini-helium";
+      thinking = "minimal";
+    };
   };
 
   defaultAgents = {
@@ -185,7 +189,7 @@ let
       models = [
         "haiku"
         "flash-lite"
-        "helium"
+        "helium-fast"
       ];
       systemPromptFile = ./agents/explore.md;
       tools = readOnlyTools;
@@ -236,7 +240,7 @@ let
       description = "Lightweight AI-slop reviewer: loads the unslop skill, checks added lines against the slop registry, saves findings JSON with cue add. Read-only.";
       models = [
         "flash-lite"
-        "helium"
+        "helium-fast"
         "glm"
       ];
       systemPromptFile = ./agents/unslop.md;
