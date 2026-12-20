@@ -73,6 +73,7 @@ function parseRun(value: unknown, path: string): RunSpec {
 
 function tag(value: unknown, path: string): string | undefined {
   if (value === undefined) return undefined;
+  // Printable ASCII only: the value is passed as a systemd-run --setenv argument.
   if (typeof value !== "string" || !/^[\x20-\x7e]{1,200}$/.test(value)) {
     fail(path, "must be 1-200 printable ASCII characters");
   }

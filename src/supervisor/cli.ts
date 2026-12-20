@@ -17,11 +17,15 @@ function which(name: string): string {
 function submitOptions(args: string[]): SubmitOptions | null {
   const options: SubmitOptions = { input: "-", detach: false };
   let input: string | undefined;
+  const seen = new Set<string>();
   for (let i = 0; i < args.length; i++) {
     const arg = args[i];
-    if (arg === "--detach" && !options.detach) options.detach = true;
-    else if (arg === "--request-id" && options.requestId === undefined && args[i + 1]) options.requestId = args[++i];
-    else if (input === undefined && (arg === "-" || !arg.startsWith("-"))) input = arg;
+    const flag = arg.startsWith("-") && arg !== "-" ? arg : "<input>";
+    if (seen.has(flag)) return null;
+    seen.add(flag);
+    if (arg === "--detach") options.detach = true;
+    else if (arg === "--request-id" && args[i + 1]) options.requestId = args[++i];
+    else if (flag === "<input>") input = arg;
     else return null;
   }
   if (input !== undefined) options.input = input;
@@ -42,10 +46,11 @@ function agents(): number {
 }
 
 async function main(argv: string[]): Promise<number> {
-  const [command, arg, extra] = argv;
+  const [command, arg, extra, ...rest] = argv;
   if (command === "agents" && arg === undefined) return agents();
-  if ((command === "status" || command === "cancel") && (arg === "run" || arg === "batch") && extra && argv.length === 3) {
-    return targetCommand(command, arg === "run" ? { kind: "run", runId: extra } : { kind: "batch", batchId: extra });
+  const targetId = rest.length === 0 ? extra : undefined;
+  if ((command === "status" || command === "cancel") && (arg === "run" || arg === "batch") && targetId) {
+    return targetCommand(command, arg === "run" ? { kind: "run", runId: targetId } : { kind: "batch", batchId: targetId });
   }
   if (command === "daemon" && arg === undefined) {
     const controller = new AbortController();

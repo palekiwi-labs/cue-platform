@@ -104,7 +104,9 @@ replies are JSON. Subjects are:
   required roster agent name. Optional run fields are `model` (an alias in
   the agent's allowlist; default is its first), `timeoutSec` (overrides the
   agent and roster timeout), and `worktree` (boolean or
-  `{ "base": "HEAD" }`). An unknown agent or disallowed model is
+  `{ "base": "HEAD" }`; the throwaway worktree is removed with
+  `git worktree remove --force` when the run ends, discarding uncommitted
+  changes in it). An unknown agent or disallowed model is
   `invalid_request`. Returns `{ "batchId": "...", "runIds": ["..."] }`.
   Every run gets `RuntimeMaxSec` from its resolved timeout. `run.json`
   records `resolved`: the agent definition used, the model alias and id,

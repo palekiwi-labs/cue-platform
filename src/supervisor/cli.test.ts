@@ -64,6 +64,26 @@ describe("cue-supervisor submit", () => {
     expect(out.stdout).toBe("");
   });
 
+  test("a missing spec file exits 2", () => {
+    const out = submit([join(mkdtempSync(join(tmpdir(), "sup-cli-")), "absent.json")]);
+    expect(out.exitCode).toBe(2);
+    expect(out.stderr).toContain("invalid spec");
+  });
+
+  test("a missing compat spec file exits 2", () => {
+    const out = submit(["--wait", "--spec", join(mkdtempSync(join(tmpdir(), "sup-cli-")), "absent.json")]);
+    expect(out.exitCode).toBe(2);
+    expect(out.stderr).toContain("invalid spec");
+  });
+
+  for (const args of [["--detach", "--detach"], ["--request-id", "a", "--request-id", "b"], ["a.json", "b.json"]]) {
+    test(`repeated ${args[0]} prints usage and exits 2`, () => {
+      const out = submit(args);
+      expect(out.exitCode).toBe(2);
+      expect(out.stderr).toContain("usage:");
+    });
+  }
+
   test("unknown arguments print usage and exit 2", () => {
     const out = submit(["--bogus"]);
     expect(out.exitCode).toBe(2);
@@ -72,7 +92,7 @@ describe("cue-supervisor submit", () => {
 });
 
 describe("cue-supervisor status and cancel", () => {
-  function target(args: string[]) {
+  function runCli(args: string[]) {
     const proc = Bun.spawnSync([process.execPath, CLI, ...args], {
       env: { PATH: process.env.PATH, CUE_NATS_URL: "nats://127.0.0.1:1" },
       stdout: "pipe",
@@ -83,20 +103,26 @@ describe("cue-supervisor status and cancel", () => {
 
   for (const command of ["status", "cancel"]) {
     test(`${command} with an unreachable supervisor exits 3`, () => {
-      const out = target([command, "run", "r1"]);
+      const out = runCli([command, "run", "r1"]);
       expect(out.exitCode).toBe(3);
       expect(out.stderr).toContain("unavailable");
     });
 
     test(`${command} without a target kind prints usage`, () => {
-      const out = target([command, "r1"]);
+      const out = runCli([command, "r1"]);
       expect(out.exitCode).toBe(2);
       expect(out.stderr).toContain("usage:");
     });
   }
 
+  test("trailing arguments after the id print usage", () => {
+    const out = runCli(["status", "run", "r1", "extra"]);
+    expect(out.exitCode).toBe(2);
+    expect(out.stderr).toContain("usage:");
+  });
+
   test("local run and reconcile are gone", () => {
-    expect(target(["run", "spec.json"]).stderr).toContain("usage:");
-    expect(target(["reconcile"]).stderr).toContain("usage:");
+    expect(runCli(["run", "spec.json"]).stderr).toContain("usage:");
+    expect(runCli(["reconcile"]).stderr).toContain("usage:");
   });
 });

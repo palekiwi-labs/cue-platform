@@ -21,7 +21,7 @@ import {
 import type { CancelTarget } from "./cancel";
 import { parseBatchSpec, SpecError, type BatchSpec } from "./spec";
 import type { TerminationEvidence } from "./result";
-import { readJsonIfExists, runsDir, stateRoot } from "./store";
+import { batchesDir, readJsonIfExists, runsDir, stateRoot } from "./store";
 
 interface BatchStatus {
   batchId: string;
@@ -32,23 +32,45 @@ interface BatchStatus {
 
 const POLL_MS = 2_000;
 
+type WaitOutcome = { interrupted: true } | { interrupted: false; states: SupervisorRunState[] };
+
 async function waitForBatch(
   client: SupervisorClient,
   batchId: string,
   runIds: string[],
   signal: AbortSignal,
-): Promise<SupervisorRunState[] | null> {
+): Promise<WaitOutcome> {
   let states = await fetchRuns(client, batchId, runIds);
   while (!states.every(isTerminal)) {
     if (signal.aborted) {
       await client.request("cancel", { kind: "batch", batchId }).catch(() => undefined);
       console.error(`interrupted; cancellation requested for batch ${batchId}`);
-      return null;
+      return { interrupted: true };
     }
     await new Promise((resolve) => setTimeout(resolve, POLL_MS));
     states = await fetchRuns(client, batchId, runIds);
   }
-  return states;
+  return { interrupted: false, states };
+}
+
+/**
+ * Batch status from the daemon. When the reply would exceed the message
+ * size limit, the batch tags come from the local batch record and the run
+ * states from fetchRuns, so the shape matches the daemon's reply.
+ */
+export async function batchStatus(client: SupervisorClient, batchId: string, runIds: string[] = []): Promise<BatchStatus> {
+  try {
+    return await client.request<BatchStatus>("status", { kind: "batch", batchId });
+  } catch (error) {
+    if (!(error instanceof SupervisorError) || error.code !== "response_too_large") throw error;
+  }
+  const record = readJsonIfExists<{ label?: string; job?: string }>(join(batchesDir(stateRoot()), `${batchId}.json`));
+  return {
+    batchId,
+    ...(record?.label !== undefined ? { label: record.label } : {}),
+    ...(record?.job !== undefined ? { job: record.job } : {}),
+    runs: await fetchRuns(client, batchId, runIds),
+  };
 }
 
 export interface SubmitOptions {
@@ -59,6 +81,10 @@ export interface SubmitOptions {
 
 function readInput(input: string): string {
   return readFileSync(input === "-" ? 0 : input, "utf8");
+}
+
+function isSystemError(error: unknown): error is NodeJS.ErrnoException {
+  return error instanceof Error && typeof (error as NodeJS.ErrnoException).code === "string";
 }
 
 function failureExit(error: SupervisorError): number {
@@ -80,7 +106,10 @@ export async function targetCommand(operation: "status" | "cancel", target: Canc
     throw error;
   }
   try {
-    console.log(JSON.stringify(await client.request(operation, target), null, 2));
+    const reply = operation === "status" && target.kind === "batch"
+      ? await batchStatus(client, target.batchId)
+      : await client.request(operation, target);
+    console.log(JSON.stringify(reply, null, 2));
     return 0;
   } catch (error) {
     if (error instanceof SupervisorError) return failureExit(error);
@@ -102,7 +131,7 @@ export async function submitNative(options: SubmitOptions): Promise<number> {
   try {
     spec = parseBatchSpec(JSON.parse(readInput(options.input)));
   } catch (error) {
-    if (error instanceof SpecError || error instanceof SyntaxError) {
+    if (error instanceof SpecError || error instanceof SyntaxError || isSystemError(error)) {
       console.error(`invalid spec: ${error.message}`);
       return 2;
     }
@@ -127,19 +156,12 @@ export async function submitNative(options: SubmitOptions): Promise<number> {
       return 0;
     }
     console.error(`batch ${accepted.batchId}: ${accepted.runIds.join(" ")}`);
-    const states = await waitForBatch(client, accepted.batchId, accepted.runIds, interrupted.signal);
-    if (states === null) return 130;
-    const receipt = await client
-      .request<BatchStatus>("status", { kind: "batch", batchId: accepted.batchId })
-      .catch((error) => {
-        if (error instanceof SupervisorError && error.code === "response_too_large") {
-          return { ...accepted, runs: states };
-        }
-        throw error;
-      });
+    const outcome = await waitForBatch(client, accepted.batchId, accepted.runIds, interrupted.signal);
+    if (outcome.interrupted) return 130;
+    const receipt = await batchStatus(client, accepted.batchId, accepted.runIds);
     console.log(JSON.stringify({ ...receipt, batchId: accepted.batchId }, null, 2));
     if (interrupted.signal.aborted) return 130;
-    return states.every((s) => s.result?.outcome === "succeeded") ? 0 : 1;
+    return outcome.states.every((s) => s.result?.outcome === "succeeded") ? 0 : 1;
   } catch (error) {
     if (error instanceof SupervisorError) return failureExit(error);
     throw error;
@@ -150,10 +172,16 @@ export async function submitNative(options: SubmitOptions): Promise<number> {
   }
 }
 
+function cueAgentRoster(): string {
+  try {
+    return execFileSync("cue-agent", ["agents", "list", "--json"], { encoding: "utf8" });
+  } catch (error) {
+    throw new CompatSpecError(`cannot read the cue-agent roster: ${(error as Error).message}`);
+  }
+}
+
 function loadSpec(path: string): TranslatedBatch {
-  const roster = supervisorRoster(
-    parseAgentList(execFileSync("cue-agent", ["agents", "list", "--json"], { encoding: "utf8" })),
-  );
+  const roster = supervisorRoster(parseAgentList(cueAgentRoster()));
   return fromCueAgentSpec(JSON.parse(readFileSync(path, "utf8")), roster);
 }
 
@@ -172,12 +200,12 @@ function timing(runPath: string) {
  * cue-agent: 0 all succeeded, 1 a run did not, 2 rejected before launch,
  * 130 interrupted (the batch is cancelled first).
  */
-export async function submitCommand(specPath: string, requestId: string = randomUUID()): Promise<number> {
+export async function submitCommand(specPath: string): Promise<number> {
   let batch: TranslatedBatch;
   try {
     batch = loadSpec(specPath);
   } catch (error) {
-    if (error instanceof CompatSpecError || error instanceof SyntaxError) {
+    if (error instanceof CompatSpecError || error instanceof SyntaxError || isSystemError(error)) {
       console.error(`invalid spec: ${error.message}`);
       return 2;
     }
@@ -190,12 +218,12 @@ export async function submitCommand(specPath: string, requestId: string = random
   process.on("SIGINT", onSignal);
   process.on("SIGTERM", onSignal);
   try {
-    const { batchId, runIds } = await submitWithRetry(client, `submit-${requestId}`, { runs: batch.runs });
+    const { batchId, runIds } = await submitWithRetry(client, `submit-${randomUUID()}`, { runs: batch.runs });
     console.error(`batch ${batchId}: ${runIds.join(" ")}`);
-    const states = await waitForBatch(client, batchId, runIds, interrupted.signal);
-    if (states === null) return 130;
+    const outcome = await waitForBatch(client, batchId, runIds, interrupted.signal);
+    if (outcome.interrupted) return 130;
     const root = runsDir(stateRoot());
-    const runs = states.map((state, i) => {
+    const runs = outcome.states.map((state, i) => {
       const runPath = join(root, state.runId);
       return toCueAgentRun(batchId, batch.agents[i], batch.labels[i], state, runPath, timing(runPath));
     });
