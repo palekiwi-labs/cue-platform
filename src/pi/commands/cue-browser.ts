@@ -333,7 +333,7 @@ export async function openBrowser(
               ...(repoScope ? ["--scope", "repo"] : []),
             ]),
           ),
-        loadTaskCounts: (addresses) => loadTaskCounts(storeRoot(currentWorkdir(ctx)), addresses),
+        loadTaskCounts: (addresses) => loadTaskCounts(currentWorkdir(ctx), addresses),
         recencyDays: () => storedRecencyDays(currentWorkdir(ctx)),
         saveRecencyDays: (days) => saveRecencyDays(currentWorkdir(ctx), days),
         loadArtifacts: (address) => loadArtifacts(currentWorkdir(ctx), storeRoot(currentWorkdir(ctx)), address),
