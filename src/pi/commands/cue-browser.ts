@@ -15,9 +15,9 @@ import {
   SessionManager,
 } from "@earendil-works/pi-coding-agent"
 import type { TUI } from "@earendil-works/pi-tui"
-import { type BrowserDeps, type BrowserStart, CueBrowser, type Target } from "../browser/browser"
+import { type BrowserDeps, type BrowserScope, type BrowserStart, CueBrowser, type Target } from "../browser/browser"
 import { parseLog, sortLog } from "../browser/log"
-import { parseContextTree } from "../browser/model"
+import { type ContextRow, parseContextTree } from "../browser/model"
 import { loadArtifacts } from "../task-graph/load"
 import { updateStatus } from "../lib/mutations"
 import { loadTaskCounts } from "../lib/task-counts"
@@ -148,6 +148,27 @@ export function resumeSession(
   return undefined
 }
 
+/** The virtual store root from `CUE_ROOT`, when set. */
+export function cueRoot(): string | undefined {
+  return process.env.CUE_ROOT?.trim() || undefined
+}
+
+/** `cue context tree` arguments for a browser scope. */
+export function contextTreeArgs(archived: boolean, scope: BrowserScope, root = cueRoot()): string[] {
+  const narrow = scope === "repo"
+    ? ["--scope", "repo"]
+    : scope === "root" && root ? ["--root", root, "--scope", "store"] : ["--scope", "store"]
+  return ["context", "tree", "--sort", "recency", "--json", ...(archived ? ["--archived"] : []), ...narrow]
+}
+
+async function loadContextTree(pi: ExtensionAPI, cwd: string, archived: boolean, scope: BrowserScope) {
+  return parseContextTree(await cueBestEffort(pi, cwd, contextTreeArgs(archived, scope)))
+}
+
+function rootMembers(rows: ContextRow[]): Set<string> {
+  return new Set(rows.map((r) => r.address))
+}
+
 /** Scope of a working directory from its git origin; cached per cwd. */
 const cwdScopes = new Map<string, string | undefined>()
 function cwdScope(cwd: string): string | undefined {
@@ -207,13 +228,18 @@ export function saveRecencyDays(cwd: string, days: number): void {
 export async function loadSessions(
   pi: ExtensionAPI,
   cwd: string,
-  repoScope = false,
+  scope: BrowserScope = "store",
   onProgress?: SessionRowsProgress,
 ): Promise<SessionRow[]> {
   const paths = await sessionFiles(join(getAgentDir(), "sessions"))
   const here = cwdScope(cwd)
+  const root = scope === "root" ? rootMembers(await loadContextTree(pi, cwd, false, scope)) : undefined
   const keep = (rows: SessionRow[]) =>
-    repoScope ? rows.filter((s) => s.address !== undefined && scopeOf(s.address) === here) : rows
+    scope === "repo"
+      ? rows.filter((s) => s.address !== undefined && scopeOf(s.address) === here)
+      : root
+        ? rows.filter((s) => s.address !== undefined && root.has(s.address))
+        : rows
   return loadSessionRows(paths, sessionRow, keep, onProgress)
 }
 
@@ -294,13 +320,8 @@ export async function openBrowser(
   await ctx.ui.custom<void>(
     (tui, theme, kb, done) => {
       const deps: BrowserDeps = {
-        loadContexts: async (archived, repoScope) =>
-          parseContextTree(
-            await cueBestEffort(pi, currentWorkdir(ctx), [
-              "context", "tree", "--sort", "recency", "--json", ...(archived ? ["--archived"] : []),
-              ...(repoScope ? ["--scope", "repo"] : []),
-            ]),
-          ),
+        loadContexts: (archived, scope) => loadContextTree(pi, currentWorkdir(ctx), archived, scope),
+        root: cueRoot,
         loadTaskCounts: (addresses) => loadTaskCounts(currentWorkdir(ctx), addresses),
         recencyDays: () => storedRecencyDays(currentWorkdir(ctx)),
         saveRecencyDays: (days) => saveRecencyDays(currentWorkdir(ctx), days),
@@ -346,7 +367,7 @@ export async function openBrowser(
           createArtifact(pi, currentWorkdir(ctx), address, type, filename),
         newSession: (address, target, task) =>
           newSession(pi, ctx, address, target, undefined, task),
-        loadSessions: (repoScope, onProgress) => loadSessions(pi, currentWorkdir(ctx), repoScope, onProgress),
+        loadSessions: (scope, onProgress) => loadSessions(pi, currentWorkdir(ctx), scope, onProgress),
         currentSession: () => ctx.sessionManager.getSessionFile(),
         currentCwd: () => {
           const cwd = ctx.sessionManager.getCwd()

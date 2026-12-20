@@ -10,6 +10,7 @@ const kb = new KeybindingsManager(TUI_KEYBINDINGS) as unknown as AgentKeybinding
 test("cue preview uses shifted arrows without changing selection", async () => {
   const browser = new CueBrowser(tui, theme, kb, {
     recencyDays: () => undefined,
+    root: () => undefined,
     loadLog: async () => [],
   } as unknown as BrowserDeps, () => {}, {
     view: "log", context: { address: "o/r/c", slug: "c" },
