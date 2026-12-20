@@ -12,7 +12,7 @@ import { describeResult, type MutationResult, type PickedField, updateField } fr
 import { MARGIN_Y, readerWidth } from "../turn-reader/reader"
 import { join } from "node:path"
 import { editInTerminal, newSession, storeRoot } from "./cue-browser"
-import { defaultTarget } from "../lib/default-target"
+import { defaultTarget, type Target } from "../lib/default-target"
 import { currentWorkdir } from "../lib/session-workdir"
 
 /** Reader key that switches between the task list and the task details. */
@@ -27,6 +27,8 @@ export const STATUS_KEY = "S"
 export const PRIORITY_KEY = "P"
 /** Reader key that starts a new session on the highlighted task. */
 export const SESSION_KEY = "s"
+/** Reader key that switches where `s` starts a session: here or a tmux window. */
+export const TARGET_KEY = "ctrl+t"
 /** Reader key that copies the canonical address of the highlighted task or link. */
 export const COPY_KEY = "y"
 /** Reader key that folds every status section, or unfolds them all. */
@@ -49,7 +51,7 @@ export type TaskLinker = (ctx: ExtensionContext, address: string) => Promise<str
 export type FieldSetter = (cwd: string, address: string, field: PickedField, value: string) => Promise<MutationResult>
 
 /** Starts a new session on a task; resolves to an error message, if any, and whether it ran in tmux. */
-export type SessionStarter = (ctx: ExtensionContext, task: string) => { error?: string; tmux: boolean }
+export type SessionStarter = (ctx: ExtensionContext, task: string, target: Target) => string | undefined
 
 /** Writes text to the system clipboard; rejects when no clipboard route works. */
 export type ClipboardWriter = (text: string) => Promise<void>
@@ -89,7 +91,8 @@ export async function openTaskReader(ctx: ExtensionContext): Promise<void> {
     (tui, theme, kb, done) => {
       const back = showBackdrop(tui)
       const active = () => currentTask(ctx.sessionManager.getBranch())
-      const reader = new TaskReader(theme, () => tui.terminal.rows, context, tasks, artifacts, active())
+      const target = defaultTarget(ctx.sessionManager.getEntries())
+      const reader = new TaskReader(theme, () => tui.terminal.rows, context, tasks, artifacts, active(), target)
       return {
         render: (width: number) => reader.render(width),
         invalidate: () => reader.invalidate(),
@@ -134,13 +137,14 @@ export async function openTaskReader(ctx: ExtensionContext): Promise<void> {
           else if (data === STATUS_KEY) reader.openPicker("status")
           else if (data === PRIORITY_KEY) reader.openPicker("priority")
           else if (data === SESSION_KEY && task) {
-            const r = start(ctx, task.address)
-            if (r.error) reader.showFlash(r.error)
-            else if (!r.tmux) {
+            const error = start(ctx, task.address, reader.sessionTarget())
+            if (error) reader.showFlash(error)
+            else if (reader.sessionTarget() === "here") {
               releaseBackdrop(back, false)
               return done()
             } else reader.showFlash(`started a session on ${task.name} in tmux`)
           }
+          else if (matchesKey(data, TARGET_KEY)) reader.toggleTarget()
           else if (data === COPY_KEY) {
             const address = (details ? reader.currentLink() : task)?.address
             if (address) void copyAddress(address, copy).then((flash) => {
@@ -200,11 +204,8 @@ export function registerTaskReader(
     }
   },
   setField: FieldSetter = (cwd, address, field, value) => updateField(cwd, address, field, value),
-  start: SessionStarter = (ctx, task) => {
-    const target = defaultTarget(ctx.sessionManager.getEntries())
-    const error = newSession(pi, ctx, task.split("/").slice(0, 3).join("/"), target, undefined, task)
-    return { error, tmux: target === "tmux" }
-  },
+  start: SessionStarter = (ctx, task, target) =>
+    newSession(pi, ctx, task.split("/").slice(0, 3).join("/"), target, undefined, task),
   copy: ClipboardWriter = copyToClipboard,
 ): void {
   deps = { load, link, setField, start, copy }

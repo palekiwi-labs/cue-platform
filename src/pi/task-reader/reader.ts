@@ -1,5 +1,6 @@
 import { truncateToWidth, visibleWidth } from "@earendil-works/pi-tui"
 import { type Link, type StoreArtifact, taskGraph } from "../task-graph/graph"
+import type { Target } from "../lib/default-target"
 import { type PickedField, PRIORITIES, STATUSES } from "../lib/mutations"
 import { readerHeight } from "../turn-reader/reader"
 import { taskLine } from "./row"
@@ -49,6 +50,7 @@ export class TaskReader {
     tasks: TaskRow[],
     private artifacts: readonly StoreArtifact[],
     private active: string | undefined,
+    private target: Target = "here",
   ) {
     this.tasks = tasks
     this.folded = new Set(FOLDED_STATUSES)
@@ -79,6 +81,16 @@ export class TaskReader {
     this.regroup()
     if (!this.selectKey(keep)) this.selected = Math.min(this.selected, Math.max(0, this.rows.length - 1))
     this.linkAt = Math.min(this.linkAt, Math.max(0, this.links().length - 1))
+  }
+
+  /** Where `s` starts a session. */
+  sessionTarget(): Target {
+    return this.target
+  }
+
+  /** Switch the session target between here and tmux. */
+  toggleTarget(): void {
+    this.target = this.target === "here" ? "tmux" : "here"
   }
 
   /** Whether a field picker is open. */
@@ -345,8 +357,8 @@ export class TaskReader {
     const keys = this.picking !== undefined
       ? `↑↓ ${this.pickField} · enter set · esc cancel`
       : this.mode === "list"
-        ? "↑↓ move · ←→ fold · z all · e edit · S status · P priority · s session · l link · y copy · tab details · q close"
-        : "↑↓ item · ←→ task · e edit · S status · P priority · s session · l link · y copy · tab list · q close"
+        ? "↑↓ move · ←→ fold · z all · e edit · S status · P priority · s session · ^t here/tmux · l link · y copy · tab details · q close"
+        : "↑↓ item · ←→ task · e edit · S status · P priority · s session · ^t here/tmux · l link · y copy · tab list · q close"
     const foot = ` ${truncateToWidth(this.flash || scroll + keys, Math.max(1, width - 6), "…")} `
 
     const border = (s: string) => t.fg("borderMuted", s)
@@ -355,7 +367,8 @@ export class TaskReader {
       const cut = truncateToWidth(s, inner, "…")
       return border("│") + pad + cut + " ".repeat(Math.max(0, inner - visibleWidth(cut))) + pad + border("│")
     }
-    const top = border("╭─") + t.fg("accent", t.bold(head)) + border("─".repeat(Math.max(0, width - 3 - visibleWidth(head))) + "╮")
+    const badge = t.fg(this.target === "here" ? "warning" : "muted", `[${this.target}]`) + " "
+    const top = border("╭─") + t.fg("accent", t.bold(head)) + badge + border("─".repeat(Math.max(0, width - 3 - visibleWidth(head) - visibleWidth(badge))) + "╮")
     const bottom = border("╰" + "─".repeat(Math.max(0, width - 3 - visibleWidth(foot)))) + t.fg("dim", foot) + border("─╯")
     return [top, ...body.lines.map(row), bottom]
   }

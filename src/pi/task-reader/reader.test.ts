@@ -133,6 +133,15 @@ describe("TaskReader", () => {
     expect(g.closePicker(true)).toBe("critical")
   })
 
+  test("session target starts here, toggles to tmux and shows in the title", () => {
+    const g = reader()
+    expect(g.sessionTarget()).toBe("here")
+    expect(plain(g.render(60)[0]!)).toContain("[here]")
+    g.toggleTarget()
+    expect(g.sessionTarget()).toBe("tmux")
+    expect(plain(g.render(60)[0]!)).toContain("[tmux]")
+  })
+
   test("reload keeps the highlighted task after it re-sorts", () => {
     const g = reader()
     expect(g.current()?.name).toBe("high")
