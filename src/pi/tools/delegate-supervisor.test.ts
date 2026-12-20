@@ -153,6 +153,16 @@ describe("delegate-status tool", () => {
     expect((result.content[0] as { text: string }).text).toContain("## explore")
   })
 
+  test("result lists unfinished runs as still running", async () => {
+    const running = { runId: "20261220-120000-abc123-builder-1", state: "running", result: null }
+    fakeSupervisor(`echo '${JSON.stringify({ runs: [succeeded("20261220-120000-abc123-explore-0"), running] })}'`)
+    const result = await delegateStatusTool().execute("c", { action: "result", batchId: "b" }, undefined, undefined as never, context())
+    const text = (result.content[0] as { text: string }).text
+    expect(text).toContain("## explore")
+    expect(text).toContain("Still running, no result yet:\n- 20261220-120000-abc123-builder-1: running")
+    expect(text).not.toContain("unknown")
+  })
+
   test("cancel goes through cue-supervisor cancel", async () => {
     fakeSupervisor(`echo '{"cancelled":["r1"]}'`)
     await delegateStatusTool().execute("c", { action: "cancel", batchId: "b1" }, undefined, undefined as never, context())
