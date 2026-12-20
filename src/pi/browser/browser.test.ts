@@ -181,6 +181,27 @@ describe("CueBrowser contexts modal filter", () => {
     expect(s.hardware()).toBe(false)
   })
 
+  for (const view of ["sessions", "log"] as const) {
+    test(`${view}: opens in normal mode, i filters, escape returns to normal`, async () => {
+      const s = await setup(view, 0)
+      expect(s.text()).toContain("NORMAL")
+      s.browser.handleInput("x")
+      expect(s.text()).toContain("old-")
+      s.browser.handleInput("i")
+      expect(s.text()).toContain("INSERT")
+      for (const c of "zzz") s.browser.handleInput(c)
+      expect(s.text()).not.toContain(view === "log" ? "old-log" : "old-session")
+      s.browser.handleInput("\x1b")
+      expect(s.text()).toContain("NORMAL")
+    })
+  }
+
+  test("artifacts view has no filter and no marker", async () => {
+    const s = await setup("artifacts", 30)
+    expect(s.text()).not.toContain("NORMAL")
+    expect(s.text()).not.toContain("INSERT")
+  })
+
   test("q closes in normal mode", async () => {
     let closed = 0
     const s = await setup("contexts", 0)

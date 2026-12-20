@@ -335,9 +335,9 @@ export class CueBrowser implements Component {
     return this.filter.input
   }
 
-  /** Only the contexts view is modal for now; the other views filter as before. */
+  /** Every view with a filter is modal; the artifacts view has none. */
   private syncModal(): void {
-    this.filter.modal = this.view.kind === "contexts"
+    this.filter.modal = this.view.kind !== "artifacts"
   }
 
   private get recencyDays(): number {
@@ -349,6 +349,7 @@ export class CueBrowser implements Component {
       kind: "contexts", repoScope: this.repoScope, rows: [], query: "", selected: 0, loading: true,
     }
     this.views.push(v)
+    this.filter.mode = "normal"
     this.input.setValue("")
     void this.loadContexts(v)
   }
@@ -359,6 +360,7 @@ export class CueBrowser implements Component {
       query: "", selected: 0, loading: true,
     }
     this.views.push(v)
+    this.filter.mode = "normal"
     this.input.setValue("")
     void this.loadArtifacts(v)
   }
@@ -425,6 +427,7 @@ export class CueBrowser implements Component {
       selected: 0, loading: true,
     }
     this.views.push(v)
+    this.filter.mode = "normal"
     this.input.setValue("")
     void this.loadSessions(v, true)
   }
@@ -491,6 +494,7 @@ export class CueBrowser implements Component {
       loading: true,
     }
     this.views.push(v)
+    this.filter.mode = "normal"
     this.input.setValue("")
     this.status = ""
     void this.loadLog(v)
@@ -820,7 +824,7 @@ export class CueBrowser implements Component {
     const m = (menu: MenuSection): Partial<Binding> => ({ menu })
 
     add("escape", this.views.length > 1 ? "back" : "close", "navigate", () => this.back(), { display: "esc", hint: true })
-    if (k === "contexts") {
+    {
       const normal = (keys: KeyId | KeyId[], label: string, run: () => void, extra: Partial<Binding> = {}) =>
         add(keys, label, "navigate", run, { mode: "normal", ...extra })
       normal("q", this.views.length > 1 ? "back" : "close", () => this.back(), { hidden: true })
