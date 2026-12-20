@@ -36,7 +36,14 @@ async function setup(view: BrowserStart["view"] = "contexts", days = 30, taskCou
       return undefined
     },
   } as unknown as BrowserDeps
-  const tui = { requestRender() {}, terminal: { rows: 30, columns: 160 } } as unknown as TUI
+  const written: string[] = []
+  let hardware = false
+  const tui = {
+    requestRender() {},
+    terminal: { rows: 30, columns: 160, write: (d: string) => written.push(d) },
+    getShowHardwareCursor: () => hardware,
+    setShowHardwareCursor: (on: boolean) => { hardware = on },
+  } as unknown as TUI
   const theme = { fg: (_: string, s: string) => s, bg: (_: string, s: string) => s, bold: (s: string) => s } as unknown as Theme
   const kb = new TuiKeybindingsManager(TUI_KEYBINDINGS) as KeybindingsManager
   const start = view === "contexts" || view === "sessions"
@@ -44,7 +51,7 @@ async function setup(view: BrowserStart["view"] = "contexts", days = 30, taskCou
     : { view, context: { address: "o/r/fresh", slug: "fresh" } }
   const browser = new CueBrowser(tui, theme, kb, deps, () => {}, start, "here")
   await new Promise(resolve => setTimeout(resolve, 0))
-  return { browser, saved, resumed, artifactsOf, setTasks, newSessions, artifacts, text: () => browser.render(160).join("\n") }
+  return { browser, written, hardware: () => hardware, saved, resumed, artifactsOf, setTasks, newSessions, artifacts, text: () => browser.render(160).join("\n") }
 }
 
 const tick = () => new Promise(resolve => setTimeout(resolve, 0))
@@ -150,6 +157,28 @@ describe("CueBrowser contexts modal filter", () => {
     expect(s.text()).toContain("INSERT")
     s.browser.handleInput("\x1b")
     expect(s.text()).toContain("NORMAL")
+  })
+
+  test("insert mode shows a thin bar cursor, normal mode restores the default", async () => {
+    const s = await setup("contexts", 0)
+    s.browser.handleInput("/")
+    expect(s.written).toEqual(["\x1b[6 q"])
+    expect(s.hardware()).toBe(true)
+    s.browser.handleInput("a")
+    s.browser.handleInput("\x1b")
+    expect(s.written).toEqual(["\x1b[6 q", "\x1b[0 q"])
+    expect(s.hardware()).toBe(false)
+  })
+
+  test("closing from insert mode restores the cursor", async () => {
+    const s = await setup("contexts", 0)
+    s.browser.handleInput("i")
+    expect(s.written.at(-1)).toBe("\x1b[6 q")
+    s.browser.handleInput("\x13")
+    await tick()
+    expect(s.newSessions.length).toBe(1)
+    expect(s.written.at(-1)).toBe("\x1b[0 q")
+    expect(s.hardware()).toBe(false)
   })
 
   test("q closes in normal mode", async () => {
