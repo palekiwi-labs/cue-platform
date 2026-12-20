@@ -1,5 +1,5 @@
 import { describe, expect, test } from "bun:test"
-import { type Binding, findBinding, HELP_KEYS, hintText, KeyHelp, layoutHelp } from "./keymap"
+import { type Binding, findBinding, HELP_KEYS, hintText, KeyHelp, layoutHelp } from "./keytable"
 
 const b = (keys: Binding["keys"], label: string, group: Binding["group"], extra: Partial<Binding> = {}): Binding => ({
   keys,
@@ -19,6 +19,14 @@ describe("findBinding", () => {
   test("help keys match legacy 0x1f", () => {
     const help = b(HELP_KEYS, "keys", "view")
     expect(findBinding([help], "\x1f")).toBe(help)
+  })
+
+  test("skips bindings pinned to another mode", () => {
+    const normal = b(["j"], "down", "navigate", { mode: "normal" })
+    const any = b(["j"], "type", "act")
+    expect(findBinding([normal, any], "j", "insert")).toBe(any)
+    expect(findBinding([normal, any], "j", "normal")).toBe(normal)
+    expect(findBinding([normal, any], "j")).toBe(normal)
   })
 
   test("ignores display-only rows", () => {

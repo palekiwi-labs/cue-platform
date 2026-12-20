@@ -36,7 +36,14 @@ async function setup(view: BrowserStart["view"] = "contexts", days = 30, taskCou
       return undefined
     },
   } as unknown as BrowserDeps
-  const tui = { requestRender() {}, terminal: { rows: 30, columns: 160 } } as unknown as TUI
+  const written: string[] = []
+  let hardware = false
+  const tui = {
+    requestRender() {},
+    terminal: { rows: 30, columns: 160, write: (d: string) => written.push(d) },
+    getShowHardwareCursor: () => hardware,
+    setShowHardwareCursor: (on: boolean) => { hardware = on },
+  } as unknown as TUI
   const theme = { fg: (_: string, s: string) => s, bg: (_: string, s: string) => s, bold: (s: string) => s } as unknown as Theme
   const kb = new TuiKeybindingsManager(TUI_KEYBINDINGS) as KeybindingsManager
   const start = view === "contexts" || view === "sessions"
@@ -44,7 +51,7 @@ async function setup(view: BrowserStart["view"] = "contexts", days = 30, taskCou
     : { view, context: { address: "o/r/fresh", slug: "fresh" } }
   const browser = new CueBrowser(tui, theme, kb, deps, () => {}, start, "here")
   await new Promise(resolve => setTimeout(resolve, 0))
-  return { browser, saved, resumed, artifactsOf, setTasks, newSessions, artifacts, text: () => browser.render(160).join("\n") }
+  return { browser, written, hardware: () => hardware, saved, resumed, artifactsOf, setTasks, newSessions, artifacts, text: () => browser.render(160).join("\n") }
 }
 
 const tick = () => new Promise(resolve => setTimeout(resolve, 0))
@@ -116,6 +123,91 @@ describe("CueBrowser alt+a artifacts", () => {
     s.browser.handleInput("s")
     await tick()
     expect(s.newSessions).toEqual([{ address: "o/r/fresh", task: "o/r/fresh/task/t.md" }])
+  })
+})
+
+describe("CueBrowser contexts modal filter", () => {
+  test("opens in normal mode: letters do not filter, j/k move", async () => {
+    const s = await setup("contexts", 0)
+    expect(s.text()).toContain("NORMAL")
+    s.browser.handleInput("o")
+    expect(s.text()).toContain("fresh")
+    s.browser.handleInput("j")
+    s.browser.handleInput("\r")
+    await tick()
+    expect(s.resumed).toEqual(["/missing"])
+  })
+
+  test("slash enters insert mode and typing filters; escape keeps the filter", async () => {
+    const s = await setup("contexts", 0)
+    s.browser.handleInput("/")
+    expect(s.text()).toContain("INSERT")
+    for (const c of "old") s.browser.handleInput(c)
+    expect(s.text()).not.toContain("fresh")
+    s.browser.handleInput("\x1b")
+    expect(s.text()).toContain("NORMAL")
+    expect(s.text()).toContain("old-context")
+    expect(s.text()).not.toContain("fresh")
+  })
+
+  test("escape in insert mode only leaves insert mode; q types a letter there", async () => {
+    const s = await setup("contexts", 0)
+    s.browser.handleInput("/")
+    s.browser.handleInput("q")
+    expect(s.text()).toContain("INSERT")
+    s.browser.handleInput("\x1b")
+    expect(s.text()).toContain("NORMAL")
+  })
+
+  test("insert mode shows a thin bar cursor, normal mode restores the default", async () => {
+    const s = await setup("contexts", 0)
+    s.browser.handleInput("/")
+    expect(s.written).toEqual(["\x1b[6 q"])
+    expect(s.hardware()).toBe(true)
+    s.browser.handleInput("a")
+    s.browser.handleInput("\x1b")
+    expect(s.written).toEqual(["\x1b[6 q", "\x1b[2 q"])
+    expect(s.hardware()).toBe(false)
+  })
+
+  test("closing from insert mode restores the cursor", async () => {
+    const s = await setup("contexts", 0)
+    s.browser.handleInput("i")
+    expect(s.written.at(-1)).toBe("\x1b[6 q")
+    s.browser.handleInput("\x13")
+    await tick()
+    expect(s.newSessions.length).toBe(1)
+    expect(s.written.at(-1)).toBe("\x1b[2 q")
+    expect(s.hardware()).toBe(false)
+  })
+
+  for (const view of ["sessions", "log"] as const) {
+    test(`${view}: opens in normal mode, i filters, escape returns to normal`, async () => {
+      const s = await setup(view, 0)
+      expect(s.text()).toContain("NORMAL")
+      s.browser.handleInput("x")
+      expect(s.text()).toContain("old-")
+      s.browser.handleInput("i")
+      expect(s.text()).toContain("INSERT")
+      for (const c of "zzz") s.browser.handleInput(c)
+      expect(s.text()).not.toContain(view === "log" ? "old-log" : "old-session")
+      s.browser.handleInput("\x1b")
+      expect(s.text()).toContain("NORMAL")
+    })
+  }
+
+  test("artifacts view has no filter and no marker", async () => {
+    const s = await setup("artifacts", 30)
+    expect(s.text()).not.toContain("NORMAL")
+    expect(s.text()).not.toContain("INSERT")
+  })
+
+  test("q closes in normal mode", async () => {
+    let closed = 0
+    const s = await setup("contexts", 0)
+    ;(s.browser as unknown as { done: () => void }).done = () => closed++
+    s.browser.handleInput("q")
+    expect(closed).toBe(1)
   })
 })
 
