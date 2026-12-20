@@ -4,8 +4,6 @@ import { SpeechSender, type SenderOptions } from "./sender"
 import { NatsSpeechSender, speechTransport, type SpeechProgress, type SpeechPublisher } from "./nats-sender"
 import { SessionSpeechMode, SessionSpeechVoice, type SpeechMode, type SpeechVoice } from "./settings"
 
-/** Set in the turn summarizer's own pi, which must never speak. */
-export const SUMMARIZER_ENV = "CUE_TURN_SUMMARIZER"
 export const SPEECH_STOP_COMMAND = "speech-stop"
 export const SPEECH_STOP_SHORTCUT = "alt+x"
 
@@ -262,8 +260,7 @@ export class Speech {
  * speech mode belongs to the session: restored from it at session start,
  * off for a session that never set it.
  */
-export function registerSpeech(pi: ExtensionAPI, options: SpeechOptions = {}): Speech | undefined {
-  if (process.env[SUMMARIZER_ENV]) return undefined
+export function registerSpeech(pi: ExtensionAPI, options: SpeechOptions = {}): Speech {
   const setting = new SessionSpeechMode(pi)
   const voiceSetting = new SessionSpeechVoice(pi)
   const speech = new Speech(options, setting, voiceSetting)

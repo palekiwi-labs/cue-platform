@@ -104,10 +104,10 @@ describe("speech setting", () => {
     const labels = sessionSettings(fakePi().pi, new SessionSpeechMode(entries), new SessionSpeechVoice(entries)).map(
       (s) => s.label,
     )
-    expect(labels).toEqual(["speech", "voice", "style", "thinking", "auto summary"])
+    expect(labels).toEqual(["speech", "voice", "style", "thinking"])
   })
 
   test("is not listed where the session cannot speak", () => {
-    expect(sessionSettings(fakePi().pi).map((s) => s.label)).toEqual(["style", "thinking", "auto summary"])
+    expect(sessionSettings(fakePi().pi).map((s) => s.label)).toEqual(["style", "thinking"])
   })
 })
