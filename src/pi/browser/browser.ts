@@ -1163,7 +1163,7 @@ export class CueBrowser implements Component {
     this.barCursor = want
     if (want) this.hardwareCursorBefore = this.tui.getShowHardwareCursor?.() ?? false
     this.tui.setShowHardwareCursor?.(want ? true : this.hardwareCursorBefore)
-    this.tui.terminal.write?.(want ? "\x1b[6 q" : "\x1b[0 q")
+    this.tui.terminal.write?.(want ? "\x1b[6 q" : "\x1b[2 q")
   }
 
   private restoreCursor(): void {

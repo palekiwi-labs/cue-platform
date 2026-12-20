@@ -166,7 +166,7 @@ describe("CueBrowser contexts modal filter", () => {
     expect(s.hardware()).toBe(true)
     s.browser.handleInput("a")
     s.browser.handleInput("\x1b")
-    expect(s.written).toEqual(["\x1b[6 q", "\x1b[0 q"])
+    expect(s.written).toEqual(["\x1b[6 q", "\x1b[2 q"])
     expect(s.hardware()).toBe(false)
   })
 
@@ -177,7 +177,7 @@ describe("CueBrowser contexts modal filter", () => {
     s.browser.handleInput("\x13")
     await tick()
     expect(s.newSessions.length).toBe(1)
-    expect(s.written.at(-1)).toBe("\x1b[0 q")
+    expect(s.written.at(-1)).toBe("\x1b[2 q")
     expect(s.hardware()).toBe(false)
   })
 
