@@ -1,6 +1,4 @@
-import { readdir, readFile } from "node:fs/promises"
-import { join } from "node:path"
-import { parseFrontmatterField } from "./store-fields"
+import { execFile } from "node:child_process"
 
 /**
  * Tasks of one context by state, shaped like the field a future
@@ -49,34 +47,52 @@ export function foldTasks(tasks: Iterable<TaskFields>): Map<string, TaskCounts> 
   return out
 }
 
-/** Status and priority of the tasks directly under `<root>/<context>/task/`. */
-async function contextTasks(root: string, context: string): Promise<TaskFields[]> {
-  const dir = join(root, context, "task")
-  let names: string[]
+/** Task fields of `cue list --json --frontmatter` rows, keyed by context address. */
+export function parseTaskRows(stdout: string): TaskFields[] {
+  let rows: unknown
   try {
-    names = await readdir(dir)
+    rows = JSON.parse(stdout || "[]")
   } catch {
     return []
   }
-  const reads = names
-    .filter((n) => n.endsWith(".md"))
-    .map(async (n): Promise<TaskFields | undefined> => {
-      try {
-        const text = await readFile(join(dir, n), "utf8")
-        return {
-          context,
-          status: parseFrontmatterField(text, "status"),
-          priority: parseFrontmatterField(text, "priority"),
-        }
-      } catch {
-        return undefined
-      }
+  if (!Array.isArray(rows)) return []
+  const out: TaskFields[] = []
+  for (const row of rows) {
+    const r = row as { address?: unknown; frontmatter?: Record<string, unknown> }
+    if (typeof r?.address !== "string") continue
+    const parts = r.address.split("/")
+    if (parts.length !== 5 || parts[3] !== "task") continue
+    const fm = r.frontmatter ?? {}
+    out.push({
+      context: parts.slice(0, 3).join("/"),
+      status: typeof fm.status === "string" ? fm.status : null,
+      priority: typeof fm.priority === "string" ? fm.priority : null,
     })
-  return (await Promise.all(reads)).filter((t): t is TaskFields => t !== undefined)
+  }
+  return out
 }
 
-/** Task counts of `contexts`, read from the store at `root`. */
-export async function loadTaskCounts(root: string, contexts: readonly string[]): Promise<Map<string, TaskCounts>> {
-  const all = await Promise.all(contexts.map((c) => contextTasks(root, c)))
-  return foldTasks(all.flat())
+export type CueRunner = (cwd: string, args: string[]) => Promise<string>
+
+const MAX_BUFFER = 64 * 1024 * 1024
+
+const runCue: CueRunner = (cwd, args) => {
+  const env = { ...process.env }
+  delete env.CUE_CONTEXT
+  return new Promise((resolve) => {
+    execFile("cue", args, { cwd, env, maxBuffer: MAX_BUFFER }, (error, stdout) => resolve(error ? "" : stdout))
+  })
+}
+
+export const TASK_LIST_ARGS = ["list", "--json", "--frontmatter", "--scope", "store", "--archived", "-t", "task"]
+
+/** Task counts of `contexts`, listed store-wide with `cue list`. */
+export async function loadTaskCounts(
+  cwd: string,
+  contexts: readonly string[],
+  run: CueRunner = runCue,
+): Promise<Map<string, TaskCounts>> {
+  const wanted = new Set(contexts)
+  const tasks = parseTaskRows(await run(cwd, TASK_LIST_ARGS)).filter((t) => wanted.has(t.context))
+  return foldTasks(tasks)
 }
