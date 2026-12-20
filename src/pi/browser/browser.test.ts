@@ -119,6 +119,48 @@ describe("CueBrowser alt+a artifacts", () => {
   })
 })
 
+describe("CueBrowser contexts modal filter", () => {
+  test("opens in normal mode: letters do not filter, j/k move", async () => {
+    const s = await setup("contexts", 0)
+    expect(s.text()).toContain("NORMAL")
+    s.browser.handleInput("o")
+    expect(s.text()).toContain("fresh")
+    s.browser.handleInput("j")
+    s.browser.handleInput("\r")
+    await tick()
+    expect(s.resumed).toEqual(["/missing"])
+  })
+
+  test("slash enters insert mode and typing filters; escape keeps the filter", async () => {
+    const s = await setup("contexts", 0)
+    s.browser.handleInput("/")
+    expect(s.text()).toContain("INSERT")
+    for (const c of "old") s.browser.handleInput(c)
+    expect(s.text()).not.toContain("fresh")
+    s.browser.handleInput("\x1b")
+    expect(s.text()).toContain("NORMAL")
+    expect(s.text()).toContain("old-context")
+    expect(s.text()).not.toContain("fresh")
+  })
+
+  test("escape in insert mode only leaves insert mode; q types a letter there", async () => {
+    const s = await setup("contexts", 0)
+    s.browser.handleInput("/")
+    s.browser.handleInput("q")
+    expect(s.text()).toContain("INSERT")
+    s.browser.handleInput("\x1b")
+    expect(s.text()).toContain("NORMAL")
+  })
+
+  test("q closes in normal mode", async () => {
+    let closed = 0
+    const s = await setup("contexts", 0)
+    ;(s.browser as unknown as { done: () => void }).done = () => closed++
+    s.browser.handleInput("q")
+    expect(closed).toBe(1)
+  })
+})
+
 describe("CueBrowser recency", () => {
   for (const view of ["contexts", "log", "sessions"] as const) {
     test(`${view}: all-time follows 30d and wraps both ways`, async () => {

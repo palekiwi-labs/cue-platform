@@ -31,6 +31,8 @@ import { entryAddress, entryLink, fmtStamp, type LogEntry, logPreview, tracePath
 import { ActionMenu, actionMenuWidth, ACTIONS_KEY, type MenuSection } from "./action-menu"
 import { type Setting, SETTINGS_KEY, SettingsForm, settingsWidth } from "./settings-menu"
 import { type Binding, findBinding, helpWidth, HELP_KEYS, hintText, type KeyGroup, KeyHelp } from "./keymap"
+import { centeredWindow, moveIndex } from "../../lib/tui/cursor"
+import { ModalFilter } from "../../lib/tui/modal-filter"
 import { clip as cutRow, contextLine, shownContexts, slugWidthFor, treeRows } from "./context-list"
 import type { TaskCounts } from "../lib/task-counts"
 import {
@@ -260,7 +262,7 @@ const UNWRAPPED_WIDTH = 2000
 
 export class CueBrowser implements Component {
   private views: View[] = []
-  private input = new Input()
+  private filter = new ModalFilter(new Input())
   private status = ""
   private previewScroll = 0
   private previewCache: { key: string; lines: string[] } | undefined
@@ -311,7 +313,6 @@ export class CueBrowser implements Component {
     target: Target,
   ) {
     this.target = target
-    this.input.focused = true
     this.recencyStep = recencyIndex(deps.recencyDays())
     if (start.view === "contexts") this.pushContexts()
     else if (start.view === "sessions") this.pushSessions()
@@ -321,6 +322,15 @@ export class CueBrowser implements Component {
 
   private get view(): View {
     return this.views[this.views.length - 1]!
+  }
+
+  private get input(): Input {
+    return this.filter.input
+  }
+
+  /** Only the contexts view is modal for now; the other views filter as before. */
+  private syncModal(): void {
+    this.filter.modal = this.view.kind === "contexts"
   }
 
   private get recencyDays(): number {
@@ -787,14 +797,7 @@ export class CueBrowser implements Component {
     if (v.kind === "artifacts") return this.artifactBindings(v)
     const k = v.kind
     const move = (delta: number, wrap = false) => {
-      const n = this.shownCount()
-      if (n === 0) {
-        v.selected = 0
-      } else if (wrap) {
-        v.selected = (v.selected + delta + n) % n
-      } else {
-        v.selected = Math.max(0, Math.min(n - 1, v.selected + delta))
-      }
+      v.selected = moveIndex(v.selected, this.shownCount(), delta, wrap)
       this.previewScroll = this.previewStart()
       this.refresh()
     }
@@ -810,6 +813,17 @@ export class CueBrowser implements Component {
     const m = (menu: MenuSection): Partial<Binding> => ({ menu })
 
     add("escape", this.views.length > 1 ? "back" : "close", "navigate", () => this.back(), { display: "esc", hint: true })
+    if (k === "contexts") {
+      const normal = (keys: KeyId | KeyId[], label: string, run: () => void, extra: Partial<Binding> = {}) =>
+        add(keys, label, "navigate", run, { mode: "normal", ...extra })
+      normal("q", this.views.length > 1 ? "back" : "close", () => this.back(), { hidden: true })
+      normal("j", "down", () => move(1, true), { display: "j/k" })
+      normal("k", "up", () => move(-1, true), { display: "k" })
+      normal("g", "top", () => move(-Infinity), { display: "g" })
+      normal("shift+g", "bottom", () => move(Infinity), { display: "G" })
+      normal("?", "keys", () => this.showHelp(), { hidden: true })
+      out.push({ keys: [], label: "filter", group: "navigate", hint: true, mode: "normal", display: "/" })
+    }
     add(kbKeys("tui.select.up"), "up", "navigate", () => move(-1, true))
     add(kbKeys("tui.select.down"), "down", "navigate", () => move(1, true))
     add(kbKeys("tui.select.pageUp"), "page up", "navigate", () => move(-page))
@@ -1133,14 +1147,25 @@ export class CueBrowser implements Component {
     if (this.describing) return this.describeInput(this.describing, data)
     if (this.creating) return this.creatingInput(this.creating, data)
     const v = this.view
-    const hit = findBinding(this.bindings(), data)
-    if (hit) return hit.run!()
+    this.syncModal()
+    const filter = this.filter
+    const toFilter = filter.modal && filter.mode === "insert" && (matchesKey(data, "escape") || matchesKey(data, "enter"))
+    if (!toFilter) {
+      const hit = findBinding(this.bindings(), data, filter.modal ? filter.mode : undefined)
+      if (hit) return hit.run!()
+    }
     if (v.kind === "artifacts") return
 
-    const before = this.input.getValue()
-    this.input.handleInput(data)
-    const after = this.input.getValue()
-    if (after !== before) {
+    const before = filter.value
+    const result = filter.handleInput(data)
+    if (result === "mode") return this.tui.requestRender()
+    if (result === "submit") {
+      v.selected = 0
+      this.previewScroll = this.previewStart()
+      return this.refresh()
+    }
+    if (result === "changed") {
+      const after = filter.value
       // Emptying the query keeps the last match selected in the tree.
       const keep = before.trim() !== "" && after.trim() === "" && v.kind === "contexts"
         ? this.selectedContext()?.address
@@ -1179,6 +1204,7 @@ export class CueBrowser implements Component {
   private back(): void {
     if (this.views.length > 1) {
       this.views.pop()
+      this.filter.mode = "normal"
       this.input.setValue(this.view.query)
       this.status = ""
       this.reloadIfScopeChanged()
@@ -1650,6 +1676,16 @@ export class CueBrowser implements Component {
     return this.height() - 5
   }
 
+  private filterLine(width: number): string {
+    this.syncModal()
+    const marker = this.filter.marker()
+    if (!marker) return this.input.render(width)[0] ?? ""
+    const tag = this.theme.fg(this.filter.mode === "insert" ? "accent" : "dim", marker)
+    const room = Math.max(1, width - marker.length - 1)
+    const line = truncateToWidth(this.input.render(room)[0] ?? "", room, "")
+    return line + " ".repeat(Math.max(0, room - visibleWidth(line))) + " " + tag
+  }
+
   invalidate(): void {
     this.previewCache = undefined
     this.input.invalidate()
@@ -1671,7 +1707,7 @@ export class CueBrowser implements Component {
         lines.push(rule)
         lines.push(...this.bodyLines(v, width, body + 1))
       } else {
-        lines.push(this.input.render(width)[0] ?? "", rule)
+        lines.push(this.filterLine(width), rule)
         lines.push(...this.bodyLines(v, width, body))
       }
     }
@@ -1788,8 +1824,7 @@ export class CueBrowser implements Component {
 
   /** Window of `count` rows keeping `selected` visible. */
   private window(total: number, selected: number, count: number): [number, number] {
-    const start = Math.max(0, Math.min(selected - Math.floor(count / 2), total - count))
-    return [start, Math.min(total, start + count)]
+    return centeredWindow(total, selected, count)
   }
 
   private contextLines(v: ContextsView, width: number, height: number): string[] {

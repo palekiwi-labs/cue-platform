@@ -22,6 +22,8 @@ export interface Binding<Menu extends string = string> {
   hint?: boolean
   /** Listed in this section of the item-actions menu. */
   menu?: Menu
+  /** Dispatched but not listed in help or menus (an alias of a listed binding). */
+  hidden?: boolean
   /** Mode the binding runs in; absent means every mode. */
   mode?: Mode
   run?: () => void
@@ -67,10 +69,10 @@ export function layoutHelp(
 ): { columns: Block[][]; keyWidth: number; colWidth: number } {
   const blocks: Block[] = GROUPS.map((group) => ({
     group,
-    rows: bindings.filter((b) => b.group === group),
+    rows: bindings.filter((b) => b.group === group && !b.hidden),
   })).filter((b) => b.rows.length > 0)
-  const keyWidth = Math.max(0, ...bindings.map((b) => visibleWidth(keyName(b))))
-  const labelWidth = Math.max(0, ...bindings.map((b) => visibleWidth(b.label)))
+  const keyWidth = Math.max(0, ...bindings.filter((b) => !b.hidden).map((b) => visibleWidth(keyName(b))))
+  const labelWidth = Math.max(0, ...bindings.filter((b) => !b.hidden).map((b) => visibleWidth(b.label)))
   const colWidth = keyWidth + 2 + labelWidth
   const gap = 4
   const fit = Math.max(1, Math.floor((maxWidth + gap) / (colWidth + gap)))

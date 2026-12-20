@@ -19,12 +19,34 @@ export type FilterResult = "pass" | "changed" | "handled" | "mode" | "submit"
  * letters; `/` enters insert mode, where keys edit the text.
  */
 export class ModalFilter {
-  mode: Mode = "normal"
-  /** When false the filter is always editing, as an unmodal Input. */
-  modal = true
+  private current: Mode = "normal"
+  private isModal = true
 
   constructor(readonly input: Input) {
-    input.focused = true
+    this.sync()
+  }
+
+  get mode(): Mode {
+    return this.current
+  }
+
+  set mode(mode: Mode) {
+    this.current = mode
+    this.sync()
+  }
+
+  /** When false the filter is always editing, as an unmodal Input. */
+  get modal(): boolean {
+    return this.isModal
+  }
+
+  set modal(modal: boolean) {
+    this.isModal = modal
+    this.sync()
+  }
+
+  private sync(): void {
+    this.input.focused = this.editing
   }
 
   get value(): string {
@@ -32,7 +54,7 @@ export class ModalFilter {
   }
 
   get editing(): boolean {
-    return !this.modal || this.mode === "insert"
+    return !this.isModal || this.current === "insert"
   }
 
   handleInput(data: string): FilterResult {
