@@ -106,6 +106,7 @@ const SECTION_LABELS: Record<string, string> = {
   skills: "system: skills index",
   cwd: "system: cwd",
   "cue-skill": "system: cue skill injection",
+  "cue-platform-skill": "system: cue-platform skill injection",
   "cue-session-state": "system: cue session state",
   response_style: "system: response style",
 }

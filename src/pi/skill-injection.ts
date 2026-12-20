@@ -9,6 +9,18 @@ import { currentWorkdir } from "./lib/session-workdir"
 /** Name of the foundational skill injected into every session. */
 export const CUE_SKILL_NAME = "cue"
 
+/** Name of the procedures skill injected after the cue skill. */
+export const PLATFORM_SKILL_NAME = "cue-platform"
+
+/** Skills injected into every session, in order. */
+export const INJECTED_SKILLS = [CUE_SKILL_NAME, PLATFORM_SKILL_NAME] as const
+
+export interface LoadedSkill {
+  name: string
+  body: string
+  path: string
+}
+
 /**
  * Session state for the system prompt. With an active task only its
  * address and kind are given: the task's context is implied. Otherwise
@@ -29,36 +41,45 @@ export function sessionState(
   return `${context}\nactive task: none`
 }
 
+function skillSection(skill: LoadedSkill): string {
+  return [
+    `<${skill.name}-skill path="${skill.path}">`,
+    `The \`${skill.name}\` skill below is already loaded in full. Do not read its`,
+    `SKILL.md again; follow it as written.`,
+    "",
+    skill.body.trim(),
+    `</${skill.name}-skill>`,
+  ].join("\n")
+}
+
 /**
- * Build the system prompt block carrying the full cue skill and the live
+ * Build the system prompt block carrying the injected skills and the live
  * session state.
  *
- * The skill body is injected verbatim (frontmatter stripped): the protocol
+ * Skill bodies are injected verbatim (frontmatter stripped): the protocol
  * is essential and agents reading SKILL.md through a generic read tool
  * truncate it.
  */
-export function buildCueSkillBlock(
-  skillBody: string,
-  skillPath: string,
-  state: string,
-): string {
+export function buildSkillBlock(skills: readonly LoadedSkill[], state: string): string {
   return [
-    `<cue-skill path="${skillPath}">`,
-    "The `cue` skill below is already loaded in full. Do not read its",
-    "SKILL.md again; follow it as the operating protocol for cue.",
-    "",
-    skillBody.trim(),
-    "</cue-skill>",
-    "",
+    ...skills.map(skillSection).flatMap((s) => [s, ""]),
     "<cue-session-state>",
     state,
     "</cue-session-state>",
   ].join("\n")
 }
 
-/** Locate the cue skill among the skills pi has loaded. */
-export function findCueSkill(skills: Skill[] | undefined): Skill | undefined {
-  return skills?.find((s) => s.name === CUE_SKILL_NAME)
+/** Locate a skill by name among the skills pi has loaded. */
+export function findSkill(skills: Skill[] | undefined, name: string): Skill | undefined {
+  return skills?.find((s) => s.name === name)
+}
+
+async function readSkill(skill: Skill): Promise<LoadedSkill | string> {
+  try {
+    return { name: skill.name, body: stripFrontmatter(await readFile(skill.filePath, "utf8")), path: skill.filePath }
+  } catch {
+    return `${skill.name} skill could not be read: ${skill.filePath}`
+  }
 }
 
 async function cueStatus(pi: ExtensionAPI, cwd: string): Promise<string | null> {
@@ -70,44 +91,37 @@ async function cueStatus(pi: ExtensionAPI, cwd: string): Promise<string | null> 
 }
 
 /**
- * Inject the full cue skill into the system prompt on every agent turn.
+ * Inject the cue and cue-platform skills into the system prompt on every
+ * agent turn.
  *
  * `before_agent_start` runs in every pi mode (interactive, print, rpc), so
- * subagents spawned as pi processes receive it too. Rewriting the system
- * prompt per turn keeps the skill out of the message history, so it cannot
- * be compacted away. The skill is re-read each turn: edits to SKILL.md take
- * effect without a copy step or restart.
+ * subagents spawned as pi processes receive them too. Rewriting the system
+ * prompt per turn keeps the skills out of the message history, so they
+ * cannot be compacted away. Skills are re-read each turn: edits to SKILL.md
+ * take effect without a copy step or restart. Without the cue skill nothing
+ * is injected; a missing cue-platform skill only drops that section.
  */
 export function registerCueSkillInjection(pi: ExtensionAPI): void {
-  let warned = false
+  const warned = new Set<string>()
+  const warn = (ctx: { hasUI: boolean; ui: { notify(m: string, level: "warning"): void } }, message: string) => {
+    if (warned.has(message)) return
+    warned.add(message)
+    if (ctx.hasUI) ctx.ui.notify(message, "warning")
+  }
 
   pi.on("before_agent_start", async (event, ctx) => {
-    const skill = findCueSkill(event.systemPromptOptions?.skills)
-    let body: string | null = null
-    if (skill) {
-      try {
-        body = stripFrontmatter(await readFile(skill.filePath, "utf8"))
-      } catch {
-        body = null
-      }
+    const loaded: LoadedSkill[] = []
+    for (const name of INJECTED_SKILLS) {
+      const skill = findSkill(event.systemPromptOptions?.skills, name)
+      const read = skill ? await readSkill(skill) : `${name} skill not loaded by pi; not injected`
+      if (typeof read === "string") warn(ctx, read)
+      else loaded.push(read)
     }
-
-    if (!skill || body === null) {
-      if (!warned && ctx.hasUI) {
-        ctx.ui.notify(
-          skill
-            ? `cue skill could not be read: ${skill.filePath}`
-            : "cue skill not loaded by pi; cue protocol not injected",
-          "warning",
-        )
-      }
-      warned = true
-      return undefined
-    }
+    if (loaded[0]?.name !== CUE_SKILL_NAME) return undefined
 
     const task = currentTask(ctx.sessionManager.getBranch())
     const status = task ? null : await cueStatus(pi, currentWorkdir(ctx))
-    const block = buildCueSkillBlock(body, skill.filePath, sessionState(status, task, task ? taskKind(task) : undefined))
+    const block = buildSkillBlock(loaded, sessionState(status, task, task ? taskKind(task) : undefined))
     return { systemPrompt: `${event.systemPrompt}\n\n${block}` }
   })
 }
