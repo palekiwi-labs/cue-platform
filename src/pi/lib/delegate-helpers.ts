@@ -19,17 +19,11 @@ export interface AgentInfo {
   description: string | null
   /** Ordered model allowlist (registry aliases); first is the default. */
   models: string[]
-  harness?: string
-  systemPrompt?: string | null
-  tools?: string[] | null
-  extensions?: string[]
-  isolated?: boolean
 }
 
 export interface ModelProfile {
   id: string
   thinking: string | null
-  provider: string | null
 }
 
 export interface Roster {
@@ -72,35 +66,7 @@ export function parseSupervisorRoster(stdout: string): Roster {
   }))
   const models: Record<string, ModelProfile> = {}
   for (const [alias, p] of Object.entries((parsed.models ?? {}) as Record<string, Record<string, unknown>>)) {
-    models[alias] = { id: String(p.id), thinking: str(p.thinking), provider: null }
-  }
-  return { agents, models }
-}
-
-/** Parse `cue-agent agents list --json` output into the roster. */
-export function parseAgentList(stdout: string): Roster {
-  const parsed = JSON.parse(stdout) as { agents?: unknown; models?: unknown }
-  if (!Array.isArray(parsed.agents)) {
-    throw new Error("cue-agent agents list: missing 'agents' array")
-  }
-  const str = (v: unknown) => (typeof v === "string" ? v : null)
-  const agents = parsed.agents.map((raw) => {
-    const a = raw as Record<string, unknown>
-    return {
-      name: String(a.name),
-      description: str(a.description),
-      models: Array.isArray(a.models) ? a.models.map(String) : [],
-      harness: str(a.harness) ?? "pi",
-      systemPrompt: str(a.system_prompt),
-      tools: Array.isArray(a.tools) ? a.tools.map(String) : null,
-      extensions: Array.isArray(a.extensions) ? a.extensions.map(String) : [],
-      isolated: a.isolated === true,
-    }
-  })
-  const models: Record<string, ModelProfile> = {}
-  const registry = (parsed.models ?? {}) as Record<string, Record<string, unknown>>
-  for (const [alias, p] of Object.entries(registry)) {
-    models[alias] = { id: String(p.id), thinking: str(p.thinking), provider: str(p.provider) }
+    models[alias] = { id: String(p.id), thinking: str(p.thinking) }
   }
   return { agents, models }
 }
@@ -215,7 +181,7 @@ export function buildDescription(roster: Roster): string {
     : "- (none configured; the cue-platform module ships the roster)"
   const registry = Object.entries(models)
     .map(([alias, p]) => {
-      const extra = [p.provider, p.thinking && `thinking ${p.thinking}`].filter(Boolean).join(", ")
+      const extra = p.thinking ? `thinking ${p.thinking}` : ""
       return `- ${alias}: ${p.id}${extra ? ` (${extra})` : ""}`
     })
     .join("\n")

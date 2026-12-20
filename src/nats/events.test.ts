@@ -41,7 +41,7 @@ describe("subjects", () => {
 })
 
 describe("runIdOf", () => {
-  test("recognises cue-agent run ids", () => {
+  test("recognises supervisor run ids", () => {
     expect(runIdOf("20261114-134753-ae2a53-builder-1")).toBe("20261114-134753-ae2a53-builder-1")
     expect(runIdOf("019a3c1e-7f2b-7000-8000-123456789abc")).toBeUndefined()
   })

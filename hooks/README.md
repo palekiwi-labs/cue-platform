@@ -70,9 +70,9 @@ Installed by home-manager as `hooks/log_entry_add.d/20-store-commit`
 runs on `log_entry_add`. When the context's live log is above the
 compaction threshold, it starts the compaction pipeline as a detached
 process and returns at once; the pipeline runs the `compactor` agent
-through `cue-agent` and writes its output to `pipeline.log` in a run
-directory under `$XDG_CACHE_HOME/cue/compaction/`. Requires `cue` and
-`cue-agent` on PATH.
+through `cue-supervisor submit` and writes its output to `pipeline.log`
+in a run directory under `$XDG_CACHE_HOME/cue/compaction/`. Requires
+`cue` on PATH; the package carries `cue-supervisor`.
 
 Installed by home-manager as `hooks/log_entry_add.d/30-log-compaction`
 (`programs.cue-platform.hooks.logCompaction.enable`).
