@@ -1,5 +1,5 @@
 import { type Input, matchesKey } from "@earendil-works/pi-tui"
-import type { Mode } from "./keytable"
+import type { Mode } from "./keytable.js"
 
 /**
  * What a key did:
