@@ -172,11 +172,11 @@ describe("CueBrowser recency", () => {
 })
 
 describe("CueBrowser task counts", () => {
-  test("context rows show outstanding wip and open counts with an urgency mark", async () => {
-    const s = await setup("contexts", 0, new Map([["o/r/fresh", { open: 3, wip: 1, urgent: 1 }]]))
+  test("context rows show a task bar; contexts without tasks show none", async () => {
+    const s = await setup("contexts", 0, new Map([["o/r/fresh", { done: 2, wip: 1, open: 0, top: 1 }]]))
     await tick()
     const line = (slug: string) => s.text().split("\n").find((l) => l.includes(slug)) ?? ""
-    expect(line("fresh")).toMatch(/! 1w 3o/)
-    expect(line("old-context")).not.toMatch(/\d[wo]/)
+    expect(line("fresh")).toContain("■■▣")
+    expect(line("old-context")).not.toMatch(/[■▣□]/)
   })
 })

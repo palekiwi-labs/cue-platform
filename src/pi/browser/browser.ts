@@ -41,7 +41,7 @@ import { entryAddress, entryLink, fmtStamp, type LogEntry, logPreview, tracePath
 import { ActionMenu, actionMenuWidth, ACTIONS_KEY, type MenuSection } from "./action-menu"
 import { type Setting, SETTINGS_KEY, SettingsForm, settingsWidth } from "./settings-menu"
 import { type Binding, findBinding, helpWidth, HELP_KEYS, hintText, type KeyGroup, KeyHelp } from "./keymap"
-import { clip as cutRow, contextLine, shownContexts, slugWidthFor, taskColumns, treeRows } from "./context-list"
+import { clip as cutRow, contextLine, shownContexts, slugWidthFor, treeRows } from "./context-list"
 import type { TaskCounts } from "../lib/task-counts"
 import {
   ancestorsOf,
@@ -1891,8 +1891,7 @@ export class CueBrowser implements Component {
     const hidden = tree ? collapseTree(this.treeRows(v), this.collapsed).hidden : new Map<string, number>()
     const slugWidth = this.slugWidth
     const now = Math.floor(Date.now() / 1000)
-    const counts = this.taskCounts
-    const tasks = { counts, layout: taskColumns(counts.values()) }
+    const tasks = this.taskCounts
     const [a, b] = this.window(rows.length, v.selected, height)
     const out: string[] = []
     for (let i = a; i < b; i++) {

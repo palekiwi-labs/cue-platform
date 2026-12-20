@@ -5,7 +5,7 @@
 
 import type { Theme } from "../prs/ui"
 import { fuzzyFilter, sliceByColumn, truncateToWidth, visibleWidth } from "@earendil-works/pi-tui"
-import { collapseTree, type ContextRow, filterRecent, relativeAge, sortFlatContexts, treePrefix } from "./model"
+import { collapseTree, type ContextRow, filterRecent, recency, relativeAge, sortFlatContexts, treePrefix } from "./model"
 import type { TaskCounts } from "../lib/task-counts"
 
 const pad = (s: string, w: number): string => truncateToWidth(s, w, "…", true)
@@ -72,45 +72,81 @@ export interface ContextLineOpts {
   slugWidth: number
   now: number
   width: number
-  /** Outstanding tasks per address and their column layout; no column when absent. */
-  tasks?: { counts: ReadonlyMap<string, TaskCounts>; layout: TaskColumns }
+  /** Task counts per address: a task bar and temperature-coloured slugs when given. */
+  tasks?: ReadonlyMap<string, TaskCounts>
 }
 
-/** Widths of the wip and open sub-columns; 0 hides one. */
-export interface TaskColumns {
-  wip: number
-  open: number
-}
+type Tone = Parameters<Theme["fg"]>[0]
 
-const wipText = (c: TaskCounts | undefined) => (c && c.wip > 0 ? `${c.wip}w` : "")
-const openText = (c: TaskCounts | undefined) => (c && c.open > 0 ? `${c.open}o` : "")
+/** Bar glyphs: done, in progress, waiting. */
+export const BAR_DONE = "■"
+export const BAR_WIP = "▣"
+export const BAR_WAITING = "□"
 
-/** Sub-column widths fitting every count in `counts`. */
-export function taskColumns(counts: Iterable<TaskCounts>): TaskColumns {
-  let wip = 0
-  let open = 0
-  for (const c of counts) {
-    wip = Math.max(wip, wipText(c).length)
-    open = Math.max(open, openText(c).length)
-  }
-  return { wip, open }
-}
+export type BarCell = "done" | "wip" | "waiting"
 
 /**
- * Task column: urgency mark (`!` for high or critical), then wip and
- * open counts right-aligned in their sub-columns; blank when none.
+ * One cell per task up to three, filled from the left: done, then in
+ * progress, then waiting. Every state present gets a cell; with three
+ * tasks or more the spare one shows `■■▣` when the last work is in
+ * progress and `■■□` when one waiting task is left after done work.
  */
-export function taskCell(t: Theme, c: TaskCounts | undefined, l: TaskColumns): string {
-  if (l.wip === 0 && l.open === 0) return ""
-  const mark = c && c.urgent > 0 ? t.fg("error", "!") : " "
-  const sub = (text: string, w: number, tone: Parameters<Theme["fg"]>[0]) =>
-    w === 0 ? "" : " " + " ".repeat(w - text.length) + (text ? t.fg(tone, text) : "")
-  return ` ${mark}${sub(wipText(c), l.wip, "accent")}${sub(openText(c), l.open, "muted")}`
+export function taskBar(c: TaskCounts): BarCell[] {
+  if (c.done + c.wip + c.open < 3) {
+    const out: BarCell[] = []
+    for (const [state, n] of [["done", c.done], ["wip", c.wip], ["waiting", c.open]] as const) {
+      for (let i = 0; i < n; i++) out.push(state)
+    }
+    return out
+  }
+  const d = c.done > 0
+  const w = c.wip > 0
+  const o = c.open > 0
+  if (d && w && o) return ["done", "wip", "waiting"]
+  if (d && w) return ["done", "done", "wip"]
+  if (d && o) return c.open === 1 ? ["done", "done", "waiting"] : ["done", "waiting", "waiting"]
+  if (d) return ["done", "done", "done"]
+  if (w && o) return ["wip", "waiting", "waiting"]
+  if (w) return ["wip", "wip", "wip"]
+  return ["waiting", "waiting", "waiting"]
+}
+
+/** Task bar of a row; blank cells when the context holds no task. */
+export function taskCell(t: Theme, c: TaskCounts | undefined): string {
+  if (!c) return "    "
+  const cells = taskBar(c)
+  const draw: Record<BarCell, string> = {
+    done: t.fg("success", BAR_DONE),
+    wip: BAR_WIP,
+    waiting: t.fg("dim", BAR_WAITING),
+  }
+  return " " + cells.map((cell) => draw[cell]).join("") + " ".repeat(3 - cells.length)
+}
+
+export type Temperature = "hot" | "warm" | "neutral" | "cool"
+
+/**
+ * Basic context temperature: highest outstanding priority (critical 3,
+ * high 2, other 1, none 0) plus recency (2 within a day, 1 within a
+ * week).
+ */
+export function temperature(c: TaskCounts | undefined, lastActive: number | null, now: number): Temperature {
+  const age = lastActive === null ? Infinity : now - lastActive
+  const score = (c?.top ?? 0) + (age < 86400 ? 2 : age < 7 * 86400 ? 1 : 0)
+  return score >= 4 ? "hot" : score === 3 ? "warm" : score >= 1 ? "neutral" : "cool"
+}
+
+const TEMPERATURE_TONES: Record<Temperature, Tone | undefined> = {
+  hot: "error",
+  warm: "warning",
+  neutral: undefined,
+  cool: "muted",
 }
 
 /** One context row: pin, tree and slug, age, title. */
 export function contextLine(t: Theme, r: ContextRow, o: ContextLineOpts): string {
   const pin = r.pinned ? t.fg("warning", "*") : " "
+  const hereMark = r.address === o.here ? t.fg("accent", "▸") : " "
   // Cut the plain slug before styling: cutting styled text would reset
   // the selection background for the rest of the row.
   const slugW = Math.min(o.slugWidth, slugCap(o.width))
@@ -119,12 +155,17 @@ export function contextLine(t: Theme, r: ContextRow, o: ContextLineOpts): string
   const room = slugW - visibleWidth(prefix) - visibleWidth(marker)
   const slug = visibleWidth(r.slug) > room ? clip(r.slug, room) : r.slug
   const tone = o.tones?.get(r.address)
-  const styled = r.address === o.here ? t.fg("accent", slug) : tone ? t.fg(tone, slug) : r.ancestorOnly || r.archivedAt !== null ? t.fg("dim", slug) : slug
+  const heat = o.tasks ? TEMPERATURE_TONES[temperature(o.tasks.get(r.address), recency(r), o.now)] : undefined
+  const styled = r.ancestorOnly || r.archivedAt !== null
+    ? t.fg("dim", slug)
+    : tone ? t.fg(tone, slug)
+    : o.tasks ? (heat ? t.fg(heat, slug) : slug)
+    : r.address === o.here ? t.fg("accent", slug) : slug
   const name = clip(t.fg("dim", prefix) + styled + t.fg("dim", marker), slugW)
   const archived = r.archivedAt !== null ? `${t.fg("dim", "ARCHIVED")} ` : ""
   const age = t.fg("muted", relativeAge(r.lastLoggedAt, o.now).padStart(4))
   // Cross-repo lists show the scope in place of the title, as cue.nvim does.
   const rest = o.mixed ? t.fg("muted", r.scope) : t.fg("muted", r.title)
-  const tasks = o.tasks ? taskCell(t, o.tasks.counts.get(r.address), o.tasks.layout) : ""
-  return clip(`${pin} ${name} ${age}${tasks} ${archived}${rest}`, o.width)
+  const tasks = o.tasks ? taskCell(t, o.tasks.get(r.address)) : ""
+  return clip(`${pin}${hereMark}${name} ${age}${tasks} ${archived}${rest}`, o.width)
 }
