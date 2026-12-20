@@ -345,8 +345,8 @@ export class TaskReader {
     const keys = this.picking !== undefined
       ? `↑↓ ${this.pickField} · enter set · esc cancel`
       : this.mode === "list"
-        ? "↑↓ move · ←→ fold · z all · e edit · S status · P priority · l link · y copy · tab details · q close"
-        : "↑↓ item · ←→ task · e edit · S status · P priority · l link · y copy · tab list · q close"
+        ? "↑↓ move · ←→ fold · z all · e edit · S status · P priority · s session · l link · y copy · tab details · q close"
+        : "↑↓ item · ←→ task · e edit · S status · P priority · s session · l link · y copy · tab list · q close"
     const foot = ` ${truncateToWidth(this.flash || scroll + keys, Math.max(1, width - 6), "…")} `
 
     const border = (s: string) => t.fg("borderMuted", s)
