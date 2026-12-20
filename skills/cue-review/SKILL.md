@@ -11,8 +11,9 @@ description: |
 A review session evaluates work it did not produce. It usually lives in a
 dedicated review context and drives the `cue-review` CLI (on PATH wherever the
 cue-platform tools are installed: the agent VM), which orchestrates multi-agent reviews
-(reviewers -> merge -> verify) via cue-agent and saves findings as cue
-review artifacts.
+(reviewers -> merge -> verify) as `cue-supervisor submit` batches, one per
+phase, and saves findings as cue review artifacts. Manifest entries name a
+roster agent and optional model alias; the supervisor resolves both.
 
 ## Purpose and Outputs
 
@@ -90,9 +91,10 @@ review artifacts.
    - merge list `merge-<name>.json`; raw reviews `reviewers-<name>.json`
    - run record `run.json`: check target and resolved SHAs first; older
      runs may review a different revision. Version 1 records manifest,
-     phase/entry inputs and artifacts, receipt metrics and errors, and
-     bounded observed model/tool activity. `receipt.model` is
-     configuration-first; `observed.models` comes from runtime events.
+     phase/entry inputs and artifacts, receipt metrics and errors (resolved
+     agent, model id, system-prompt hash, usage, cost, run path; batch
+     id, label and job per phase), and bounded observed model/tool
+     activity. `receipt.model` is the resolved configuration; `observed.models` comes from runtime events.
      Missing receipts/streams are explicit, not zero-cost/no-activity.
      `observed.requests` are tool requests, not proof of files read or
      comprehension. Finding `source_ids` are `<artifact address>#<id>`;

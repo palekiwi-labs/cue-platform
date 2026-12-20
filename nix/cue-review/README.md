@@ -11,20 +11,25 @@ not migrated. `schema_version: 1` has:
   reachable.
   `target` is `{kind, subject, refs, pr?}` (kind `pr`, `branch`,
   `commit`, `range`), or `{kind: run}` for a bare `cue-review run`; it is
-  the same for detached and foreground runs. The cue-agent job label is
-  `<subject> · <context> · <manifest>`.
+  the same for detached and foreground runs. Each phase is one supervisor batch
+  with job `review-<RUN_ID>` and label `<phase>: <subject> / <context> /
+  <manifest>`.
 - `manifest`: resolved path and filename stem (name).
 - `state`: `running`, `completed`, `incomplete`, `failed`, or `aborted`.
 - `phases`: specification-order records with `phase`, `state` (`pending`,
   `finished`, `skipped`), and `entries`. Finished phases also record
-  supervisor exit code, batch ID and harness/version.
+  the `cue-supervisor submit` exit code, batch ID, label and job.
 - Each entry: name, agent, requested model alias, input artifact
   addresses, expected output artifact address, artifact presence, receipt availability,
   an allowlisted `receipt`, and `observed` activity.
 
-The receipt retains execution metrics, outcome and errors, not responses
-or stderr. Unknown fields remain null. Its model is configuration-first
-in cue-agent, **not guaranteed to be observed at runtime**.
+The receipt is built from the supervisor's batch status and run files:
+run id, batch id, run state, resolved agent, model alias and model id,
+system-prompt sha256, outcome, partial, error, turns, usage (input,
+output, cache read and write, total tokens, cost), `cost_usd`,
+`duration_ms`, worktree cleanup and the run path. It keeps no responses or
+stderr. Unknown fields remain null. Its model is the resolved
+configuration, **not guaranteed to be observed at runtime**.
 `observed.models` lists distinct provider/model pairs from assistant
 `message_end` events. Neither field is agent-authored artifact metadata.
 

@@ -7,7 +7,7 @@ import { currentWorkdir } from "../lib/session-workdir"
  *
  * Port of `~/.config/opencode/prompts/commands/review/run.md`, adapted for
  * pi: subagent dispatch goes through this extension's `delegate` tool
- * (agents come from the `cue-agent` roster listed in its description)
+ * (agents come from the supervisor roster listed in its description)
  * instead of opencode's `task` tool and named @diff-reviewer agents;
  * reviewers are one `reviewer` persona run on different model aliases.
  * The workflow shape (save-branch-diff -> parallel reviewers -> verify ->
