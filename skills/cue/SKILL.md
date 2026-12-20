@@ -71,24 +71,16 @@ Contexts carry no priority field.
 
 ### `kind:`
 
-On a context, `kind: work|coord|reference` says what ends it (archival
-policy):
-
-- `work`: terminates when its goal is met.
-- `coord`: terminates when its children terminate. Standing arrangement
-  across child contexts or repositories.
-- `reference`: never terminates. An entity: a codebase, a person, a
-  domain. It goes cold; it does not complete.
-
-On a task, `kind: research|design|build|review|learn` says what sort of
-work it is and selects the session skill (see "Session Kind" below).
+Declared on tasks only: `kind: research|design|build|review|learn` says
+what sort of work a task is and selects the session skill (see "Session
+Kind" below). Contexts carry no kind.
 
 ### Contexts Carry No Status
 
 A context is never marked complete; contexts carry no `status` field.
 Instead, cue folds what is outstanding (open tasks, unfinished children) and
 displays it without asserting completion. A context with nothing outstanding
-is quiet, not complete. Reference contexts never count as outstanding.
+is quiet, not complete.
 
 ### Archived Contexts
 
@@ -103,11 +95,11 @@ When a context or reference you expect is missing from a listing, retry with
 
 ### The `repo` Context Convention
 
-Each scope may hold an ordinary context named `repo` (`kind: reference`),
-holding information that applies to the repository as a whole (such as
-repository-wide idea notes or reference specs). It has no special significance
-to cue and is never resolved to automatically; the operator or skills name
-`repo` explicitly.
+Each scope may hold an ordinary context named `repo`, holding information
+that applies to the repository as a whole (such as repository-wide idea
+notes or reference specs). It has no special significance to cue and is
+never resolved to automatically; the operator or skills name `repo`
+explicitly.
 
 ### `parent:`
 
@@ -227,7 +219,7 @@ Because cue has no default or fallback context, a new piece of work begins by
 creating its context first:
 
 ```bash
-cue context create <slug> --title "Title" --kind work \
+cue context create <slug> --title "Title" \
   --parent <scope>/<parent-context>
 ```
 
@@ -301,7 +293,7 @@ the session; its context is the task's context.
 ## Session Kind (task `kind:`)
 
 A session's behavioural contract comes from the **kind** of its active task.
-Contexts carry no mode.
+Contexts carry no classification.
 
 - **`research`**: Exploration & feasibility analysis.
 - **`design`**: Specification, blueprinting & context setup.
@@ -383,7 +375,7 @@ Tracks step-by-step progress using GFM checkboxes (`- [ ]` / `- [x]`).
   Never pass a body as a command-line argument.
 - **Metadata changes**: Change frontmatter fields with `cue update`, never by
   editing the file. It covers `title`, `status`, `priority`, `parent` and
-  `refs` on tasks, plans and notes, and `title`, `description`, `kind`,
+  `refs` on tasks, plans and notes, and `title`, `description`,
   `parent` and `refs` on contexts (3-segment address). Several flags
   in one call are applied as one atomic write:
 
@@ -490,9 +482,6 @@ To inspect recent history:
 cue log list --context <slug> --format md --limit 5
 ```
 
-Recorded activity (associated sessions, commits, created artifacts) is
-available with `cue activity list --context <slug> --json`.
-
 ## Hand-Offs
 
 A hand-off trace (`trace/handoff-*.md`) is written for one immediate
@@ -547,7 +536,7 @@ them (e.g. from the artifact browser).
 
 - **DO** use YAML frontmatter as the single source of truth for metadata (`status`, `priority`, `kind`, `parent`, `refs`).
 - **DO** set `status` to `complete` with `cue update` when all plan/task criteria are met.
-- **DO** change `title`, `status`, `priority`, `parent`, `refs` (and context `description`, `kind`) only through `cue update`.
+- **DO** change `title`, `status`, `priority`, `parent`, `refs` (and context `description`) only through `cue update`.
 - **DON'T** edit frontmatter by hand (`edit`, `sed`); hand edits skip validation and emit no events.
 - **DO** delete artifacts with `cue delete`, never `rm` in the store; close abandoned work instead of deleting it.
 - **DO** pass artifact bodies to `cue add` on stdin through a quoted heredoc.
