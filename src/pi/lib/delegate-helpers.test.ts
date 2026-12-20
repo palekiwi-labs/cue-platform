@@ -1,34 +1,16 @@
 import { describe, expect, test } from "bun:test"
 import {
   BACKGROUND_GUARDRAIL,
-  backgroundCommand,
-  backgroundJobId,
   batchLabel,
-  buildBatchSpec,
+  checkedPrompts,
   buildDescription,
   formatReceipt,
   parseAgentList,
+  parseSupervisorRoster,
   placeholderPrompt,
   resolvePrompts,
   selectableAliases,
 } from "./delegate-helpers"
-
-describe("backgroundCommand", () => {
-  test("runs cue-agent under direnv exec in cwd with receipt and stderr in dir", () => {
-    expect(backgroundCommand("cue-agent", "/tmp/j/spec.json", "/tmp/j", "/home/pl/code/x")).toBe(
-      "direnv exec '/home/pl/code/x' cue-agent run --spec '/tmp/j/spec.json' --json" +
-        " > '/tmp/j/receipt.json' 2> '/tmp/j/stderr.log'",
-    )
-  })
-})
-
-describe("backgroundJobId", () => {
-  test("is a lowercase path-safe segment", () => {
-    const id = backgroundJobId(new Date("2026-11-01T11:46:25Z"), "a1b2c3")
-    expect(id).toBe("delegate-20261101114625-a1b2c3")
-    expect(backgroundJobId()).toMatch(/^delegate-\d{14}-[0-9a-f]+$/)
-  })
-})
 
 const listing = JSON.stringify({
   models: {
@@ -207,70 +189,39 @@ describe("placeholderPrompt", () => {
   })
 })
 
-describe("buildBatchSpec", () => {
+describe("checkedPrompts", () => {
   const long =
     "Investigate the discount rule in app/models and recommend an approach. Reply with a short recommendation."
 
-  test("shared prompt rides the defaults layer", () => {
-    const spec = buildBatchSpec(
-      {
-        prompt: long,
-        tasks: [
-          { agent: "consultant", model: "opus", prompt: null },
-          { agent: "consultant", model: "flash", prompt: null },
-        ],
-      },
-      "/work",
-    )
-    expect(spec.defaults).toEqual({ prompt: long })
-    expect(spec.tasks).toEqual([
-      { agent: "consultant", model: "opus", cwd: "/work", env: { CUE_AGENT_NAME: "consultant" } },
-      { agent: "consultant", model: "flash", cwd: "/work", env: { CUE_AGENT_NAME: "consultant" } },
-    ])
-  })
-
-  test("every task names its agent in CUE_AGENT_NAME", () => {
-    const spec = buildBatchSpec(
-      { prompt: long, tasks: [{ agent: "consultant" }, { agent: "explore", worktree: true }] },
-      "/work",
-    )
-    expect(spec.tasks.map((t) => t.env)).toEqual([{ CUE_AGENT_NAME: "consultant" }, { CUE_AGENT_NAME: "explore" }])
-  })
-
-  test("per-task prompt replaces the default", () => {
+  test("tasks without a prompt inherit the batch prompt", () => {
     const other = "Focus only on the calendar code paths and name risks. Reply with a list."
-    const spec = buildBatchSpec(
-      {
-        prompt: long,
-        tasks: [
-          { agent: "consultant", prompt: other },
-          { agent: "explore", prompt: null },
-        ],
-      },
-      "/work",
-    )
-    expect(spec.tasks[0]?.prompt).toBe(other)
-    expect(spec.tasks[1]?.prompt).toBeUndefined()
+    expect(checkedPrompts(long, [null, other])).toEqual([long, other])
   })
 
-  test("per-task prompts without a batch prompt stay per-task", () => {
-    const spec = buildBatchSpec(
-      { tasks: [{ agent: "consultant", prompt: long }] },
-      "/work",
-    )
-    expect(spec.defaults).toBeUndefined()
-    expect(spec.tasks[0]?.prompt).toBe(long)
+  test("placeholder prompts are rejected before submit", () => {
+    expect(() => checkedPrompts("PROMPT_PLACEHOLDER", [null])).toThrow(/placeholder/)
+    expect(() => checkedPrompts(null, ["PROMPT_BODY"])).toThrow(/placeholder/)
+  })
+})
+
+describe("parseSupervisorRoster", () => {
+  const roster = JSON.stringify({
+    timeoutSec: 900,
+    models: { opus: { id: "9r/opus", thinking: "low" }, haiku: { id: "9r/haiku" } },
+    agents: {
+      explore: { description: "reads", models: ["haiku", "opus"], systemPromptFile: "/nix/store/x.md", tools: ["read"] },
+    },
   })
 
-  test("placeholder prompts are rejected before spawning", () => {
-    expect(() =>
-      buildBatchSpec(
-        { prompt: "PROMPT_PLACEHOLDER", tasks: [{ agent: "consultant", prompt: null }] },
-        "/work",
-      ),
-    ).toThrow(/placeholder/)
-    expect(() =>
-      buildBatchSpec({ tasks: [{ agent: "consultant", prompt: "PROMPT_BODY" }] }, "/work"),
-    ).toThrow(/placeholder/)
+  test("keeps agent names, descriptions, allowlists and aliases", () => {
+    const r = parseSupervisorRoster(roster)
+    expect(r.agents).toEqual([{ name: "explore", description: "reads", models: ["haiku", "opus"] }])
+    expect(r.models.haiku).toEqual({ id: "9r/haiku", thinking: null, provider: null })
+    expect(buildDescription(r)).not.toContain("/nix/store")
+  })
+
+  test("rejects output without an agents object", () => {
+    expect(() => parseSupervisorRoster("{}")).toThrow()
+    expect(() => parseSupervisorRoster('{"agents":[]}')).toThrow()
   })
 })

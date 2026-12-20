@@ -39,7 +39,8 @@ import { cueSessionTaskTool } from "./tools/cue-session-task"
 import { cueHandoverTool } from "./tools/cue-handover"
 import { registerSessionTask } from "./commands/session-task"
 import { saveBranchDiffTool } from "./tools/save-branch-diff"
-import { delegateTool, supervisorStatusTool } from "./tools/delegate"
+import { delegateTool } from "./tools/delegate"
+import { delegateStatusTool } from "./tools/delegate-supervisor"
 
 /**
  * Cue integration for the pi harness.
@@ -61,8 +62,7 @@ export default function cuePlatform(pi: ExtensionAPI): void {
   pi.registerTool(cueHandoverTool(pi))
   pi.registerTool(saveBranchDiffTool(pi))
   pi.registerTool(delegateTool())
-  const statusTool = supervisorStatusTool()
-  if (statusTool) pi.registerTool(statusTool)
+  pi.registerTool(delegateStatusTool())
 
   registerContextCurrentCommand(pi)
   registerContextInjectCommand(pi)

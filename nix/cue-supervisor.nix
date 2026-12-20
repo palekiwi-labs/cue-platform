@@ -13,7 +13,6 @@ let
           "pi/lib/cue-agent-compat.ts"
           "pi/lib/delegate-helpers.ts"
           "pi/lib/supervisor-client.ts"
-          "pi/lib/supervisor-nats.ts"
         ];
       in
       !(pkgs.lib.hasSuffix ".test.ts" rel)

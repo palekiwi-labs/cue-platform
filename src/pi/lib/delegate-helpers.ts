@@ -1,13 +1,10 @@
 /**
- * Pure helpers for the `delegate` tool: parsing cue-agent's JSON output,
+ * Pure helpers for the `delegate` tool: parsing the supervisor roster,
  * building the model-facing tool description, and formatting batch
  * receipts for the calling agent. No process or filesystem access here.
  */
 
-import { resolve } from "node:path"
-import { type TaskEnv, withAgentName } from "./agent-env"
-
-/** Per-call task cap enforced by cue-agent (no queue). */
+/** Per-call task cap. */
 export const MAX_TASKS = 4
 
 /** Guardrail leading every backend's `background` parameter description. */
@@ -59,6 +56,25 @@ export interface RunReceipt {
 export interface BatchReceipt {
   batch_id: string
   runs: RunReceipt[]
+}
+
+/** Parse `cue-supervisor agents` output into the roster. */
+export function parseSupervisorRoster(stdout: string): Roster {
+  const parsed = JSON.parse(stdout) as { agents?: unknown; models?: unknown }
+  if (typeof parsed.agents !== "object" || parsed.agents === null || Array.isArray(parsed.agents)) {
+    throw new Error("cue-supervisor agents: missing 'agents' object")
+  }
+  const str = (v: unknown) => (typeof v === "string" ? v : null)
+  const agents = Object.entries(parsed.agents as Record<string, Record<string, unknown>>).map(([name, a]) => ({
+    name,
+    description: str(a.description),
+    models: Array.isArray(a.models) ? a.models.map(String) : [],
+  }))
+  const models: Record<string, ModelProfile> = {}
+  for (const [alias, p] of Object.entries((parsed.models ?? {}) as Record<string, Record<string, unknown>>)) {
+    models[alias] = { id: String(p.id), thinking: str(p.thinking), provider: null }
+  }
+  return { agents, models }
 }
 
 /** Parse `cue-agent agents list --json` output into the roster. */
@@ -164,45 +180,12 @@ export function placeholderPrompt(prompt: string): string | null {
   return null
 }
 
-export interface BatchTaskSpec {
-  agent: string
-  prompt?: string
-  cwd?: string
-  worktree?: { base: string; ephemeral: boolean }
-  model?: string
-  context?: string
-  env: TaskEnv
-}
-
-export interface BatchSpec {
-  defaults?: { prompt: string }
-  tasks: BatchTaskSpec[]
-}
-
 /**
- * Build the cue-agent run spec: the batch prompt rides the `defaults`
- * layer; a task carries its own prompt only when it differs from the
- * default (cue-agent resolves inheritance itself). Also validates that
- * no resolved prompt is a placeholder.
+ * One prompt per task after inheritance, rejecting prompts that look like
+ * unfilled placeholders.
  */
-export function buildBatchSpec(
-  args: {
-    prompt?: string | null
-    tasks: Array<{
-      agent: string
-      prompt?: string | null
-      model?: string
-      dir?: string
-      worktree?: true | { base: string }
-      context?: string | null
-    }>
-  },
-  cwd: string,
-): BatchSpec {
-  const { defaults, prompts } = resolvePrompts(
-    args.prompt ?? null,
-    args.tasks.map((t) => t.prompt ?? null),
-  )
+export function checkedPrompts(batch: string | null, tasks: (string | null)[]): string[] {
+  const { prompts } = resolvePrompts(batch, tasks)
   for (const p of prompts) {
     const hit = placeholderPrompt(p)
     if (hit) {
@@ -213,24 +196,7 @@ export function buildBatchSpec(
       )
     }
   }
-  const toWorktree = (w: true | { base: string }) =>
-    w === true
-      ? { base: "HEAD", ephemeral: true }
-      : { base: w.base, ephemeral: true }
-  return {
-    ...(defaults ? { defaults: { prompt: defaults } } : {}),
-    tasks: args.tasks.map((t, i) =>
-      withAgentName({
-        agent: t.agent,
-        ...(prompts[i] !== defaults ? { prompt: prompts[i] as string } : {}),
-        ...(t.worktree
-          ? { worktree: toWorktree(t.worktree) }
-          : { cwd: t.dir ? resolve(cwd, t.dir) : cwd }),
-        ...(t.model ? { model: t.model } : {}),
-        ...(t.context ? { context: t.context } : {}),
-      }),
-    ),
-  }
+  return prompts
 }
 
 /** The tool description: what it does, when to use it, and the roster. */
@@ -246,7 +212,7 @@ export function buildDescription(roster: Roster): string {
           return `- ${a.name}${ms}${desc}`
         })
         .join("\n")
-    : "- (none configured; define agents in ~/.config/cue/cue-agent.json)"
+    : "- (none configured; the cue-platform module ships the roster)"
   const registry = Object.entries(models)
     .map(([alias, p]) => {
       const extra = [p.provider, p.thinking && `thinking ${p.thinking}`].filter(Boolean).join(", ")
@@ -287,40 +253,6 @@ export function buildDescription(roster: Roster): string {
     "worktree of the session repo at its current HEAD, deleted when the",
     "task finishes — use it when the agent inspects source while the",
     "operator keeps editing the branch (e.g. code reviews).",
-  ].join("\n")
-}
-
-/** Job id for a background batch: a safe path segment, unique per launch. */
-export function backgroundJobId(now: Date = new Date(), rand: string = Math.random().toString(16).slice(2, 8)): string {
-  const stamp = now.toISOString().replace(/[-:T]/g, "").slice(0, 14)
-  return `delegate-${stamp}-${rand}`
-}
-
-const shellQuote = (s: string) => `'${s.replaceAll("'", `'\\''`)}'`
-
-/**
- * Shell command for a background batch window: runs the spec under the
- * direnv environment of cwd, writing the receipt and stderr into dir.
- */
-export function backgroundCommand(binary: string, specPath: string, dir: string, cwd: string): string {
-  return (
-    `direnv exec ${shellQuote(cwd)} ${binary} run --spec ${shellQuote(specPath)} --json` +
-    ` > ${shellQuote(`${dir}/receipt.json`)} 2> ${shellQuote(`${dir}/stderr.log`)}`
-  )
-}
-
-/** What the caller needs to find a background batch again. */
-export function formatBackgroundHandle(jobId: string, dir: string): string {
-  return [
-    `Started in the background as job ${jobId}; continue with other work.`,
-    "",
-    "Check on it with cue-agent:",
-    `- cue-agent ps --all --job ${jobId} --json   (batch id, state)`,
-    "- cue-agent status <batch_id>   (per-run outcome)",
-    "- cue-agent logs <batch_id>     (events)",
-    "- cue-agent stop <batch_id>     (cancel)",
-    "",
-    `Receipt and stderr: ${dir}/receipt.json, ${dir}/stderr.log`,
   ].join("\n")
 }
 

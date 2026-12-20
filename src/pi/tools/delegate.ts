@@ -1,31 +1,20 @@
 import type { ToolDefinition } from "@earendil-works/pi-coding-agent"
-import { execFileSync, spawn } from "node:child_process"
-import { mkdtempSync, writeFileSync } from "node:fs"
-import { tmpdir } from "node:os"
-import { join, resolve } from "node:path"
+import { execFileSync } from "node:child_process"
+import { resolve } from "node:path"
 import { Type } from "typebox"
 import {
-  type BatchReceipt,
   type Roster,
   BACKGROUND_GUARDRAIL,
   MAX_TASKS,
-  backgroundCommand,
-  backgroundJobId,
-  buildBatchSpec,
   buildDescription,
-  formatBackgroundHandle,
-  batchLabel,
-  formatReceipt,
-  parseAgentList,
+  parseSupervisorRoster,
   selectableAliases,
 } from "../lib/delegate-helpers"
-import { supervisorRoster } from "../lib/supervisor-client"
-import { delegateStatusTool, executeSupervisorDelegate, supervisorBackendSelected } from "./delegate-supervisor"
+import { SUPERVISOR_BINARY } from "../lib/supervisor-cli"
+import { delegateStatusTool, executeSupervisorDelegate } from "./delegate-supervisor"
 import { currentWorkdir } from "../lib/session-workdir"
 
-const BINARY = "cue-agent"
-
-function makeParameters(names: string[], aliases: string[], supervisor = false) {
+function makeParameters(names: string[], aliases: string[]) {
   return Type.Object({
     prompt: Type.Optional(
       Type.String({
@@ -109,93 +98,44 @@ function makeParameters(names: string[], aliases: string[], supervisor = false) 
     ),
     context: Type.Optional(
       Type.String({
-        description: supervisor
-          ? "Optional canonical cue context address '<org>/<repo>/<context>' " +
-            "the agents work in (their CUE_CONTEXT). Defaults to this " +
-            "session's active context."
-          : "Optional canonical cue context address '<org>/<repo>/<context>' " +
-            "(must already exist) to capture each run as a trace. Omit to " +
-            "skip capture.",
+        description:
+          "Optional canonical cue context address '<org>/<repo>/<context>' " +
+          "the agents work in (their CUE_CONTEXT). Defaults to this " +
+          "session's active context.",
       }),
     ),
     background: Type.Optional(
       Type.Boolean({
-        description: supervisor
-          ? BACKGROUND_GUARDRAIL +
-            "Return at once with the batch id instead of waiting; the " +
-            "runs keep going without you. Collect or cancel them later " +
-            "with delegate-status."
-          : BACKGROUND_GUARDRAIL +
-            "Run the batch in a detached tmux window and return at once with " +
-            "a job id; check on it later with cue-agent ps/status/logs/stop. " +
-            "Pair with context to get the results as traces.",
+        description:
+          BACKGROUND_GUARDRAIL +
+          "Return at once with the batch id instead of waiting; the " +
+          "runs keep going without you. Collect or cancel them later " +
+          "with delegate-status.",
       }),
     ),
   })
 }
 
-/** Read the merged agent roster once, at extension load. */
+/** Read the supervisor roster once, at extension load. */
 function loadRoster(cwd: string): { roster: Roster; error?: string } {
   try {
-    const stdout = execFileSync(BINARY, ["agents", "list", "--json"], {
+    const stdout = execFileSync(SUPERVISOR_BINARY, ["agents"], {
       cwd,
       encoding: "utf8",
       stdio: ["ignore", "pipe", "pipe"],
     })
-    return { roster: parseAgentList(stdout) }
+    return { roster: parseSupervisorRoster(stdout) }
   } catch (err) {
     return { roster: { agents: [], models: {} }, error: (err as Error).message }
   }
 }
 
-/** Run `cue-agent run - --json` with the spec on stdin; abort kills it. */
-function runBatch(
-  spec: unknown,
-  cwd: string,
-  signal: AbortSignal | undefined,
-): Promise<{ code: number | null; stdout: string; stderr: string }> {
-  return new Promise((resolvePromise, reject) => {
-    const child = spawn(BINARY, ["run", "-", "--json"], {
-      cwd,
-      stdio: ["pipe", "pipe", "pipe"],
-    })
-    let stdout = ""
-    let stderr = ""
-    child.stdout.on("data", (d) => (stdout += d))
-    child.stderr.on("data", (d) => (stderr += d))
-    const onAbort = () => child.kill("SIGTERM")
-    signal?.addEventListener("abort", onAbort, { once: true })
-    child.on("error", reject)
-    child.on("close", (code) => {
-      signal?.removeEventListener("abort", onAbort)
-      resolvePromise({ code, stdout, stderr })
-    })
-    child.stdin.end(JSON.stringify(spec))
-  })
-}
-
-/** Start `cue-agent run --spec` in a detached tmux window and return its job id. */
-function launchBackground(spec: Record<string, unknown>, cwd: string): { jobId: string; dir: string } {
-  const jobId = backgroundJobId()
-  const dir = mkdtempSync(join(tmpdir(), `${jobId}-`))
-  const specPath = join(dir, "spec.json")
-  writeFileSync(specPath, JSON.stringify({ ...spec, job: { id: jobId, label: jobId } }), { mode: 0o600 })
-  const command = backgroundCommand(BINARY, specPath, dir, cwd)
-  execFileSync("tmux", ["new-window", "-d", "-n", jobId, "-c", cwd, command], {
-    stdio: ["ignore", "ignore", "pipe"],
-  })
-  return { jobId, dir }
-}
-
 export function delegateTool(cwd: string = process.cwd()) {
-  const supervisor = supervisorBackendSelected()
-  const loaded = loadRoster(cwd)
-  const roster = supervisor ? supervisorRoster(loaded.roster) : loaded.roster
-  const error = loaded.error
+  const { roster, error } = loadRoster(cwd)
   const names = roster.agents.map((a) => a.name)
-  const parameters = makeParameters(names, selectableAliases(roster), supervisor)
+  const parameters = makeParameters(names, selectableAliases(roster))
   let description = buildDescription(roster)
-  if (error) description += `\n\n(cue-agent unavailable at load: ${error})`
+  if (error) description += `\n\n(${SUPERVISOR_BINARY} roster unavailable at load: ${error})`
 
   const tool: ToolDefinition<typeof parameters> = {
     name: "delegate",
@@ -206,84 +146,26 @@ export function delegateTool(cwd: string = process.cwd()) {
       "keeps your own context small.",
     parameters,
     async execute(toolCallId, args, signal, _onUpdate, ctx) {
-      if (supervisor) {
-        return executeSupervisorDelegate(
-          toolCallId,
-          {
-            tasks: args.tasks.map((t) => ({
-              agent: t.agent,
-              prompt: t.prompt ?? args.prompt ?? "",
-              cwd: t.dir && !t.worktree ? resolve(currentWorkdir(ctx), t.dir) : currentWorkdir(ctx),
-              ...(t.model ? { model: t.model } : {}),
-              ...(t.worktree ? { worktree: t.worktree === true ? { base: "HEAD" } : t.worktree } : {}),
-            })),
-            ...(args.context ? { context: args.context } : {}),
-            background: (args as { background?: boolean }).background === true,
-          },
-          roster,
-          signal,
-          ctx,
-        )
-      }
-      // Per-task overrides: model (cue-agent checks it against the agent
-      // allowlist), dir (child cwd, so the child pi loads the target repo's
-      // AGENTS.md), and worktree (pins the child to a fresh ephemeral
-      // checkout; cue-agent sets the child cwd there, so dir is dropped).
-      // Boolean true means HEAD at spawn time; { base } pins to an explicit
-      // revision so all agents in a workflow see the same tree even if the
-      // operator keeps committing.
-      const spec = {
-        label: batchLabel(
-          args.tasks.map((t) => ({
+      const workdir = currentWorkdir(ctx)
+      return executeSupervisorDelegate(
+        toolCallId,
+        {
+          prompt: args.prompt,
+          tasks: args.tasks.map((t) => ({
             agent: t.agent,
-            prompt: t.prompt ?? args.prompt ?? "",
+            prompt: t.prompt,
+            cwd: t.dir && !t.worktree ? resolve(workdir, t.dir) : workdir,
+            ...(t.model ? { model: t.model } : {}),
+            ...(t.worktree ? { worktree: t.worktree === true ? { base: "HEAD" } : t.worktree } : {}),
           })),
-        ),
-        ...buildBatchSpec(
-          {
-            prompt: args.prompt ?? null,
-            tasks: args.tasks.map((t) => ({
-              agent: t.agent,
-              prompt: t.prompt ?? null,
-              ...(t.model ? { model: t.model } : {}),
-              ...(t.dir ? { dir: t.dir } : {}),
-              ...(t.worktree ? { worktree: t.worktree } : {}),
-              ...(args.context ? { context: args.context } : {}),
-            })),
-          },
-          currentWorkdir(ctx),
-        ),
-      }
-      if (args.background) {
-        const { jobId, dir } = launchBackground(spec, currentWorkdir(ctx))
-        return {
-          content: [{ type: "text", text: formatBackgroundHandle(jobId, dir) }],
-          details: { job_id: jobId, dir },
-        }
-      }
-      const { code, stdout, stderr } = await runBatch(spec, currentWorkdir(ctx), signal)
-
-      let batch: BatchReceipt
-      try {
-        batch = JSON.parse(stdout) as BatchReceipt
-      } catch {
-        // Admission failures (unknown agent, disallowed model, bad context,
-        // ...) print no receipt; cue-agent's message names the fix.
-        throw new Error(
-          `cue-agent run failed (exit ${code}): ${stderr.trim() || stdout.trim()}`,
-        )
-      }
-      return {
-        content: [{ type: "text", text: formatReceipt(batch, roster) }],
-        details: batch,
-      }
+          ...(args.context ? { context: args.context } : {}),
+          background: args.background === true,
+        },
+        roster,
+        signal,
+        ctx,
+      )
     },
   }
   return tool
-}
-
-/** The delegate-status tool, present only when the supervisor backend is selected. */
-export function supervisorStatusTool(cwd: string = process.cwd()) {
-  if (!supervisorBackendSelected()) return null
-  return delegateStatusTool(supervisorRoster(loadRoster(cwd).roster))
 }
