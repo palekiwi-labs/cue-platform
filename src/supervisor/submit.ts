@@ -17,7 +17,7 @@ import {
   submitWithRetry,
   SupervisorError,
   type SupervisorClient,
-} from "../pi/lib/supervisor-nats";
+} from "./client";
 import type { CancelTarget } from "./cancel";
 import { parseBatchSpec, SpecError, type BatchSpec } from "./spec";
 import type { TerminationEvidence } from "./result";

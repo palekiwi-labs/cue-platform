@@ -14,7 +14,7 @@ import {
   resolveRun,
   toBatchReceipt,
 } from "../lib/supervisor-client"
-import { connectSupervisor, fetchRuns, submitWithRetry } from "../lib/supervisor-nats"
+import { connectSupervisor, fetchRuns, submitWithRetry } from "../../supervisor/client"
 import { currentWorkdir } from "../lib/session-workdir"
 
 export const BACKEND_ENV = "CUE_DELEGATE_BACKEND"

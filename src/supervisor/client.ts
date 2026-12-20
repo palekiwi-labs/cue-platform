@@ -2,10 +2,10 @@ import { jetstream } from "@nats-io/jetstream"
 import { Kvm } from "@nats-io/kv"
 import { connect, type NatsConnection } from "@nats-io/transport-node"
 import { join } from "node:path"
-import type { RunResult } from "../../supervisor/result"
-import { batchesDir, readJsonIfExists, runsDir, stateRoot } from "../../supervisor/store"
-import type { SupervisorRunState } from "./supervisor-client"
-import { API_PREFIX, HEARTBEAT_BUCKET, HEARTBEAT_KEY, HEARTBEAT_TTL_MS } from "../../supervisor/api"
+import type { RunResult } from "./result"
+import { batchesDir, readJsonIfExists, runsDir, stateRoot } from "./store"
+import type { SupervisorRunState } from "../pi/lib/supervisor-client"
+import { API_PREFIX, HEARTBEAT_BUCKET, HEARTBEAT_KEY, HEARTBEAT_TTL_MS } from "./api"
 
 export class SupervisorError extends Error {
   constructor(public code: string, message: string) {
