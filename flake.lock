@@ -9,11 +9,11 @@
         ]
       },
       "locked": {
-        "lastModified": 1797767111,
-        "narHash": "sha256-A2voKpVk8csnuND81vOIJU15OEjwCP2rNOGV2R8SoXQ=",
+        "lastModified": 1797768561,
+        "narHash": "sha256-9DCtq1LJYRXgeCeB1LcViJrm93jS9N4OOeQrKvf62Hk=",
         "owner": "palekiwi-labs",
         "repo": "cue",
-        "rev": "9ec960d7a2a91cb24a9b5a73995788bc1476766f",
+        "rev": "ec56d9d70f67c8d5cb7912c6e3165f540257f672",
         "type": "github"
       },
       "original": {
