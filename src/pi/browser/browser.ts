@@ -78,9 +78,12 @@ export interface ContextRef {
 export interface BrowserDeps {
   /**
    * The whole context tree, in subtree recency order; archived ones on
-   * request; only the repository's own scope when `repoScope`.
+   * request; narrowed to the root's subtree or the repository's own
+   * scope by `scope`.
    */
-  loadContexts(archived: boolean, repoScope: boolean): Promise<ContextRow[]>
+  loadContexts(archived: boolean, scope: BrowserScope): Promise<ContextRow[]>
+  /** The virtual store root (`CUE_ROOT`), when one is set. */
+  root(): string | undefined
   /** Outstanding task counts of the given context addresses. */
   loadTaskCounts(addresses: string[]): Promise<Map<string, TaskCounts>>
   /** Stored recency window in days for this repository, if any. */
@@ -128,11 +131,10 @@ export interface BrowserDeps {
    */
   newSession(address: string, target: Target, task?: string): string | undefined
   /**
-   * Sessions in the browser's scopes (only the repository's when
-   * `repoScope`), newest first. `onProgress` receives the rows loaded
+   * Sessions in the browser's `scope`, newest first. `onProgress` receives the rows loaded
    * so far while the load runs.
    */
-  loadSessions(repoScope: boolean, onProgress?: SessionRowsProgress): Promise<SessionRow[]>
+  loadSessions(scope: BrowserScope, onProgress?: SessionRowsProgress): Promise<SessionRow[]>
   /** Path of this pi's active session file. */
   currentSession(): string | undefined
   /** Working directory of this pi's active session and its repo scope. */
@@ -155,6 +157,9 @@ export interface BrowserDeps {
 
 export type { Target } from "../lib/default-target"
 
+/** What the contexts and sessions views list: the whole store, a root's subtree, or the repository. */
+export type BrowserScope = "store" | "root" | "repo"
+
 /** Creation wizard: pick a type, then name the file. */
 interface Wizard {
   context: ContextRef
@@ -174,7 +179,7 @@ export type BrowserStart =
 interface ContextsView {
   kind: "contexts"
   /** The scope the rows were loaded with, to reload when it changed. */
-  repoScope: boolean
+  scope: BrowserScope
   rows: ContextRow[]
   query: string
   selected: number
@@ -207,7 +212,7 @@ interface SessionsView {
   context?: ContextRef
   subset: SessionSubset
   /** The scope the rows were loaded with, to reload when it changed. */
-  repoScope: boolean
+  scope: BrowserScope
   contexts: ContextRow[]
   sessions: SessionRow[]
   query: string
@@ -302,8 +307,8 @@ export class CueBrowser implements Component {
   private contextsFlat = false
   /** Contexts view lists archived contexts too. */
   private showArchived = false
-  /** alt+s: only the repository's own scope (cue --scope repo). */
-  private repoScope = true
+  /** alt+s cycles through the available scopes. */
+  private scope: BrowserScope = "repo"
 
   constructor(
     private tui: TUI,
@@ -321,6 +326,7 @@ export class CueBrowser implements Component {
       close()
     }
     this.recencyStep = recencyIndex(deps.recencyDays())
+    if (deps.root()) this.scope = "root"
     if (start.view === "contexts") this.pushContexts()
     else if (start.view === "sessions") this.pushSessions()
     else if (start.view === "log") this.pushLog(start.context)
@@ -346,7 +352,7 @@ export class CueBrowser implements Component {
 
   private pushContexts(): void {
     const v: ContextsView = {
-      kind: "contexts", repoScope: this.repoScope, rows: [], query: "", selected: 0, loading: true,
+      kind: "contexts", scope: this.scope, rows: [], query: "", selected: 0, loading: true,
     }
     this.views.push(v)
     this.filter.mode = "normal"
@@ -371,8 +377,8 @@ export class CueBrowser implements Component {
    */
   private async loadContexts(v: ContextsView, keep?: string): Promise<void> {
     v.loading = true
-    v.repoScope = this.repoScope
-    v.rows = pinnedFirst(await this.deps.loadContexts(this.showArchived, this.repoScope))
+    v.scope = this.scope
+    v.rows = pinnedFirst(await this.deps.loadContexts(this.showArchived, this.scope))
     v.loading = false
     this.growSlugWidth(v.rows)
     if (!(keep && this.selectContext(v, keep)) && v.query === "") this.selectHere(v)
@@ -422,7 +428,7 @@ export class CueBrowser implements Component {
 
   private pushSessions(context?: ContextRef): void {
     const v: SessionsView = {
-      kind: "sessions", repoScope: this.repoScope, context,
+      kind: "sessions", scope: this.scope, context,
       subset: "recent", contexts: [], sessions: [], query: "",
       selected: 0, loading: true,
     }
@@ -434,9 +440,9 @@ export class CueBrowser implements Component {
 
   private async loadSessions(v: SessionsView, focus = false): Promise<void> {
     v.loading = true
-    v.repoScope = this.repoScope
+    v.scope = this.scope
     const cache = this.sessionsLoad()
-    const contexts = await this.deps.loadContexts(false, this.repoScope).then(pinnedFirst)
+    const contexts = await this.deps.loadContexts(false, this.scope).then(pinnedFirst)
     if (this.sessionsPartial) {
       this.setSessions(v, contexts, this.sessionsPartial.rows)
       this.refresh()
@@ -530,7 +536,7 @@ export class CueBrowser implements Component {
     const run = {}
     this.sessionsRun = run
     this.sessionsPartial = undefined
-    const load = this.deps.loadSessions(this.repoScope, (loaded, total, partial) => {
+    const load = this.deps.loadSessions(this.scope, (loaded, total, partial) => {
       if (this.sessionsRun !== run) return
       this.sessionsPartial = { rows: partial ?? this.sessionsPartial?.rows ?? [], loaded, total }
       if (partial) for (const [w, contexts] of this.sessionsWaiting) this.setSessions(w, contexts, partial)
@@ -595,7 +601,7 @@ export class CueBrowser implements Component {
       const labeled = v.sessions.filter((s) => s.label !== undefined)
       return flat(v.query.trim() === "" ? labeled : this.matchSessions(v, labeled))
     }
-    const orphans = (this.recencyDays === ALL_TIME_DAYS || this.repoScope) && !v.context
+    const orphans = (this.recencyDays === ALL_TIME_DAYS || this.scope !== "store") && !v.context
     if (this.sessionsFlat && v.query.trim() === "") {
       // Newest first across contexts; recent keeps the window by session time.
       const since = this.recencyDays === ALL_TIME_DAYS ? -Infinity : this.now() - this.recencyDays * 86400
@@ -906,8 +912,9 @@ export class CueBrowser implements Component {
       add("alt+d", "describe", "act", () => this.onDescribe(), m("act"))
     }
     if (k === "contexts" || k === "sessions") {
-      add("alt+s", "repo/all scope", "view", () => {
-        this.repoScope = !this.repoScope
+      add("alt+s", "scope", "view", () => {
+        const scopes = this.scopes()
+        this.scope = scopes[(scopes.indexOf(this.scope) + 1) % scopes.length]!
         this.reloadIfScopeChanged()
       })
     }
@@ -1056,7 +1063,13 @@ export class CueBrowser implements Component {
       })
     }
     if (k === "contexts" || k === "sessions") {
-      toggle("scope", "filter", ["all", "repo"], this.repoScope, (on) => { this.repoScope = on })
+      const scopes = this.scopes()
+      out.push({
+        label: "scope", group: "filter", values: scopes, current: scopes.indexOf(this.scope),
+        apply: (i) => {
+          this.scope = scopes[i]!
+        },
+      })
     }
     if (v.kind === "contexts") {
       toggle("archived", "filter", ["hidden", "shown"], this.showArchived, (on) => {
@@ -1230,7 +1243,7 @@ export class CueBrowser implements Component {
   /** Reload the shown contexts or sessions when alt+s changed the scope since. */
   private reloadIfScopeChanged(): void {
     const v = this.view
-    if ((v.kind !== "contexts" && v.kind !== "sessions") || v.repoScope === this.repoScope) return
+    if ((v.kind !== "contexts" && v.kind !== "sessions") || v.scope === this.scope) return
     if (v.kind === "contexts") return void this.loadContexts(v, this.selectedContext()?.address)
     this.sessionsCache = undefined
     v.selected = 0
@@ -1818,10 +1831,16 @@ export class CueBrowser implements Component {
     return out.slice(0, height)
   }
 
+  /** Scopes alt+s cycles through: root only when one is set. */
+  private scopes(): BrowserScope[] {
+    return this.deps.root() ? ["root", "repo", "store"] : ["repo", "store"]
+  }
+
   private scopeTag(): string {
     const k = this.view.kind
-    const scoped = this.repoScope && (k === "contexts" || k === "sessions")
-    return scoped ? this.theme.fg("warning", " scope:repo") : ""
+    if (this.scope === "store" || (k !== "contexts" && k !== "sessions")) return ""
+    const tag = this.scope === "root" ? `root:${this.deps.root()}` : "scope:repo"
+    return this.theme.fg("warning", ` ${tag}`)
   }
 
   private headerLine(width: number): string {
