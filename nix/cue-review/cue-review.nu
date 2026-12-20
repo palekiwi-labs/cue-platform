@@ -271,18 +271,18 @@ def read-json [path: path] {
 # One supervisor run as a receipt: run id, resolved agent and model, outcome,
 # usage and timing. Response text stays in the run directory. `model` is the
 # resolved configuration; observed models come from events.
-def supervisor-receipt [batch_id: any, state: any] {
-  if not ($state | describe | str starts-with "record") { return null }
-  let run_path = (supervisor-runs-dir | path join ($state | get -o runId | default ""))
+def supervisor-receipt [batch_id: any, entry: any] {
+  if not ($entry | describe | str starts-with "record") { return null }
+  let run_path = (supervisor-runs-dir | path join ($entry | get -o runId | default ""))
   let resolved = (read-json ($run_path | path join run.json) | get -o resolved)
   let started = (read-json ($run_path | path join started.json) | get -o startedAt)
   let finished = (read-json ($run_path | path join outcome.json) | get -o finalizedAt)
-  let result = ($state | get -o result)
+  let result = ($entry | get -o result)
   let usage = ($result | get -o usage)
   {
-    run_id: $state.runId
+    run_id: ($entry | get -o runId)
     batch_id: $batch_id
-    state: ($state | get -o state)
+    state: ($entry | get -o state)
     agent: ($resolved | get -o agent.name)
     model_alias: ($resolved | get -o model.alias)
     model: ($resolved | get -o model.id)
@@ -294,7 +294,7 @@ def supervisor-receipt [batch_id: any, state: any] {
     usage: $usage
     cost_usd: ($usage | get -o cost)
     duration_ms: (if $started != null and $finished != null { [0 ($finished - $started)] | math max } else { null })
-    cleanup: ($state | get -o cleanup)
+    cleanup: ($entry | get -o cleanup)
     run_path: $run_path
   }
 }
@@ -369,14 +369,14 @@ def run-phase [ctx: record, phase: string, entries: list, inputs: list<string>] 
     let ins = ($e | get -o inputs | default $inputs)
     let block = (input-block $ctx $phase $e.name $ins (entry-file $phase $e))
     let prompt = $"($e.prompt | str trim --right)\n\n($block)\n"
-    let run = {
+    let request = {
       cwd: $ctx.repo
       context: $ctx.address
       prompt: $prompt
       agent: $e.agent
       worktree: { base: $ctx.head }
     }
-    if $e.model == null { $run } else { $run | insert model $e.model }
+    if $e.model == null { $request } else { $request | insert model $e.model }
   })
   let spec = {
     label: (batch-label $ctx $phase)
@@ -444,13 +444,12 @@ def run-phase [ctx: record, phase: string, entries: list, inputs: list<string>] 
     }
   })
   let produced = ($results | where ok | get path)
-  let interrupted = ($results | any {|r| $r.outcome == "cancelled" })
   let elapsed = ((date now) - $start | format duration sec | str replace -r '\.\d+' '')
   log $"phase ($phase): ($produced | length)/($entries | length) artifacts in ($elapsed)"
   {
     produced: $produced
     missing: (($entries | length) - ($produced | length))
-    interrupted: ($interrupted or $code == 130)
+    interrupted: ($code == 130)
     receipt_missing: ($results | any {|r| $r.entry.receipt_status == "missing" })
     provenance: {
       phase: $phase
@@ -466,7 +465,7 @@ def run-phase [ctx: record, phase: string, entries: list, inputs: list<string>] 
 
 # Batch labels are printable ASCII up to 200 characters.
 def batch-label [ctx: record, phase: string] {
-  $"($phase): ($ctx.label)" | str replace -a " \u{b7} " " / " | str replace -a -r '[^\x20-\x7e]' "?" | str substring 0..199
+  $"($phase): ($ctx.label)" | str replace -a -r '[^\x20-\x7e]' "?" | str substring 0..199
 }
 
 def is-list [v: any] {
@@ -734,7 +733,7 @@ def run-review [
       ($target.subject? | default $"($base_sha | str substring 0..6)..($head_sha | str substring 0..6)")
       $context
       ($manifest | path parse | get stem)
-    ] | str join " \u{b7} ")
+    ] | str join " / ")
   }
   tag-window { review_context: $context, review_run: $run_id }
   log $"run ($run_id): ($base_sha | str substring 0..9)..($head_sha | str substring 0..9) in ($st.address)"

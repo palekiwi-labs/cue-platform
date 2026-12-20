@@ -14,7 +14,11 @@ not migrated. `schema_version: 1` has:
   the same for detached and foreground runs. Each phase is one supervisor batch
   with job `review-<RUN_ID>` and label `<phase>: <subject> / <context> /
   <manifest>`.
-- `manifest`: resolved path and filename stem (name).
+- `manifest`: resolved path and filename stem (name). Manifest entries
+  take `name`, `agent`, `prompt`, optional `model` (an alias in the
+  agent's allowlist) and, on a single verifiers entry, `groups`. Thinking
+  and system prompts come from the supervisor roster; manifests that
+  still set `thinking` or `system_prompt` are rejected.
 - `state`: `running`, `completed`, `incomplete`, `failed`, or `aborted`.
 - `phases`: specification-order records with `phase`, `state` (`pending`,
   `finished`, `skipped`), and `entries`. Finished phases also record
@@ -27,7 +31,9 @@ The receipt is built from the supervisor's batch status and run files:
 run id, batch id, run state, resolved agent, model alias and model id,
 system-prompt sha256, outcome, partial, error, turns, usage (input,
 output, cache read and write, total tokens, cost), `cost_usd`,
-`duration_ms`, worktree cleanup and the run path. It keeps no responses or
+`duration_ms`, worktree cleanup and the run path. Run files are read
+from `$CUE_SUPERVISOR_STATE` (set by the home-manager module), else the
+supervisor's default `~/.local/state/cue-supervisor`. It keeps no responses or
 stderr. Unknown fields remain null. Its model is the resolved
 configuration, **not guaranteed to be observed at runtime**.
 `observed.models` lists distinct provider/model pairs from assistant
