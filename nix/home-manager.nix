@@ -173,8 +173,8 @@ let
       id = "google/gemini-3.5-flash-lite";
       thinking = "low";
     };
-    hydrogen = {
-      id = "google/gemini-4-hydrogen";
+    helium = {
+      id = "google/gemini-helium";
       thinking = "low";
     };
   };
@@ -185,7 +185,7 @@ let
       models = [
         "haiku"
         "flash-lite"
-        "hydrogen"
+        "helium"
       ];
       systemPromptFile = ./agents/explore.md;
       tools = readOnlyTools;
@@ -196,7 +196,7 @@ let
         "opus"
         "neon"
         "glm"
-        "hydrogen"
+        "helium"
       ];
       systemPromptFile = ./agents/consultant.md;
       tools = readOnlyTools ++ [ "delegate" ];
@@ -206,7 +206,7 @@ let
       models = [
         "opus"
         "neon"
-        "hydrogen"
+        "helium"
         "glm"
       ];
       systemPromptFile = ./agents/reviewer.md;
@@ -217,7 +217,7 @@ let
       models = [
         "opus"
         "glm"
-        "hydrogen"
+        "helium"
       ];
       systemPromptFile = ./agents/merger.md;
       tools = readOnlyTools;
@@ -236,7 +236,7 @@ let
       description = "Lightweight AI-slop reviewer: loads the unslop skill, checks added lines against the slop registry, saves findings JSON with cue add. Read-only.";
       models = [
         "flash-lite"
-        "hydrogen"
+        "helium"
         "glm"
       ];
       systemPromptFile = ./agents/unslop.md;
@@ -253,7 +253,7 @@ let
       models = [
         "opus"
         "glm"
-        "hydrogen"
+        "helium"
       ];
       systemPromptFile = ./agents/builder.md;
       tools = readOnlyTools ++ [
