@@ -14,6 +14,8 @@ export const HEARTBEAT_TTL_MS = 15_000;
 
 interface BatchRecord {
   batchId: string;
+  label?: string;
+  job?: string;
   runIds: string[];
   requestId?: string;
   payload?: string;
@@ -43,6 +45,13 @@ function target(value: Record<string, unknown>): CancelTarget {
   throw new ApiError("invalid_request", "kind must be run or batch");
 }
 
+function tags(batch: { label?: string; job?: string }) {
+  return {
+    ...(batch.label !== undefined ? { label: batch.label } : {}),
+    ...(batch.job !== undefined ? { job: batch.job } : {}),
+  };
+}
+
 function invalidOnSpecError<T>(action: () => T): T {
   try {
     return action();
@@ -66,24 +75,26 @@ export function handleRequest(operation: string, input: unknown, env: LaunchEnvi
         const batch = readJsonIfExists<BatchRecord>(join(dir, file))!;
         if (batch.requestId !== requestId) continue;
         if (batch.payload !== payload) throw new ApiError("conflict", "requestId has a different payload");
-        return { batchId: batch.batchId, runIds: batch.runIds };
+        return { batchId: batch.batchId, ...tags(batch), runIds: batch.runIds };
       }
     }
     const batch = invalidOnSpecError(() => launchBatch(spec, env, { requestId, payload }));
-    return { batchId: batch.batchId, runIds: batch.runs.map((run) => run.runId) };
+    return { batchId: batch.batchId, ...tags(batch), runIds: batch.runs.map((run) => run.runId) };
   }
-  if (!["cancel", "status", "result"].includes(operation)) {
+  if (!["cancel", "status"].includes(operation)) {
     throw new ApiError("invalid_request", "unknown operation");
   }
   const selected = target(value);
-  const runIds = selected.kind === "run" ? [selected.runId] :
-    readJsonIfExists<BatchRecord>(join(batchesDir(env.root), `${selected.batchId}.json`))?.runIds;
+  const batch = selected.kind === "batch"
+    ? readJsonIfExists<BatchRecord>(join(batchesDir(env.root), `${selected.batchId}.json`))
+    : null;
+  const runIds = selected.kind === "run" ? [selected.runId] : batch?.runIds;
   if (!runIds || runIds.some((runId) => !existsSync(join(runsDir(env.root), runId, "run.json")))) {
     throw new ApiError("not_found", "unknown target");
   }
   if (operation === "cancel") return cancel(env.root, selected);
   const states = reconcile(env.root);
-  return { runs: runIds.map((runId) => ({
+  return { ...(batch ? { batchId: batch.batchId, ...tags(batch) } : {}), runs: runIds.map((runId) => ({
     runId,
     state: states[runId],
     result: readJsonIfExists(join(runsDir(env.root), runId, "result.json")),

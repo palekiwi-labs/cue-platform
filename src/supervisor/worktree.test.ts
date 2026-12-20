@@ -105,20 +105,29 @@ describe("owned supervisor worktrees", () => {
     expect(state().attempts).toBe(2);
   });
 
-  test("preserves dirty files and retries cleanup without changing the result", () => {
+  test("force-removes a dirty throwaway checkout without changing the result", () => {
     const { root, runDir, record, tree, result, state } = setup();
     createWorktree(record);
     result();
     const before = readFileSync(join(runDir, "result.json"), "utf8");
-    writeFileSync(join(tree.path, "untracked"), "keep me");
+    writeFileSync(join(tree.path, "untracked"), "scratch");
+    writeFileSync(join(tree.path, "file"), "edited");
+    reconcile(join(root, "state"), () => false);
+    expect(state()).toEqual({ status: "complete", attempts: 1 });
+    expect(existsSync(tree.path)).toBe(false);
+    expect(readFileSync(join(runDir, "result.json"), "utf8")).toBe(before);
+  });
+
+  test("refuses to remove a checkout whose ownership marker does not match", () => {
+    const { root, record, tree, result, state } = setup();
+    createWorktree(record);
+    result();
+    record.worktree = { ...tree, commit: "0000000000000000000000000000000000000000" };
+    writeJsonAtomic(join(root, "state", "runs", "r1", "run.json"), record);
     reconcile(join(root, "state"), () => false);
     expect(state().status).toBe("failed");
-    expect(readFileSync(join(tree.path, "untracked"), "utf8")).toBe("keep me");
-    rmSync(join(tree.path, "untracked"));
-    reconcile(join(root, "state"), () => false);
-    expect(state().status).toBe("complete");
-    expect(state().attempts).toBe(2);
-    expect(readFileSync(join(runDir, "result.json"), "utf8")).toBe(before);
+    expect(state().error).toContain("ownership");
+    expect(existsSync(tree.path)).toBe(true);
   });
 
   test("recovery retains a live checkout, derives a lost result and cleans up", () => {
@@ -139,7 +148,7 @@ describe("owned supervisor worktrees", () => {
     const { root, runDir, record, tree, result } = setup();
     createWorktree(record);
     result();
-    const proc = Bun.spawnSync([process.execPath, join(import.meta.dir, "cli.ts"), "reconcile"], {
+    const proc = Bun.spawnSync([process.execPath, join(import.meta.dir, "test-launcher.ts"), "reconcile"], {
       env: { ...process.env, CUE_SUPERVISOR_STATE: join(root, "state"),
         DBUS_SESSION_BUS_ADDRESS: `unix:path=${join(root, "missing-bus")}`,
         XDG_RUNTIME_DIR: join(root, "missing-runtime") },

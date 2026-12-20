@@ -39,6 +39,8 @@ const RUNNER_SCRIPT =
 export interface UnitParams {
   runId: string;
   batchId: string;
+  label?: string;
+  job?: string;
   runDir: string;
   spec: RunSpec;
   resolved: Resolution;
@@ -113,6 +115,9 @@ export function systemdRunArgv(params: UnitParams): string[] {
     ...forwarded,
     `--setenv=CUE_CONTEXT=${params.spec.context}`,
     `--setenv=CUE_AGENT_NAME=${params.resolved.agent.name}`,
+    `--setenv=CUE_BATCH_ID=${params.batchId}`,
+    ...(params.label !== undefined ? [`--setenv=CUE_BATCH_LABEL=${params.label}`] : []),
+    ...(params.job !== undefined ? [`--setenv=CUE_BATCH_JOB=${params.job}`] : []),
     "--property=KillMode=control-group",
     "--property=TimeoutStopSec=10",
     `--property=RuntimeMaxSec=${params.resolved.timeoutSec}`,

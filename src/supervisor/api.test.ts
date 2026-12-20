@@ -39,11 +39,13 @@ test("acceptance and dedup persist before launch, including restart and conflict
     expect(launches).toBe(1);
     const { runIds, batchId } = first as { runIds: string[]; batchId: string };
     writeJsonAtomic(join(env.root, "runs", runIds[0]!, "result.json"), { outcome: "succeeded", text: "done" });
-    for (const operation of ["status", "result"]) {
-      expect(handleRequest(operation, { kind: "batch", batchId }, env)).toMatchObject({
-        runs: [{ runId: runIds[0], state: "finished", result: { outcome: "succeeded" } }],
-      });
-    }
+    expect(handleRequest("status", { kind: "batch", batchId }, env)).toMatchObject({
+      batchId,
+      runs: [{ runId: runIds[0], state: "finished", result: { outcome: "succeeded" } }],
+    });
+    expect(apiReply("result", { kind: "batch", batchId }, env)).toMatchObject({
+      ok: false, error: { code: "invalid_request" },
+    });
     expect(handleRequest("cancel", { kind: "run", runId: runIds[0] }, env)).toMatchObject({ alreadyFinished: runIds });
   } finally { spawn.mockRestore(); }
 });
@@ -59,7 +61,11 @@ test("invalid requests and traversal are rejected without acceptance", () => {
     expect(apiReply("submit", { ...request, spec: { runs: [bad] } }, env))
       .toMatchObject({ ok: false, error: { code: "invalid_request" } });
   }
-  expect(apiReply("result", { kind: "run", runId: "../bad" }, env)).toMatchObject({ ok: false });
+  expect(apiReply("status", { kind: "run", runId: "../bad" }, env)).toMatchObject({ ok: false });
+  expect(apiReply("submit", { ...request, spec: { ...request.spec, label: "" } }, env))
+    .toMatchObject({ ok: false, error: { code: "invalid_request" } });
+  expect(apiReply("submit", { ...request, spec: { ...request.spec, extra: 1 } }, env))
+    .toMatchObject({ ok: false, error: { code: "invalid_request" } });
   expect(apiReply("status", { kind: "batch", batchId: "missing" }, env)).toMatchObject({ ok: false, error: { code: "not_found" } });
   expect(readdirSync(env.root)).toEqual([]);
 });
@@ -91,5 +97,26 @@ test("submit records the resolution read from the roster at that submit", () => 
     roster({});
     expect(apiReply("submit", { ...request, requestId: "test-2" }, env))
       .toMatchObject({ ok: false, error: { code: "invalid_request", message: expect.stringContaining("unknown agent test") } });
+  } finally { spawn.mockRestore(); }
+});
+
+test("label and job are recorded, returned and set on child runs", () => {
+  const env = environment();
+  const argvs: string[][] = [];
+  const spawn = spyOn(Bun, "spawnSync").mockImplementation(((argv: string[]) => {
+    argvs.push(argv);
+    return { exitCode: 0, stdout: Buffer.alloc(0), stderr: Buffer.alloc(0) };
+  }) as any);
+  try {
+    const tagged = { requestId: "test-tags", spec: { ...request.spec, label: "review pr-12", job: "review-7" } };
+    const accepted = handleRequest("submit", tagged, env) as { batchId: string; runIds: string[] };
+    expect(accepted).toMatchObject({ label: "review pr-12", job: "review-7" });
+    expect(readJsonIfExists<any>(join(env.root, "batches", `${accepted.batchId}.json`)))
+      .toMatchObject({ label: "review pr-12", job: "review-7" });
+    expect(argvs[0]).toEqual(expect.arrayContaining([
+      `--setenv=CUE_BATCH_ID=${accepted.batchId}`,
+      "--setenv=CUE_BATCH_LABEL=review pr-12",
+      "--setenv=CUE_BATCH_JOB=review-7",
+    ]));
   } finally { spawn.mockRestore(); }
 });

@@ -1,9 +1,34 @@
 # Supervisor API v1
 
 Run `cue-supervisor daemon` as the single supervisor for this state root and
-NATS namespace. The existing local `run`, `cancel`, `reconcile` and
-`finalize` commands remain available. Do not start multiple daemons on the
-same namespace or state root. Runs are never relaunched on recovery.
+NATS namespace. Do not start multiple daemons on the same namespace or state
+root. Runs are never relaunched on recovery.
+
+## CLI contract
+
+The `cue-supervisor` CLI is the only client: callers spawn it and never
+speak to the NATS API themselves. Input and output are JSON.
+
+- `submit [--detach] [--request-id <id>] [<spec.json>|-]`: submit a batch
+  spec (the `spec` object of the submit request below) from a file or
+  stdin (default). Waits for every run and prints the batch status as the
+  receipt: `{ "batchId", "label"?, "job"?, "runs": [{ "runId", "state",
+  "result", "cleanup" }] }`. Progress goes to stderr. `--detach` prints
+  `{ "batchId", "runIds" }` at once. `--request-id` makes a caller's own
+  retries idempotent; without it a fresh id is used, and transport
+  timeouts are retried with it. Interrupting a waiting submit cancels the
+  batch.
+- `status run|batch <id>`: prints the status reply below.
+- `cancel run|batch <id>`: prints the cancellation report below.
+- `agents`: prints the parsed roster; needs no daemon.
+- `daemon`: the service. `finalize <run-dir>` is internal, run by each
+  unit's ExecStopPost.
+
+Exit codes: 0 success (for a waiting submit: every run succeeded), 1 a
+run did not succeed, 2 invalid arguments, spec, or unknown target, 3 the
+supervisor is unreachable or failed, 130 interrupted.
+
+Waiting is by polling `status`; there is no completion event.
 
 Connection settings match the pi NATS extension: `CUE_NATS_URL` defaults to
 `nats://127.0.0.1:4222`; `CUE_NATS_JS_DOMAIN` defaults to `pale` (empty means
@@ -70,7 +95,8 @@ locally and needs no daemon; a missing or malformed roster exits 2.
 
 ## Request/reply subjects
 
-All requests and replies are JSON. Subjects are:
+The CLI's transport, documented for maintainers. All requests and
+replies are JSON. Subjects are:
 
 - `agent.supervisor.v1.submit`: `{ "requestId": "caller-unique-id",
   "spec": { "runs": [{ "cwd": "/absolute/path", "context": "my-context",
@@ -78,7 +104,9 @@ All requests and replies are JSON. Subjects are:
   required roster agent name. Optional run fields are `model` (an alias in
   the agent's allowlist; default is its first), `timeoutSec` (overrides the
   agent and roster timeout), and `worktree` (boolean or
-  `{ "base": "HEAD" }`). An unknown agent or disallowed model is
+  `{ "base": "HEAD" }`; the throwaway worktree is removed with
+  `git worktree remove --force` when the run ends, discarding uncommitted
+  changes in it). An unknown agent or disallowed model is
   `invalid_request`. Returns `{ "batchId": "...", "runIds": ["..."] }`.
   Every run gets `RuntimeMaxSec` from its resolved timeout. `run.json`
   records `resolved`: the agent definition used, the model alias and id,
@@ -86,10 +114,10 @@ All requests and replies are JSON. Subjects are:
 - `agent.supervisor.v1.cancel`: `{ "kind": "run", "runId": "..." }` or
   `{ "kind": "batch", "batchId": "..." }`. Returns the existing cancellation
   report (`requested`, `alreadyFinished`, `stopped`). Intent is persisted
-  before systemctl stop; consult result for the final outcome.
-- `agent.supervisor.v1.status` and `agent.supervisor.v1.result`: the same
-  target shape as cancel. Both reconcile authoritative evidence and return
-  `{ "runs": [{ "runId": "...", "state": "running", "result": null,
+  before systemctl stop; consult status for the final outcome.
+- `agent.supervisor.v1.status`: the same target shape as cancel.
+  Reconciles authoritative evidence and returns `{ "batchId"?, "label"?,
+  "job"?, "runs": [{ "runId": "...", "state": "running", "result": null,
   "cleanup": null }] }`. States are `pending`, `running`, `finished`,
   `derived`, or `unknown`. Non-null result includes the terminal outcome,
   text, usage and partial/error evidence. Cleanup is independent.
@@ -139,7 +167,7 @@ bun tests/supervisor-nats.ts /path/to/cue-supervisor
 
 The CLI integration test uses the real local leaf/JetStream service, an
 isolated state root and a fake pi under real transient systemd units. It
-covers submit, restart/retry deduplication, conflict, status, result, run
+covers submit, restart/retry deduplication, conflict, status, run
 and batch cancellation, heartbeat and no-responders. All test daemons and
 slices are stopped in finally cleanup. Evidence remains in its printed
 `/tmp/sup-nats-*` directory.

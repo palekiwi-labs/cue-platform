@@ -1,17 +1,12 @@
-import { readFileSync } from "node:fs";
-import { cancel } from "./cancel";
 import { reconcileLoop } from "./daemon";
 import { finalize } from "./finalize";
-import { reconcile } from "./reconcile";
 import { serveNats } from "./nats";
-import { loadRoster, ResolveError, RosterError } from "./roster";
-import { launchBatch, waitForResults } from "./run";
-import { parseBatchSpec, SpecError } from "./spec";
+import { loadRoster, RosterError } from "./roster";
 import { stateRoot } from "./store";
-import { submitCommand } from "./submit";
+import { submitCommand, submitNative, targetCommand, type SubmitOptions } from "./submit";
 
 const USAGE =
-  "usage: cue-supervisor run [--detach] <spec.json> | agents | submit --wait --spec <cue-agent-spec.json> | cancel run|batch <id> | daemon | reconcile | finalize <run-dir>";
+  "usage: cue-supervisor submit [--detach] [--request-id <id>] [<spec.json>|-] | status run|batch <id> | cancel run|batch <id> | agents | daemon | finalize <run-dir>";
 
 function which(name: string): string {
   const path = Bun.which(name);
@@ -19,41 +14,22 @@ function which(name: string): string {
   return path;
 }
 
-async function run(specPath: string, detach: boolean): Promise<number> {
-  let spec;
-  try {
-    spec = parseBatchSpec(JSON.parse(readFileSync(specPath, "utf8")));
-  } catch (error) {
-    if (error instanceof SpecError || error instanceof SyntaxError) {
-      console.error(`invalid spec: ${error.message}`);
-      return 2;
-    }
-    throw error;
+function submitOptions(args: string[]): SubmitOptions | null {
+  const options: SubmitOptions = { input: "-", detach: false };
+  let input: string | undefined;
+  const seen = new Set<string>();
+  for (let i = 0; i < args.length; i++) {
+    const arg = args[i];
+    const flag = arg.startsWith("-") && arg !== "-" ? arg : "<input>";
+    if (seen.has(flag)) return null;
+    seen.add(flag);
+    if (arg === "--detach") options.detach = true;
+    else if (arg === "--request-id" && args[i + 1]) options.requestId = args[++i];
+    else if (flag === "<input>") input = arg;
+    else return null;
   }
-  let batch;
-  try {
-    batch = launchBatch(spec, {
-      root: stateRoot(),
-      piPath: process.env.CUE_SUPERVISOR_PI ?? which("pi"),
-      shPath: which("sh"),
-      finalizeCommand: (runDir) => [process.execPath, import.meta.path, "finalize", runDir],
-      env: process.env,
-    });
-  } catch (error) {
-    if (error instanceof ResolveError || error instanceof RosterError) {
-      console.error(`invalid spec: ${error.message}`);
-      return 2;
-    }
-    throw error;
-  }
-  console.error(`batch ${batch.batchId}: ${batch.runs.map((r) => r.runId).join(" ")}`);
-  if (detach) {
-    console.log(JSON.stringify({ batchId: batch.batchId, runIds: batch.runs.map((r) => r.runId) }));
-    return 0;
-  }
-  const results = await waitForResults(batch);
-  console.log(JSON.stringify({ batchId: batch.batchId, runs: results }, null, 2));
-  return results.every((r) => r.result.outcome === "succeeded") ? 0 : 1;
+  if (input !== undefined) options.input = input;
+  return options;
 }
 
 function agents(): number {
@@ -70,15 +46,11 @@ function agents(): number {
 }
 
 async function main(argv: string[]): Promise<number> {
-  const [command, arg, extra] = argv;
+  const [command, arg, extra, ...rest] = argv;
   if (command === "agents" && arg === undefined) return agents();
-  if (command === "run" && arg === "--detach" && extra) return run(extra, true);
-  if (command === "run" && arg) return run(arg, false);
-  if (command === "cancel" && (arg === "run" || arg === "batch") && extra) {
-    const target =
-      arg === "run" ? { kind: "run" as const, runId: extra } : { kind: "batch" as const, batchId: extra };
-    console.log(JSON.stringify(cancel(stateRoot(), target)));
-    return 0;
+  const targetId = rest.length === 0 ? extra : undefined;
+  if ((command === "status" || command === "cancel") && (arg === "run" || arg === "batch") && targetId) {
+    return targetCommand(command, arg === "run" ? { kind: "run", runId: targetId } : { kind: "batch", batchId: targetId });
   }
   if (command === "daemon" && arg === undefined) {
     const controller = new AbortController();
@@ -110,9 +82,9 @@ async function main(argv: string[]): Promise<number> {
   if (command === "submit" && arg === "--wait" && extra === "--spec" && argv[3] && argv.length === 4) {
     return submitCommand(argv[3]);
   }
-  if (command === "reconcile") {
-    console.log(JSON.stringify(reconcile(stateRoot()), null, 2));
-    return 0;
+  if (command === "submit") {
+    const options = submitOptions(argv.slice(1));
+    if (options) return submitNative(options);
   }
   if (command === "finalize" && arg) {
     finalize(arg);

@@ -48,7 +48,7 @@ async function ready() {
 }
 async function result(runId: string, outcome: string) {
   for (let attempt = 0; attempt < 60; attempt++) {
-    const reply = request("result", { kind: "run", runId });
+    const reply = request("status", { kind: "run", runId });
     if (reply.data?.runs[0]?.result?.outcome === outcome) return;
     await Bun.sleep(100);
   }
@@ -97,7 +97,7 @@ try {
   const absent = Bun.spawnSync(["nats", "request", `${API_PREFIX}.status`, "{}", "--raw", "--timeout", "1s"], { stdout: "pipe", stderr: "pipe" });
   assert.match(absent.stderr.toString(), /No responders/i);
   assert.equal(absent.stdout.toString().trim(), "");
-  console.log(JSON.stringify({ root, batches, checks: "CLI submit/dedup/conflict/restart/status/result/run+batch cancel/heartbeat/no responders passed" }));
+  console.log(JSON.stringify({ root, batches, checks: "CLI submit/dedup/conflict/restart/status/run+batch cancel/heartbeat/no responders passed" }));
 } finally {
   await stop();
   for (const batch of batches) Bun.spawnSync(["systemctl", "--user", "stop", `cue-runs-${batch}.slice`], { stdout: "ignore", stderr: "ignore" });
