@@ -13,19 +13,12 @@ export interface DelegateTask {
   model?: string
   cwd: string
   worktree?: { base: string }
-  systemPrompt?: string
-  thinking?: string
 }
 
 export interface SupervisorRunState {
   runId: string
   state: "pending" | "running" | "finished" | "derived" | "unknown"
   result: RunResult | null
-}
-
-/** Only pi agents can run under the supervisor. */
-export function supervisorRoster(roster: Roster): Roster {
-  return { ...roster, agents: roster.agents.filter((a) => (a.harness ?? "pi") === "pi") }
 }
 
 /**
@@ -35,14 +28,9 @@ export function supervisorRoster(roster: Roster): Roster {
 export function resolveRun(task: DelegateTask, roster: Roster, context: string): RunSpec {
   const agent = roster.agents.find((a) => a.name === task.agent)
   if (!agent) throw new Error(`unknown agent ${task.agent}`)
-  if ((agent.harness ?? "pi") !== "pi") {
-    throw new Error(`agent ${task.agent} uses harness ${agent.harness}; the supervisor runs pi only`)
-  }
   if (task.model !== undefined && !agent.models.includes(task.model)) {
     throw new Error(`model ${task.model} is not allowed for ${task.agent} (allowed: ${agent.models.join(", ")})`)
   }
-  if (task.systemPrompt !== undefined) throw new Error("system prompt overrides are not supported by the supervisor")
-  if (task.thinking !== undefined) throw new Error("thinking overrides are not supported by the supervisor")
   return {
     cwd: task.cwd,
     context,

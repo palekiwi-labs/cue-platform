@@ -1,38 +1,23 @@
 import { describe, expect, test } from "bun:test"
 import { parseBatchSpec } from "../../supervisor/spec"
-import { parseAgentList } from "./delegate-helpers"
-import { isTerminal, requestIdFor, resolveRun, supervisorRoster, toReceipt } from "./supervisor-client"
+import { parseSupervisorRoster } from "./delegate-helpers"
+import { isTerminal, requestIdFor, resolveRun, toReceipt } from "./supervisor-client"
 
-const roster = parseAgentList(
+const roster = parseSupervisorRoster(
   JSON.stringify({
     models: {
-      opus: { id: "anthropic/claude-opus", thinking: "medium", provider: "anthropic" },
+      opus: { id: "anthropic/claude-opus", thinking: "medium" },
       flash: { id: "google/flash", thinking: "low" },
       bare: { id: "x/bare" },
     },
-    agents: [
-      {
-        name: "reviewer",
-        harness: "pi",
-        models: ["opus", "flash", "bare"],
-        system_prompt: "Review.",
-        tools: ["read", "grep"],
-        extensions: [],
-        isolated: false,
-      },
-      { name: "compactor", harness: "pi", models: ["flash"], tools: [], extensions: ["/ext.ts"], isolated: true },
-      { name: "claude", harness: "claude-code", models: ["opus"] },
-    ],
+    agents: {
+      reviewer: { models: ["opus", "flash", "bare"] },
+      compactor: { models: ["flash"] },
+    },
   }),
 )
 
 const task = { agent: "reviewer", prompt: "look", cwd: "/repo" }
-
-describe("supervisorRoster", () => {
-  test("keeps only pi agents", () => {
-    expect(supervisorRoster(roster).agents.map((a) => a.name)).toEqual(["reviewer", "compactor"])
-  })
-})
 
 describe("resolveRun", () => {
   test("names the agent and leaves the default model to the supervisor", () => {
@@ -50,18 +35,12 @@ describe("resolveRun", () => {
     expect(run.worktree).toEqual({ base: "abc" })
   })
 
-  test("rejects system prompt and thinking overrides", () => {
-    expect(() => resolveRun({ ...task, systemPrompt: "Other." }, roster, "c")).toThrow("system prompt")
-    expect(() => resolveRun({ ...task, thinking: "high" }, roster, "c")).toThrow("thinking")
-  })
-
   test("the resolved spec passes supervisor validation", () => {
     expect(() => parseBatchSpec({ runs: [resolveRun({ ...task, model: "flash" }, roster, "c")] })).not.toThrow()
   })
 
-  test("rejects unknown agents, other harnesses and disallowed models", () => {
+  test("rejects unknown agents and disallowed models", () => {
     expect(() => resolveRun({ ...task, agent: "nope" }, roster, "c")).toThrow("unknown agent")
-    expect(() => resolveRun({ ...task, agent: "claude" }, roster, "c")).toThrow("pi only")
     expect(() => resolveRun({ ...task, model: "sol" }, roster, "c")).toThrow("not allowed")
   })
 })

@@ -17,7 +17,7 @@ in
   cue-log-compaction = import ./cue-log-compaction.nix { inherit pkgs cue-supervisor; };
   # Called by agents over bash; resolves scope through cue.
   cue-recall = import ./cue-recall { inherit pkgs; };
-  inherit (cue.packages.${system}) cue cue-agent;
+  inherit (cue.packages.${system}) cue;
   nvim = import ./nvim { inherit pkgs nvf; };
 }
 // import ./tmux { inherit pkgs; }

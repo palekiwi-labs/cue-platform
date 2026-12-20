@@ -27,7 +27,7 @@ export function applyRegistryEntry(rows: Map<string, RegistryRow>, entry: Regist
 
 const RUN_ID_PARTS = /^(\d{8}-\d{6}-[0-9a-f]{6})-([a-z0-9-]+)-(\d+)$/
 
-/** A cue-agent run id split into its batch, agent and position in the batch. */
+/** A supervisor run id split into its batch, agent and position in the batch. */
 export interface RunId {
   runId: string
   batch: string

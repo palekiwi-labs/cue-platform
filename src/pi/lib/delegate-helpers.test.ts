@@ -5,7 +5,6 @@ import {
   checkedPrompts,
   buildDescription,
   formatReceipt,
-  parseAgentList,
   parseSupervisorRoster,
   placeholderPrompt,
   resolvePrompts,
@@ -14,38 +13,28 @@ import {
 
 const listing = JSON.stringify({
   models: {
-    opus: { id: "anthropic/claude-opus", thinking: "medium", provider: "anthropic" },
-    flash: { id: "google/flash", provider: "google" },
+    opus: { id: "anthropic/claude-opus", thinking: "medium" },
+    flash: { id: "google/flash" },
     unused: { id: "x/unused" },
   },
-  agents: [
-    { name: "reviewer", description: "reviews", models: ["opus", "flash"], model: "anthropic/claude-opus" },
-    { name: "plain", description: null, models: [] },
-  ],
+  agents: {
+    reviewer: { description: "reviews", models: ["opus", "flash"] },
+    plain: { models: [] },
+  },
 })
 
-describe("parseAgentList", () => {
-  test("extracts agents with allowlists and the alias registry", () => {
-    const r = parseAgentList(listing)
-    expect(r.agents[0]).toMatchObject({ name: "reviewer", description: "reviews", models: ["opus", "flash"], harness: "pi" })
-    expect(r.models.flash).toEqual({ id: "google/flash", thinking: null, provider: "google" })
-  })
-
-  test("rejects output without an agents array", () => {
-    expect(() => parseAgentList("{}")).toThrow()
-  })
-
-  test("selectable aliases are those some agent allows", () => {
-    expect(selectableAliases(parseAgentList(listing))).toEqual(["opus", "flash"])
+describe("selectableAliases", () => {
+  test("lists the aliases some agent allows", () => {
+    expect(selectableAliases(parseSupervisorRoster(listing))).toEqual(["opus", "flash"])
   })
 })
 
 describe("buildDescription", () => {
   test("marks the default model and lists the registry", () => {
-    const d = buildDescription(parseAgentList(listing))
+    const d = buildDescription(parseSupervisorRoster(listing))
     expect(d).toContain("- reviewer [opus*, flash]: reviews")
     expect(d).toContain("- plain [harness default; no model override]")
-    expect(d).toContain("- opus: anthropic/claude-opus (anthropic, thinking medium)")
+    expect(d).toContain("- opus: anthropic/claude-opus (thinking medium)")
     expect(d).toContain("does NOT see this conversation")
   })
 })
@@ -95,7 +84,7 @@ describe("formatReceipt", () => {
         batch_id: "b",
         runs: [{ ...base, model: "google/flash", agent: "reviewer", outcome: "completed", response: "ok", error: null }],
       },
-      parseAgentList(listing),
+      parseSupervisorRoster(listing),
     )
     expect(text.startsWith("## reviewer@flash - completed")).toBe(true)
   })
@@ -216,7 +205,7 @@ describe("parseSupervisorRoster", () => {
   test("keeps agent names, descriptions, allowlists and aliases", () => {
     const r = parseSupervisorRoster(roster)
     expect(r.agents).toEqual([{ name: "explore", description: "reads", models: ["haiku", "opus"] }])
-    expect(r.models.haiku).toEqual({ id: "9r/haiku", thinking: null, provider: null })
+    expect(r.models.haiku).toEqual({ id: "9r/haiku", thinking: null })
     expect(buildDescription(r)).not.toContain("/nix/store")
   })
 

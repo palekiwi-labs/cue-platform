@@ -3,7 +3,7 @@ import { finalize } from "./finalize";
 import { serveNats } from "./nats";
 import { loadRoster, RosterError } from "./roster";
 import { stateRoot } from "./store";
-import { submitCommand, submitNative, targetCommand, type SubmitOptions } from "./submit";
+import { submitNative, targetCommand, type SubmitOptions } from "./submit";
 
 const USAGE =
   "usage: cue-supervisor submit [--detach] [--request-id <id>] [<spec.json>|-] | status run|batch <id> | cancel run|batch <id> | agents | daemon | finalize <run-dir>";
@@ -78,9 +78,6 @@ async function main(argv: string[]): Promise<number> {
       process.off("SIGINT", stop);
     }
     return 0;
-  }
-  if (command === "submit" && arg === "--wait" && extra === "--spec" && argv[3] && argv.length === 4) {
-    return submitCommand(argv[3]);
   }
   if (command === "submit") {
     const options = submitOptions(argv.slice(1));

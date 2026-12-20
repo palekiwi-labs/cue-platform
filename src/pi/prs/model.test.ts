@@ -196,7 +196,7 @@ test("fmtAge", () => {
 })
 
 test("reviewContext is review-pr-<number>", () => {
-  expect(reviewContext(pr({ number: 42, headRef: "Feat/Cue_Agent!" }))).toBe("review-pr-42")
+  expect(reviewContext(pr({ number: 42, headRef: "Feat/Some_Topic!" }))).toBe("review-pr-42")
 })
 
 test("worktreeFor", () => {

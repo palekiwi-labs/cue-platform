@@ -77,7 +77,7 @@ export function resolveJsDomain(env: NodeJS.ProcessEnv = process.env): string | 
   return trimmed ? trimmed : undefined
 }
 
-/** The cue-agent agent name a session runs as, from `CUE_AGENT_NAME`. */
+/** The agent name a session runs as, from `CUE_AGENT_NAME`. */
 export function agentNameOf(env: NodeJS.ProcessEnv): string | undefined {
   return env.CUE_AGENT_NAME?.trim() || undefined
 }
@@ -136,7 +136,7 @@ export function registrySubject(sid: string, domain: string | undefined): string
 
 const RUN_ID = /^\d{8}-\d{6}-[0-9a-f]{6}-[a-z0-9-]+-\d+$/
 
-/** The cue-agent run id when `sid` is one: cue-agent passes it as pi's session id. */
+/** The supervisor run id when `sid` is one: the supervisor passes it as pi's session id. */
 export function runIdOf(sid: string): string | undefined {
   return RUN_ID.test(sid) ? sid : undefined
 }

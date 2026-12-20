@@ -5,7 +5,7 @@ and the pi integration around them.
 
 cue-platform ships in two parts:
 
-- **The flake** builds the tools: pi, cue, cue-agent, cue-review,
+- **The flake** builds the tools: pi, cue, cue-review,
   cue-recall, cue-supervisor, station, the container tmux (with its
   window picker) and the nvf-based nvim. `packages.<system>.default`
   bundles all of them; each is also exported on its own.
@@ -103,7 +103,7 @@ injection, the footer, session naming and Acuity idle reporting.
 `extensions/` holds tmux-state and session-describe
 (`/describe`). Sessions are browsed in the cue browser (ctrl+r).
 
-The extensions call cue, cue-agent, git and tmux from PATH;
+The extensions call cue, cue-supervisor, git and tmux from PATH;
 the flake bundle provides all but git. Agents write artifacts and log
 entries with the cue CLI over bash, as the injected cue skill teaches.
 

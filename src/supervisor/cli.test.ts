@@ -70,12 +70,6 @@ describe("cue-supervisor submit", () => {
     expect(out.stderr).toContain("invalid spec");
   });
 
-  test("a missing compat spec file exits 2", () => {
-    const out = submit(["--wait", "--spec", join(mkdtempSync(join(tmpdir(), "sup-cli-")), "absent.json")]);
-    expect(out.exitCode).toBe(2);
-    expect(out.stderr).toContain("invalid spec");
-  });
-
   for (const args of [["--detach", "--detach"], ["--request-id", "a", "--request-id", "b"], ["a.json", "b.json"]]) {
     test(`repeated ${args[0]} prints usage and exits 2`, () => {
       const out = submit(args);
