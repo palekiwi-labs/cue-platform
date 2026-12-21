@@ -29,13 +29,6 @@ export interface Binding<Menu extends string = string> {
   run?: () => void
 }
 
-/**
- * ctrl+/ arrives as itself only under the kitty / csi-u protocols; legacy
- * terminals and tmux without extended-keys send 0x1f, which pi-tui
- * reports as ctrl+_ (and ctrl+-).
- */
-export const HELP_KEYS: KeyId[] = ["ctrl+/", "ctrl+_"]
-
 export const keyName = (b: Binding<any>): string => b.display ?? b.keys[0] ?? ""
 
 /**
@@ -107,7 +100,7 @@ export class KeyHelp implements Component {
   invalidate(): void {}
 
   handleInput(data: string): void {
-    if (matchesKey(data, "escape") || HELP_KEYS.some((k) => matchesKey(data, k))) return this.close()
+    if (matchesKey(data, "escape") || data === "?") return this.close()
     if (matchesKey(data, "up") || matchesKey(data, "ctrl+p")) this.scroll = Math.max(0, this.scroll - 1)
     else if (matchesKey(data, "down") || matchesKey(data, "ctrl+n")) this.scroll++
   }

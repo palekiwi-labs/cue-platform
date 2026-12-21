@@ -30,7 +30,7 @@ import {
 import { entryAddress, entryLink, fmtStamp, type LogEntry, logPreview, tracePath } from "./log"
 import { ActionMenu, actionMenuWidth, ACTIONS_KEY, type MenuSection } from "./action-menu"
 import { type Setting, SETTINGS_KEY, SettingsForm, settingsWidth } from "./settings-menu"
-import { type Binding, findBinding, helpWidth, HELP_KEYS, type KeyGroup, KeyHelp, keyName } from "./keymap"
+import { type Binding, findBinding, helpWidth, type KeyGroup, KeyHelp, keyName } from "./keymap"
 import { centeredWindow, moveIndex } from "../../lib/tui/cursor"
 import { ModalFilter } from "../../lib/tui/modal-filter"
 import { KeyMenu, keyMenuWidth } from "../../lib/tui/key-menu"
@@ -912,7 +912,6 @@ export class CueBrowser implements Component {
     if (out.some((b) => b.menu)) add(ACTIONS_KEY, "actions", "view", () => this.showActions())
     add(SETTINGS_KEY, "settings", "view", () => this.showSettings())
     add("?", "keys", "view", () => this.showHelp(), { mode: "normal" })
-    add(HELP_KEYS, "keys", "view", () => this.showHelp(), { hidden: true })
     this.viewMenuRows(out)
   }
 
@@ -1059,7 +1058,6 @@ export class CueBrowser implements Component {
     add(ACTIONS_KEY, "actions", "view", () => this.showActions())
     add(SETTINGS_KEY, "settings", "view", () => this.showSettings())
     add("?", "keys", "view", () => this.showHelp())
-    add(HELP_KEYS, "keys", "view", () => this.showHelp(), { hidden: true })
     this.viewMenuRows(out)
     return out
   }

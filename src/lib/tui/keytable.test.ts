@@ -1,5 +1,5 @@
 import { describe, expect, test } from "bun:test"
-import { type Binding, findBinding, HELP_KEYS, hintText, KeyHelp, layoutHelp } from "./keytable"
+import { type Binding, findBinding, hintText, KeyHelp, layoutHelp } from "./keytable"
 
 const b = (keys: Binding["keys"], label: string, group: Binding["group"], extra: Partial<Binding> = {}): Binding => ({
   keys,
@@ -14,11 +14,6 @@ describe("findBinding", () => {
     const first = b(["ctrl+h"], "copy link", "copy")
     const second = b(["ctrl+h"], "copy address", "copy")
     expect(findBinding([first, second], "\x08")?.label).toBe("copy link")
-  })
-
-  test("help keys match legacy 0x1f", () => {
-    const help = b(HELP_KEYS, "keys", "view")
-    expect(findBinding([help], "\x1f")).toBe(help)
   })
 
   test("skips bindings pinned to another mode", () => {
@@ -39,9 +34,9 @@ describe("hintText", () => {
     const text = hintText([
       b(["escape"], "back", "navigate", { display: "esc", hint: true }),
       b(["ctrl+y"], "copy path", "copy"),
-      b(HELP_KEYS, "keys", "view", { hint: true }),
+      b(["?"], "keys", "view", { hint: true }),
     ])
-    expect(text).toBe("esc back • ctrl+/ keys")
+    expect(text).toBe("esc back • ? keys")
   })
 })
 
@@ -74,7 +69,7 @@ describe("KeyHelp", () => {
     expect(lines[0]).toContain("keys: sessions")
     expect(lines.some((l) => l.includes("enter") && l.includes("resume"))).toBe(true)
     expect(lines.every((l) => l.length <= 40)).toBe(true)
-    help.handleInput("\x1f")
+    help.handleInput("?")
     expect(closed).toBe(true)
   })
 })
