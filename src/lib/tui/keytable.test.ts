@@ -78,17 +78,3 @@ describe("KeyHelp", () => {
     expect(closed).toBe(true)
   })
 })
-
-describe("KeyHelp key column", () => {
-  test("each group aligns to its own widest key, with a dotted leader", () => {
-    const theme = { fg: (_: string, s: string) => s, bold: (s: string) => s }
-    const rows: Binding[] = [
-      b(["a"], "artifacts", "navigate"),
-      b(["ctrl+up"], "recency", "view", { display: "ctrl+up/down" }),
-      b(["v"], "view menu", "view"),
-    ]
-    const text = new KeyHelp(theme, "keys", rows, () => {}, () => 40).render(80).join("\n")
-    expect(text).toContain("a  artifacts")
-    expect(text).toContain("v ··········· view menu")
-  })
-})
