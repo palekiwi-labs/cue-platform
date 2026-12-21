@@ -29,13 +29,6 @@ export interface Binding<Menu extends string = string> {
   run?: () => void
 }
 
-/**
- * ctrl+/ arrives as itself only under the kitty / csi-u protocols; legacy
- * terminals and tmux without extended-keys send 0x1f, which pi-tui
- * reports as ctrl+_ (and ctrl+-).
- */
-export const HELP_KEYS: KeyId[] = ["ctrl+/", "ctrl+_"]
-
 export const keyName = (b: Binding<any>): string => b.display ?? b.keys[0] ?? ""
 
 /**
@@ -71,9 +64,9 @@ export function layoutHelp(
     group,
     rows: bindings.filter((b) => b.group === group && !b.hidden),
   })).filter((b) => b.rows.length > 0)
-  const keyWidth = Math.max(0, ...bindings.filter((b) => !b.hidden).map((b) => visibleWidth(keyName(b))))
-  const labelWidth = Math.max(0, ...bindings.filter((b) => !b.hidden).map((b) => visibleWidth(b.label)))
-  const colWidth = keyWidth + 2 + labelWidth
+  const shown = bindings.filter((b) => !b.hidden)
+  const keyWidth = Math.max(0, ...shown.map((b) => visibleWidth(keyName(b))))
+  const colWidth = Math.max(0, ...shown.map((b) => visibleWidth(keyName(b)) + 2 + visibleWidth(b.label)))
   const gap = 4
   const fit = Math.max(1, Math.floor((maxWidth + gap) / (colWidth + gap)))
   const n = Math.max(1, Math.min(fit, blocks.length))
@@ -107,7 +100,7 @@ export class KeyHelp implements Component {
   invalidate(): void {}
 
   handleInput(data: string): void {
-    if (matchesKey(data, "escape") || HELP_KEYS.some((k) => matchesKey(data, k))) return this.close()
+    if (matchesKey(data, "escape") || data === "?") return this.close()
     if (matchesKey(data, "up") || matchesKey(data, "ctrl+p")) this.scroll = Math.max(0, this.scroll - 1)
     else if (matchesKey(data, "down") || matchesKey(data, "ctrl+n")) this.scroll++
   }
@@ -115,7 +108,7 @@ export class KeyHelp implements Component {
   render(width: number): string[] {
     const t = this.theme
     const inner = Math.max(1, width - 4)
-    const { columns, keyWidth, colWidth } = layoutHelp(this.bindings, inner)
+    const { columns, colWidth } = layoutHelp(this.bindings, inner)
     const cols = columns.map((blocks) => {
       const lines: string[] = []
       for (const block of blocks) {
@@ -123,7 +116,7 @@ export class KeyHelp implements Component {
         lines.push(t.fg("accent", block.group))
         for (const b of block.rows) {
           const k = keyName(b)
-          lines.push(t.fg("warning", k) + " ".repeat(keyWidth - visibleWidth(k) + 2) + t.fg("muted", b.label))
+          lines.push(t.fg("warning", k) + "  " + t.fg("muted", b.label))
         }
       }
       return lines

@@ -1,7 +1,6 @@
 import { buildReport } from "../lib/context-usage"
 import { storedThresholds } from "../lib/session-thresholds"
 import { withViewSwitch } from "../lib/view-switch"
-import { defaultTarget } from "../lib/default-target"
 import { spawn, spawnSync } from "node:child_process"
 import { existsSync, mkdirSync, readFileSync, writeFileSync } from "node:fs"
 import { readFile, stat, unlink } from "node:fs/promises"
@@ -316,7 +315,6 @@ export async function openBrowser(
 ): Promise<void> {
   if (!ctx.hasUI) return
   const sessionAddress = () => currentContext(ctx.sessionManager.getBranch())
-  const target = defaultTarget(ctx.sessionManager.getEntries())
   await ctx.ui.custom<void>(
     (tui, theme, kb, done) => {
       const deps: BrowserDeps = {
@@ -392,7 +390,7 @@ export async function openBrowser(
           sortLog(parseLog(await cueBestEffort(pi, currentWorkdir(ctx), ["log", "list", "--context", address]))),
         storeRoot: () => storeRoot(currentWorkdir(ctx)),
       }
-      const view = new CueBrowser(tui, theme, kb, deps, () => done(), start, target)
+      const view = new CueBrowser(tui, theme, kb, deps, () => done(), start)
       return withViewSwitch(view, ctx, tui, theme, kb, () => done())
     },
     {

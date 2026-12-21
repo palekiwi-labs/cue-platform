@@ -33,7 +33,7 @@ test("sessions view renders partial rows while the load runs", async () => {
   const tui = { requestRender() {}, terminal: { rows: 30, columns: 160 } } as unknown as TUI
   const theme = { fg: (_: string, s: string) => s, bg: (_: string, s: string) => s, bold: (s: string) => s } as unknown as Theme
   const kb = new TuiKeybindingsManager(TUI_KEYBINDINGS) as KeybindingsManager
-  const browser = new CueBrowser(tui, theme, kb, deps, () => {}, { view: "sessions" }, "here")
+  const browser = new CueBrowser(tui, theme, kb, deps, () => {}, { view: "sessions" })
   const text = () => browser.render(160).join("\n")
   await tick()
   expect(text()).toContain("loading…")

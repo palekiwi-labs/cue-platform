@@ -30,9 +30,10 @@ import {
 import { entryAddress, entryLink, fmtStamp, type LogEntry, logPreview, tracePath } from "./log"
 import { ActionMenu, actionMenuWidth, ACTIONS_KEY, type MenuSection } from "./action-menu"
 import { type Setting, SETTINGS_KEY, SettingsForm, settingsWidth } from "./settings-menu"
-import { type Binding, findBinding, helpWidth, HELP_KEYS, hintText, type KeyGroup, KeyHelp } from "./keymap"
+import { type Binding, findBinding, helpWidth, type KeyGroup, KeyHelp, keyName } from "./keymap"
 import { centeredWindow, moveIndex } from "../../lib/tui/cursor"
 import { ModalFilter } from "../../lib/tui/modal-filter"
+import { KeyMenu, keyMenuWidth } from "../../lib/tui/key-menu"
 import { clip as cutRow, contextLine, shownContexts, slugWidthFor, treeRows } from "./context-list"
 import type { TaskCounts } from "../lib/task-counts"
 import {
@@ -231,6 +232,8 @@ interface LogView {
 
 type View = ContextsView | ArtifactsView | SessionsView | LogView
 
+type AddBinding = (keys: KeyId | KeyId[], label: string, group: KeyGroup, run: () => unknown, extra?: Partial<Binding>) => void
+
 const NEXT_SUBSET: Record<SessionSubset, SessionSubset> = {
   recent: "labeled",
   labeled: "recent",
@@ -274,9 +277,8 @@ export class CueBrowser implements Component {
   private previewScroll = 0
   private previewCache: { key: string; lines: string[] } | undefined
   private busy = false
-  private target: Target
   private showPreview = false
-  /** View kinds whose preview sits below the list; alt+l toggles the current one. */
+  /** View kinds whose preview sits below the list; toggled from the view menu. */
   private stacked = new Set<string>(["log"])
   private wizard: Wizard | undefined
   /** Contexts whose children are hidden; survives tab toggles. */
@@ -307,7 +309,7 @@ export class CueBrowser implements Component {
   private contextsFlat = false
   /** Contexts view lists archived contexts too. */
   private showArchived = false
-  /** alt+s cycles through the available scopes. */
+  /** What the contexts and sessions views list; S toggles repo and root. */
   private scope: BrowserScope = "repo"
 
   constructor(
@@ -317,9 +319,7 @@ export class CueBrowser implements Component {
     private deps: BrowserDeps,
     private done: () => void,
     start: BrowserStart,
-    target: Target,
   ) {
-    this.target = target
     const close = done
     this.done = () => {
       this.restoreCursor()
@@ -474,7 +474,7 @@ export class CueBrowser implements Component {
   }
 
   /**
-   * ctrl+r/g and alt+a outside the contexts view: sessions, log or
+   * Jumps outside the contexts view: sessions, log or
    * artifacts of the view's context (the highlighted session's in the
    * sessions view). Artifacts and log replace each other so esc returns
    * past both.
@@ -785,7 +785,7 @@ export class CueBrowser implements Component {
     const s = this.selectedSessionRow()
     if (s) return s.context.address ? { address: s.context.address, slug: s.context.slug } : undefined
     const v = this.view
-    return v.kind === "artifacts" ? v.context : undefined
+    return v.kind === "artifacts" || v.kind === "log" ? v.context : undefined
   }
 
   private previewShown(): boolean {
@@ -812,134 +812,208 @@ export class CueBrowser implements Component {
   private bindings(): Binding[] {
     const v = this.view
     if (v.kind === "artifacts") return this.artifactBindings(v)
-    const k = v.kind
+    if (v.kind === "log") return this.logBindings(v)
+    const out: Binding[] = []
+    const add = (keys: KeyId | KeyId[], label: string, group: KeyGroup, run: () => unknown, extra: Partial<Binding> = {}) =>
+      out.push({ keys: Array.isArray(keys) ? keys : [keys], label, group, run: () => void run(), ...extra })
+    const key = (keys: KeyId | KeyId[], label: string, group: KeyGroup, run: () => unknown, extra: Partial<Binding> = {}) =>
+      add(keys, label, group, run, { mode: "normal", ...extra })
+    const m = (menu: MenuSection): Partial<Binding> => ({ menu })
+
+    this.navBindings(add, key)
+    if (v.kind === "contexts") {
+      const tree = !this.contextsFlat && v.query.trim() === ""
+      key("r", "resume in tmux", "act", () => this.onResumeContext("tmux"), { ...m("act") })
+      key("shift+r", "resume here", "act", () => this.onResumeContext("here"), { display: "R", ...m("act") })
+      key("n", "new session in tmux", "act", () => this.onNewSession("tmux"), { ...m("act") })
+      key("shift+n", "new session here", "act", () => this.onNewSession("here"), { display: "N", ...m("act") })
+      key("e", "open in tmux", "act", () => this.onOpen(undefined, "tmux"), { ...m("open") })
+      key("shift+e", "open here", "act", () => this.onOpen(undefined, "here"), { display: "E", ...m("open") })
+      key("a", "artifacts", "navigate", this.pushFromContext((c) => this.pushArtifacts(c)), m("open"))
+      key("s", "sessions", "navigate", this.pushFromContext((c) => this.pushSessions(c)), m("open"))
+      key("b", "log", "navigate", this.pushFromContext((c) => this.pushLog(c)), m("open"))
+      if (tree) {
+        add("left", "fold / parent", "navigate", () => this.onContextLeft(v), { display: "left/right" })
+        add("right", "unfold", "navigate", () => this.onContextRight(v), { hidden: true })
+        key("space", "fold", "view", () => this.onToggleCollapse(v), m("view"))
+        key("z", "fold all", "view", () => this.onCollapseAll(v), m("view"))
+      } else {
+        key("f", "reveal in tree", "view", () => this.onReveal(v), m("view"))
+      }
+      key("c", "create child context", "act", () => this.startCreateContext(), m("act"))
+      key("l", "link session", "act", () => this.onLink(), m("act"))
+      key("p", "pin", "act", () => this.onTogglePin(v), m("act"))
+      key("x", "archive", "act", () => this.onToggleArchive(v), m("act"))
+    } else {
+      key("r", "resume in tmux", "act", () => this.onResume(undefined, "tmux"), { ...m("act") })
+      key("shift+r", "resume here", "act", () => this.onResume(undefined, "here"), { display: "R", ...m("act") })
+      key("n", "new session in tmux", "act", () => this.onNewSession("tmux"), { ...m("act") })
+      key("shift+n", "new session here", "act", () => this.onNewSession("here"), { display: "N", ...m("act") })
+      key("a", "artifacts", "navigate", () => this.jumpTo("artifacts"), m("open"))
+      key("b", "log", "navigate", () => this.jumpTo("log"), m("open"))
+      add("tab", "window/labeled", "view", () => {
+        v.subset = NEXT_SUBSET[v.subset]
+        v.selected = 0
+        this.previewScroll = this.previewStart()
+        return this.loadSessions(v)
+      }, { mode: "normal" })
+      if (!this.sessionsFlat && v.subset !== "labeled" && v.query.trim() === "") {
+        add("left", "fold / context", "navigate", () => this.onSessionsLeft(v), { display: "left/right" })
+        add("right", "unfold", "navigate", () => this.onSessionsRight(v), { hidden: true })
+        key("space", "fold", "view", () => this.onFoldSessions(v), m("view"))
+        key("z", "fold all", "view", () => this.onFoldSessionsAll(v), m("view"))
+      }
+      key("l", "link to context", "act", () => this.onLink(), m("act"))
+      key("d", "describe", "act", () => this.onDescribe(), m("act"))
+      key("u", "unlabel", "act", () => this.onClearLabel(), m("act"))
+      key("shift+d", "delete", "act", () => this.onDelete(), { display: "D", ...m("act") })
+      this.previewBindings(add)
+    }
+    key("y", "copy address", "copy", () => this.onCopy("address"), { ...m("copy") })
+    key("shift+y", "copy path", "copy", () => this.onCopy("path"), { display: "Y", ...m("copy") })
+    key("shift+s", "scope repo/root", "view", () => {
+      this.scope = this.scope === "repo" ? (this.deps.root() ? "root" : "store") : "repo"
+      this.reloadIfScopeChanged()
+    }, { display: "S", ...m("view") })
+    add("ctrl+up", "recency wider/narrower", "view", () => this.stepRecency(1), { display: "ctrl+up/down" })
+    add("ctrl+down", "narrow recency", "view", () => this.stepRecency(-1), { hidden: true })
+    key("v", "view menu", "view", () => this.showViewMenu())
+    this.tailBindings(add, out)
+    return out
+  }
+
+  /** Movement, back and filter entry shared by the filtered views. */
+  private navBindings(add: AddBinding, key: AddBinding): void {
     const move = (delta: number, wrap = false) => {
-      v.selected = moveIndex(v.selected, this.shownCount(), delta, wrap)
+      this.view.selected = moveIndex(this.view.selected, this.shownCount(), delta, wrap)
       this.previewScroll = this.previewStart()
       this.refresh()
     }
     const page = Math.max(1, this.bodyHeight() - 1)
     const kbKeys = (id: string) => this.kb.getKeys(id as any) as KeyId[]
-    const out: Binding[] = []
-    const add = (keys: KeyId | KeyId[], label: string, group: KeyGroup, run: () => unknown, extra: Partial<Binding> = {}) =>
-      out.push({ keys: Array.isArray(keys) ? keys : [keys], label, group, run: () => void run(), ...extra })
-    const pushContext = (push: (c: { address: string; slug: string }) => void) => () => {
-      const c = this.selectedContext()
-      if (c) push({ address: c.address, slug: c.slug })
-    }
-    const m = (menu: MenuSection): Partial<Binding> => ({ menu })
-
-    add("escape", this.views.length > 1 ? "back" : "close", "navigate", () => this.back(), { display: "esc", hint: true })
-    {
-      const normal = (keys: KeyId | KeyId[], label: string, run: () => void, extra: Partial<Binding> = {}) =>
-        add(keys, label, "navigate", run, { mode: "normal", ...extra })
-      normal("q", this.views.length > 1 ? "back" : "close", () => this.back(), { hidden: true })
-      normal("j", "down", () => move(1, true), { display: "j/k" })
-      normal("k", "up", () => move(-1, true), { display: "k" })
-      normal("g", "top", () => move(-Infinity), { display: "g" })
-      normal("shift+g", "bottom", () => move(Infinity), { display: "G" })
-      normal("?", "keys", () => this.showHelp(), { hidden: true })
-      out.push({ keys: [], label: "filter", group: "navigate", hint: true, mode: "normal", display: "/ or i" })
-    }
-    add(kbKeys("tui.select.up"), "up", "navigate", () => move(-1, true))
-    add(kbKeys("tui.select.down"), "down", "navigate", () => move(1, true))
+    const back = this.views.length > 1 ? "back" : "close"
+    add("escape", back, "navigate", () => this.back(), { display: "q/esc" })
+    key("q", back, "navigate", () => this.back(), { hidden: true })
+    add(kbKeys("tui.select.up"), "move", "navigate", () => move(-1, true), { display: "up/down" })
+    add(kbKeys("tui.select.down"), "down", "navigate", () => move(1, true), { hidden: true })
     add(kbKeys("tui.select.pageUp"), "page up", "navigate", () => move(-page))
     add(kbKeys("tui.select.pageDown"), "page down", "navigate", () => move(page))
-    const enterLabel = k === "contexts" || k === "sessions" ? "resume" : k === "log" ? "open trace" : "open"
-    add("enter", enterLabel, "act", () => this.onEnter(), { hint: true, ...m(k === "contexts" || k === "sessions" ? "act" : "open") })
-    add("ctrl+e", k === "log" ? "open trace" : "open", "act", () => this.onOpen())
-    add("ctrl+t", "target here/tmux", "act", () => {
-      this.target = this.target === "here" ? "tmux" : "here"
-      this.tui.requestRender()
-    })
-    if (k === "log") {
-      add("ctrl+y", "copy address", "copy", () => this.onCopyLog("address"), m("copy"))
-      add("ctrl+h", "copy link", "copy", () => this.onCopyLog("link"), m("copy"))
-    } else {
-      add("ctrl+h", "copy address", "copy", () => this.onCopy("address"), m("copy"))
-      add("ctrl+y", "copy path", "copy", () => this.onCopy("path"), m("copy"))
+    add("home", "top", "navigate", () => move(-Infinity), { hidden: true })
+    add("end", "bottom", "navigate", () => move(Infinity), { hidden: true })
+    key("g", "top", "navigate", () => move(-Infinity), { display: "g/home" })
+    key("shift+g", "bottom", "navigate", () => move(Infinity), { display: "G/end" })
+    add([], "filter", "navigate", () => {}, { mode: "normal", display: "/ or i", run: undefined })
+  }
+
+  private previewBindings(add: AddBinding): void {
+    if (!this.showPreview) return
+    const page = Math.max(1, this.bodyHeight() - 1)
+    add("shift+down", "preview down", "view", () => this.scrollPreview(Math.floor(page / 2)))
+    add("shift+up", "preview up", "view", () => this.scrollPreview(-Math.floor(page / 2)))
+    add("ctrl+home", "preview top", "view", () => this.scrollTo(0))
+    add("ctrl+end", "preview bottom", "view", () => this.scrollTo(Number.MAX_SAFE_INTEGER))
+  }
+
+  private tailBindings(add: AddBinding, out: Binding[]): void {
+    if (out.some((b) => b.menu)) add(ACTIONS_KEY, "actions", "view", () => this.showActions())
+    add(SETTINGS_KEY, "settings", "view", () => this.showSettings())
+    add("?", "keys", "view", () => this.showHelp(), { mode: "normal" })
+    this.viewMenuRows(out)
+  }
+
+  /** Display-only help rows for the keys inside the v menu. */
+  private viewMenuRows(out: Binding[]): void {
+    if (!out.some((b) => b.keys.includes("v"))) return
+    for (const b of this.viewMenuBindings()) {
+      out.push({ keys: [], label: b.label, group: "view", display: `v ${keyName(b)}` })
     }
-    if (k === "contexts") add("ctrl+n", "new context", "act", () => this.startCreateContext(), m("act"))
-    else add("ctrl+n", "new artifact", "act", () => this.startWizard(), m("act"))
-    add("ctrl+s", "new session", "act", () => this.onNewSession(), m("act"))
-    add("alt+r", "reload", "view", () => this.reload(), m("view"))
-    add("ctrl+up", "recency up", "view", () => this.stepRecency(1))
-    add("ctrl+down", "recency down", "view", () => this.stepRecency(-1))
+  }
+
+  /** Bindings of the v popup: settings of the current view, one key each. */
+  private viewMenuBindings(): Binding[] {
+    const v = this.view
+    const out: Binding[] = []
+    const add = (key: KeyId, label: string, run: () => unknown, display?: string) =>
+      out.push({ keys: [key], label, group: "view", run: () => void run(), display })
     if (v.kind === "contexts") {
-      add("ctrl+l", "link session", "act", () => this.onLink(), m("act"))
-      add("alt+f", "pin", "act", () => this.onTogglePin(v), m("act"))
-      add("alt+x", "archive", "act", () => this.onToggleArchive(v), m("act"))
-      add("alt+v", "show archived", "view", () => {
-        this.showArchived = !this.showArchived
-        return this.loadContexts(v, this.selectedContext()?.address)
-      })
-      add("alt+t", "tree/flat", "view", () => {
+      add("t", "tree/flat", () => {
         const keep = this.selectedContext()?.address
         this.contextsFlat = !this.contextsFlat
         v.selected = 0
         if (keep) this.selectContext(v, keep)
         this.refresh()
       })
-      if (!this.contextsFlat) {
-        add("alt+z", "fold", "view", () => this.onToggleCollapse(v), m("view"))
-        add("shift+tab", "fold all", "view", () => this.onCollapseAll(v), m("view"))
-      }
-      add("ctrl+r", "sessions", "navigate", pushContext((c) => this.pushSessions(c)), { hint: true, ...m("open") })
-      add("alt+enter", "reveal in tree", "view", () => this.onReveal(v), {
-        hint: this.contextsFlat || v.query.trim() !== "",
-        ...m("view"),
+      add("a", "show/hide archived", () => {
+        this.showArchived = !this.showArchived
+        return this.loadContexts(v, this.selectedContext()?.address)
       })
-      add("alt+a", "artifacts", "navigate", pushContext((c) => this.pushArtifacts(c)), m("open"))
-      add("ctrl+g", "log", "navigate", pushContext((c) => this.pushLog(c)), m("open"))
-    } else if (v.kind === "sessions") {
-      add("tab", "window/labeled", "view", () => {
-        v.subset = NEXT_SUBSET[v.subset]
-        v.selected = 0
-        this.previewScroll = this.previewStart()
-        return this.loadSessions(v)
-      }, { hint: true })
-      add("ctrl+l", "link to context", "act", () => this.onLink(), m("act"))
-      add("alt+z", "fold", "view", () => this.onFoldSessions(v), m("view"))
-      add("shift+tab", "fold all", "view", () => this.onFoldSessionsAll(v), m("view"))
-      add("alt+t", "tree/flat", "view", () => {
+    } else if (v.kind === "sessions" || v.kind === "log") {
+      if (v.kind === "sessions") add("t", "tree/flat", () => {
         this.sessionsFlat = !this.sessionsFlat
         v.selected = 0
         this.previewScroll = this.previewStart()
         this.refresh()
       })
-      add("ctrl+x", "delete", "act", () => this.onDelete(), m("act"))
-      add("alt+u", "unlabel", "act", () => this.onClearLabel(), m("act"))
-      add("alt+d", "describe", "act", () => this.onDescribe(), m("act"))
-    }
-    if (k === "contexts" || k === "sessions") {
-      add("alt+s", "scope", "view", () => {
-        const scopes = this.scopes()
-        this.scope = scopes[(scopes.indexOf(this.scope) + 1) % scopes.length]!
-        this.reloadIfScopeChanged()
-      })
-    }
-    if (k !== "contexts") {
-      if (k !== "sessions") add("ctrl+r", "sessions", "navigate", () => this.jumpTo("sessions"), m("open"))
-      if (k !== "log") add("ctrl+g", "log", "navigate", () => this.jumpTo("log"), m("open"))
-      add("alt+a", "artifacts", "navigate", () => this.jumpTo("artifacts"), m("open"))
-      add("alt+p", "preview", "view", () => {
+      add("p", "preview on/off", () => {
         this.showPreview = !this.showPreview
         this.refresh()
       })
-      add("alt+l", "layout", "view", () => {
-        if (!this.stacked.delete(k)) this.stacked.add(k)
+      add("o", "preview beside/below", () => {
+        if (!this.stacked.delete(v.kind)) this.stacked.add(v.kind)
         this.refresh()
       })
-      if (this.showPreview) {
-        add("shift+down", "preview down", "view", () => this.scrollPreview(Math.floor(page / 2)))
-        add("shift+up", "preview up", "view", () => this.scrollPreview(-Math.floor(page / 2)))
-        add("ctrl+home", "preview top", "view", () => this.scrollTo(0))
-        add("ctrl+end", "preview bottom", "view", () => this.scrollTo(Number.MAX_SAFE_INTEGER))
-      }
+    } else if (v.kind === "artifacts") {
+      add("t", "task tree/recent list", () => this.toggleArtifactLayout(v))
     }
-    if (out.some((b) => b.menu)) add(ACTIONS_KEY, "actions", "view", () => this.showActions(), { hint: true })
-    add(SETTINGS_KEY, "settings", "view", () => this.showSettings(), { hint: true })
-    add(HELP_KEYS, "keys", "view", () => this.showHelp(), { hint: true })
+    add("r", "reload", () => this.reload())
+    return out
+  }
+
+  private showViewMenu(): void {
+    const bindings = this.viewMenuBindings()
+    const title = `view: ${this.view.kind}`
+    let handle: OverlayHandle | undefined
+    const menu = new KeyMenu(this.theme, title, bindings, () => {
+      handle?.hide()
+      this.tui.requestRender()
+    })
+    const wrapped: Component = {
+      render: (w) => menu.render(w),
+      invalidate: () => menu.invalidate(),
+      handleInput: (data) => {
+        menu.handleInput(data)
+        this.tui.requestRender()
+      },
+    }
+    handle = this.tui.showOverlay(wrapped, { anchor: "center", width: keyMenuWidth(bindings, title) })
+    this.tui.requestRender()
+  }
+
+  /**
+   * Key table of the log view: its modifier chords stay until the view
+   * gets its own single-letter design.
+   */
+  private logBindings(v: LogView): Binding[] {
+    const out: Binding[] = []
+    const add = (keys: KeyId | KeyId[], label: string, group: KeyGroup, run: () => unknown, extra: Partial<Binding> = {}) =>
+      out.push({ keys: Array.isArray(keys) ? keys : [keys], label, group, run: () => void run(), ...extra })
+    const key = (keys: KeyId | KeyId[], label: string, group: KeyGroup, run: () => unknown, extra: Partial<Binding> = {}) =>
+      add(keys, label, group, run, { mode: "normal", ...extra })
+    const m = (menu: MenuSection): Partial<Binding> => ({ menu })
+    this.navBindings(add, key)
+    key("e", "open trace in tmux", "act", () => this.onOpen(undefined, "tmux"), { ...m("open") })
+    key("shift+e", "open trace here", "act", () => this.onOpen(undefined, "here"), { display: "E", ...m("open") })
+    key("n", "new session in tmux", "act", () => this.onNewSession("tmux"), { ...m("act") })
+    key("shift+n", "new session here", "act", () => this.onNewSession("here"), { display: "N", ...m("act") })
+    key("y", "copy address", "copy", () => this.onCopyLog("address"), { ...m("copy") })
+    key("shift+y", "copy link", "copy", () => this.onCopyLog("link"), { display: "Y", ...m("copy") })
+    key("a", "artifacts", "navigate", () => this.jumpTo("artifacts"), m("open"))
+    key("s", "sessions", "navigate", () => this.jumpTo("sessions"), m("open"))
+    add("ctrl+up", "recency wider/narrower", "view", () => this.stepRecency(1), { display: "ctrl+up/down" })
+    add("ctrl+down", "narrow recency", "view", () => this.stepRecency(-1), { hidden: true })
+    key("v", "view menu", "view", () => this.showViewMenu())
+    this.previewBindings(add)
+    this.tailBindings(add, out)
     return out
   }
 
@@ -961,47 +1035,89 @@ export class CueBrowser implements Component {
     const tree = v.layout === "tree"
     const onTask = this.selectedArtifact()?.type === "task"
 
-    add(["escape", "q"], this.views.length > 1 ? "back" : "close", "navigate", () => this.back(), { display: "q/esc", hint: true })
-    add(["down", "j"], "down", "navigate", () => move(1), { display: "j/k" })
-    add(["up", "k"], "up", "navigate", () => move(-1), { display: "k" })
-    add(["home", "g"], "top", "navigate", () => move(-Infinity), { display: "g" })
-    add(["end", "shift+g"], "bottom", "navigate", () => move(Infinity), { display: "G" })
-    add(["pageDown", "ctrl+d"], "page down", "navigate", () => move(Math.floor(page / 2)))
-    add(["pageUp", "ctrl+u"], "page up", "navigate", () => move(-Math.floor(page / 2)))
+    add(["escape", "q"], this.views.length > 1 ? "back" : "close", "navigate", () => this.back(), { display: "q/esc" })
+    add("down", "move", "navigate", () => move(1), { display: "up/down" })
+    add("up", "up", "navigate", () => move(-1), { hidden: true })
+    add(["home", "g"], "top", "navigate", () => move(-Infinity), { display: "g/home" })
+    add(["end", "shift+g"], "bottom", "navigate", () => move(Infinity), { display: "G/end" })
+    add("pageDown", "page down", "navigate", () => move(Math.floor(page / 2)))
+    add("pageUp", "page up", "navigate", () => move(-Math.floor(page / 2)))
     if (tree) {
-      add(["left", "h"], "fold / up a level", "navigate", () => this.onCloseArtifact(v), { display: "h/l" })
-      add(["right", "l"], "unfold", "navigate", () => { if (!this.onOpenFold(v)) move(1) })
-      add("space", "fold", "view", () => this.onFoldArtifact(v), { hint: true, ...m("view") })
+      add("left", "fold / up a level", "navigate", () => this.onCloseArtifact(v), { display: "left/right" })
+      add("right", "unfold", "navigate", () => { if (!this.onOpenFold(v)) move(1) }, { hidden: true })
+      add("space", "fold", "view", () => this.onFoldArtifact(v), m("view"))
       add("z", "fold all", "view", () => this.onFoldArtifactsAll(v), m("view"))
     }
-    add(["enter", "e"], "open", "act", () => this.onEnterArtifact(v), { display: "e/enter", hint: true, ...m("open") })
-    add("o", "open in tmux", "act", () => { const p = this.selectedPath(); if (p) this.onTmux(p) }, m("open"))
-    add("s", onTask ? "new session on task" : "new session", "act", () => this.onNewSession(), { hint: onTask, ...m("act") })
-    add("shift+s", "status", "act", () => this.onPickStatus(v), { display: "S", hint: onTask, ...m("act") })
-    add("a", "set active task", "act", () => this.onSetTask(), { hint: onTask, ...m("act") })
-    add("y", "copy address", "copy", () => this.onCopy("address"), { hint: true, ...m("copy") })
+    add("e", "open in tmux", "act", () => this.onEnterArtifact(v, "tmux"), { ...m("open") })
+    add("shift+e", "open here", "act", () => this.onEnterArtifact(v, "here"), { display: "E", ...m("open") })
+    const session = onTask ? "new session on task" : "new session"
+    add("n", `${session} in tmux`, "act", () => this.onNewSession("tmux"), { ...m("act") })
+    add("shift+n", `${session} here`, "act", () => this.onNewSession("here"), { display: "N", ...m("act") })
+    add("shift+s", "status", "act", () => this.onPickStatus(v), { display: "S", ...m("act") })
+    add("l", "set active task", "act", () => this.onSetTask(), m("act"))
+    add("c", "create artifact", "act", () => this.startWizard(), m("act"))
+    add("y", "copy address", "copy", () => this.onCopy("address"), { ...m("copy") })
     add("shift+y", "copy path", "copy", () => this.onCopy("path"), { display: "Y", ...m("copy") })
-    add("n", "new artifact", "act", () => this.startWizard(), m("act"))
-    add("t", tree ? "recent list" : "task tree", "view", () => this.toggleArtifactLayout(v), { hint: true, ...m("view") })
-    add("r", "reload", "view", () => this.reload(), m("view"))
-    add("ctrl+t", "target here/tmux", "act", () => {
-      this.target = this.target === "here" ? "tmux" : "here"
-      this.tui.requestRender()
-    })
-    add("ctrl+r", "sessions", "navigate", () => this.jumpTo("sessions"), m("open"))
-    add("ctrl+g", "log", "navigate", () => this.jumpTo("log"), m("open"))
-    add(ACTIONS_KEY, "actions", "view", () => this.showActions(), { hint: true })
+    add("s", "sessions", "navigate", () => this.jumpTo("sessions"), m("open"))
+    add("b", "log", "navigate", () => this.jumpTo("log"), m("open"))
+    add("v", "view menu", "view", () => this.showViewMenu())
+    add(ACTIONS_KEY, "actions", "view", () => this.showActions())
     add(SETTINGS_KEY, "settings", "view", () => this.showSettings())
-    add(["?", ...HELP_KEYS], "keys", "view", () => this.showHelp(), { display: "?", hint: true })
+    add("?", "keys", "view", () => this.showHelp())
+    this.viewMenuRows(out)
     return out
   }
 
-  /** enter/e: open the artifact, or fold the highlighted section or group. */
-  private async onEnterArtifact(v: ArtifactsView): Promise<void> {
+  /** e/E: open the artifact, or fold the highlighted section or group. */
+  private async onEnterArtifact(v: ArtifactsView, target: Target): Promise<void> {
     const r = this.shownArtifacts(v)[v.selected]
     if (!r) return
     if (r.kind === "section" || r.kind === "group") return this.toggleFold(v, r.key)
-    await this.onOpen()
+    await this.onOpen(undefined, target)
+  }
+
+  private pushFromContext(push: (c: ContextRef) => void): () => void {
+    return () => {
+      const c = this.selectedContext()
+      if (c) push({ address: c.address, slug: c.slug })
+    }
+  }
+
+  /** left in the contexts tree: fold an open node, else go to its parent. */
+  private onContextLeft(v: ContextsView): void {
+    const c = this.selectedContext()
+    if (!c) return
+    const tree = this.treeRows(v)
+    const i = tree.findIndex((r) => r.address === c.address)
+    const open = i >= 0 && (tree[i + 1]?.depth ?? 0) > tree[i]!.depth && !this.collapsed.has(c.address)
+    if (open) return this.onToggleCollapse(v)
+    const parent = ancestorsOf(tree, c.address).at(-1)
+    if (parent && this.selectContext(v, parent)) this.refresh()
+  }
+
+  /** right in the contexts tree: unfold a folded node. */
+  private onContextRight(v: ContextsView): void {
+    const c = this.selectedContext()
+    if (c && this.collapsed.has(c.address)) this.onToggleCollapse(v)
+  }
+
+  /** left in the sessions tree: fold an open context, or go to a session's context. */
+  private onSessionsLeft(v: SessionsView): void {
+    const r = this.selectedSessionRow()
+    if (!r) return
+    if (r.kind === "context") {
+      if (r.sessions.length > 0 && !this.sessionFolds?.has(r.context.address)) this.onFoldSessions(v)
+      return
+    }
+    const i = this.shownSessions(v).findIndex((x) => x.kind === "context" && x.context.address === r.context.address)
+    if (i >= 0) v.selected = i
+    this.refresh()
+  }
+
+  /** right in the sessions tree: unfold a folded context. */
+  private onSessionsRight(v: SessionsView): void {
+    const r = this.selectedSessionRow()
+    if (r?.kind === "context" && this.sessionFolds?.has(r.context.address)) this.onFoldSessions(v)
   }
 
   /** s: pick a new status for the highlighted task, plan or note. */
@@ -1099,7 +1215,6 @@ export class CueBrowser implements Component {
         else this.stacked.delete(k)
       })
     }
-    toggle("target", "display", ["here", "tmux"], this.target === "tmux", (on) => { this.target = on ? "tmux" : "here" })
     return out
   }
 
@@ -1227,7 +1342,7 @@ export class CueBrowser implements Component {
     }
   }
 
-  /** alt+r: reread the view's rows from cue (and previews), keeping the selection. */
+  /** Reread the view's rows from cue (and previews), keeping the selection. */
   private reload(): void {
     const v = this.view
     this.notify("reloaded")
@@ -1240,7 +1355,7 @@ export class CueBrowser implements Component {
     return void this.loadArtifacts(v)
   }
 
-  /** Reload the shown contexts or sessions when alt+s changed the scope since. */
+  /** Reload the shown contexts or sessions when the scope changed since. */
   private reloadIfScopeChanged(): void {
     const v = this.view
     if ((v.kind !== "contexts" && v.kind !== "sessions") || v.scope === this.scope) return
@@ -1274,15 +1389,9 @@ export class CueBrowser implements Component {
     this.tui.requestRender()
   }
 
-  private async onEnter(): Promise<void> {
-    if (this.view.kind === "sessions") return this.onResume()
-    if (this.view.kind === "contexts") return this.onResumeContext()
-    await this.onOpen()
-  }
-
-  private async onOpen(path = this.selectedPath()): Promise<void> {
+  private async onOpen(path = this.selectedPath(), target: Target): Promise<void> {
     if (!path) return
-    if (this.target === "tmux") return this.onTmux(path)
+    if (target === "tmux") return this.onTmux(path)
     this.busy = true
     this.restoreCursor()
     try {
@@ -1327,18 +1436,14 @@ export class CueBrowser implements Component {
     }
   }
 
-  private onNewSession(): void {
+  private onNewSession(target: Target): void {
     const c = this.actionContext()
     if (!c) return
     const a = this.view.kind === "artifacts" ? this.selectedArtifact() : undefined
     const task = a?.type === "task" ? this.selectedAddress() : undefined
-    this.startSession(c, task)
-  }
-
-  private startSession(c: ContextRef, task?: string): void {
-    const err = this.deps.newSession(c.address, this.target, task)
+    const err = this.deps.newSession(c.address, target, task)
     if (err) return this.notify(err)
-    if (this.target === "here") return this.done()
+    if (target === "here") return this.done()
     this.notify(`started a session for ${c.slug} in tmux`)
   }
 
@@ -1392,7 +1497,7 @@ export class CueBrowser implements Component {
     this.notify(`created ${type}/${filename}`)
     const v = this.view
     if (v.kind === "artifacts" && v.context.address === w.context.address) void this.loadArtifacts(v)
-    await this.onOpen(res.path)
+    await this.onOpen(res.path, "tmux")
   }
 
   private async onTogglePin(v: ContextsView): Promise<void> {
@@ -1426,7 +1531,7 @@ export class CueBrowser implements Component {
   }
 
   /**
-   * alt+enter: show the highlighted context in the tree — clear the
+   * Show the highlighted context in the tree — clear the
    * query, leave flat, unfold its ancestors (structural, from the
    * pre-order rows) and select it. The recency window and unrelated
    * folds stay; zv-style, the unfolds persist.
@@ -1494,24 +1599,24 @@ export class CueBrowser implements Component {
     this.refresh()
   }
 
-  /** Contexts view enter: resume the context's most recent session. */
-  private async onResumeContext(): Promise<void> {
+  /** Resume the context's most recent session. */
+  private async onResumeContext(target: Target): Promise<void> {
     const c = this.selectedContext()
     if (!c) return
     const sessions = await this.sessionsLoad()
     const newest = sessions
       .filter((s) => s.address === c.address)
       .reduce<SessionRow | undefined>((a, s) => (a && a.modified >= s.modified ? a : s), undefined)
-    if (!newest) return this.notify(`no sessions in ${c.slug}; ctrl+s for a new one`)
-    this.onResume(newest)
+    if (!newest) return this.notify(`no sessions in ${c.slug}; n for a new one`)
+    this.onResume(newest, target)
   }
 
-  private onResume(s = this.selectedSession()): void {
+  private onResume(s = this.selectedSession(), target: Target): void {
     if (!s) return
     if (s.path === this.deps.currentSession()) return this.notify("already in this session")
-    const err = this.deps.resume(s, this.target)
+    const err = this.deps.resume(s, target)
     if (err) return this.notify(err)
-    if (this.target === "here") return this.done()
+    if (target === "here") return this.done()
     this.notify(`resumed ${s.description.slice(0, 40)} in tmux`)
   }
 
@@ -1831,7 +1936,7 @@ export class CueBrowser implements Component {
     return out.slice(0, height)
   }
 
-  /** Scopes alt+s cycles through: root only when one is set. */
+  /** Scopes the settings form offers: root only when one is set. */
   private scopes(): BrowserScope[] {
     return this.deps.root() ? ["root", "repo", "store"] : ["repo", "store"]
   }
@@ -1854,9 +1959,8 @@ export class CueBrowser implements Component {
         : v.kind === "log"
           ? `Cue log ${t.fg("muted", `${recencyLabel(this.recencyDays)} ${v.context.address}`)}`
           : `Cue artifacts ${t.fg("muted", `${v.layout === "tree" ? "task tree" : "recent"} ${v.context.address}`)}`
-    const target = t.fg(this.target === "here" ? "warning" : "muted", `[${this.target}]`)
     const right = t.fg("dim", `session: ${here ?? "none"}`)
-    const left = t.fg("accent", t.bold(title)) + "  " + target + this.scopeTag()
+    const left = t.fg("accent", t.bold(title)) + this.scopeTag()
     const gap = Math.max(1, width - visibleWidth(left) - visibleWidth(right))
     return left + " ".repeat(gap) + right
   }
@@ -1874,7 +1978,7 @@ export class CueBrowser implements Component {
         : ["enter create", "tab slug/path", "esc back"]
       return truncateToWidth(this.theme.fg("dim", hints.join(" • ")), width, "…")
     }
-    return truncateToWidth(this.theme.fg("dim", hintText(this.bindings())), width, "…")
+    return truncateToWidth(this.theme.fg("dim", "? keys"), width, "…")
   }
 
 
