@@ -272,7 +272,6 @@ export class CueBrowser implements Component {
   private previewScroll = 0
   private previewCache: { key: string; lines: string[] } | undefined
   private busy = false
-  private target: Target
   private showPreview = false
   /** View kinds whose preview sits below the list; toggled from the view menu. */
   private stacked = new Set<string>(["log"])
@@ -315,9 +314,7 @@ export class CueBrowser implements Component {
     private deps: BrowserDeps,
     private done: () => void,
     start: BrowserStart,
-    target: Target,
   ) {
-    this.target = target
     const close = done
     this.done = () => {
       this.restoreCursor()
@@ -782,7 +779,7 @@ export class CueBrowser implements Component {
     const s = this.selectedSessionRow()
     if (s) return s.context.address ? { address: s.context.address, slug: s.context.slug } : undefined
     const v = this.view
-    return v.kind === "artifacts" ? v.context : undefined
+    return v.kind === "artifacts" || v.kind === "log" ? v.context : undefined
   }
 
   private previewShown(): boolean {
@@ -945,8 +942,8 @@ export class CueBrowser implements Component {
         this.showArchived = !this.showArchived
         return this.loadContexts(v, this.selectedContext()?.address)
       })
-    } else if (v.kind === "sessions") {
-      add("t", "tree/flat", () => {
+    } else if (v.kind === "sessions" || v.kind === "log") {
+      if (v.kind === "sessions") add("t", "tree/flat", () => {
         this.sessionsFlat = !this.sessionsFlat
         v.selected = 0
         this.previewScroll = this.previewStart()
@@ -957,7 +954,7 @@ export class CueBrowser implements Component {
         this.refresh()
       })
       add("o", "preview beside/below", () => {
-        if (!this.stacked.delete("sessions")) this.stacked.add("sessions")
+        if (!this.stacked.delete(v.kind)) this.stacked.add(v.kind)
         this.refresh()
       })
     } else if (v.kind === "artifacts") {
@@ -999,28 +996,17 @@ export class CueBrowser implements Component {
       add(keys, label, group, run, { mode: "normal", ...extra })
     const m = (menu: MenuSection): Partial<Binding> => ({ menu })
     this.navBindings(add, key)
-    add(["enter", "ctrl+e"], "open trace", "act", () => this.onOpen(), { display: "enter/ctrl+e", ...m("open") })
-    add("ctrl+t", "target here/tmux", "act", () => {
-      this.target = this.target === "here" ? "tmux" : "here"
-      this.tui.requestRender()
-    })
-    add("ctrl+y", "copy address", "copy", () => this.onCopyLog("address"), m("copy"))
-    add("ctrl+h", "copy link", "copy", () => this.onCopyLog("link"), m("copy"))
-    add("ctrl+n", "new artifact", "act", () => this.startWizard(), m("act"))
-    add("ctrl+s", "new session", "act", () => this.onNewSession(this.target), m("act"))
-    add("alt+r", "reload", "view", () => this.reload(), m("view"))
+    key("e", "open trace in tmux", "act", () => this.onOpen(undefined, "tmux"), { ...m("open") })
+    key("shift+e", "open trace here", "act", () => this.onOpen(undefined, "here"), { display: "E", ...m("open") })
+    key("n", "new session in tmux", "act", () => this.onNewSession("tmux"), { ...m("act") })
+    key("shift+n", "new session here", "act", () => this.onNewSession("here"), { display: "N", ...m("act") })
+    key("y", "copy address", "copy", () => this.onCopyLog("address"), { ...m("copy") })
+    key("shift+y", "copy link", "copy", () => this.onCopyLog("link"), { display: "Y", ...m("copy") })
+    key("a", "artifacts", "navigate", () => this.jumpTo("artifacts"), m("open"))
+    key("s", "sessions", "navigate", () => this.jumpTo("sessions"), m("open"))
     add("ctrl+up", "recency wider/narrower", "view", () => this.stepRecency(1), { display: "ctrl+up/down" })
     add("ctrl+down", "narrow recency", "view", () => this.stepRecency(-1), { hidden: true })
-    add("ctrl+r", "sessions", "navigate", () => this.jumpTo("sessions"), m("open"))
-    add("alt+a", "artifacts", "navigate", () => this.jumpTo("artifacts"), m("open"))
-    add("alt+p", "preview", "view", () => {
-      this.showPreview = !this.showPreview
-      this.refresh()
-    })
-    add("alt+l", "layout", "view", () => {
-      if (!this.stacked.delete(v.kind)) this.stacked.add(v.kind)
-      this.refresh()
-    })
+    key("v", "view menu", "view", () => this.showViewMenu())
     this.previewBindings(add)
     this.tailBindings(add, out)
     return out
@@ -1219,9 +1205,6 @@ export class CueBrowser implements Component {
         else this.stacked.delete(k)
       })
     }
-    if (k === "log") {
-      toggle("target", "display", ["here", "tmux"], this.target === "tmux", (on) => { this.target = on ? "tmux" : "here" })
-    }
     return out
   }
 
@@ -1396,7 +1379,7 @@ export class CueBrowser implements Component {
     this.tui.requestRender()
   }
 
-  private async onOpen(path = this.selectedPath(), target: Target = this.target): Promise<void> {
+  private async onOpen(path = this.selectedPath(), target: Target): Promise<void> {
     if (!path) return
     if (target === "tmux") return this.onTmux(path)
     this.busy = true
@@ -1504,7 +1487,7 @@ export class CueBrowser implements Component {
     this.notify(`created ${type}/${filename}`)
     const v = this.view
     if (v.kind === "artifacts" && v.context.address === w.context.address) void this.loadArtifacts(v)
-    await this.onOpen(res.path)
+    await this.onOpen(res.path, "tmux")
   }
 
   private async onTogglePin(v: ContextsView): Promise<void> {
@@ -1960,9 +1943,8 @@ export class CueBrowser implements Component {
         : v.kind === "log"
           ? `Cue log ${t.fg("muted", `${recencyLabel(this.recencyDays)} ${v.context.address}`)}`
           : `Cue artifacts ${t.fg("muted", `${v.layout === "tree" ? "task tree" : "recent"} ${v.context.address}`)}`
-    const target = v.kind === "log" ? t.fg(this.target === "here" ? "warning" : "muted", `[${this.target}]`) : ""
     const right = t.fg("dim", `session: ${here ?? "none"}`)
-    const left = t.fg("accent", t.bold(title)) + (target ? "  " + target : "") + this.scopeTag()
+    const left = t.fg("accent", t.bold(title)) + this.scopeTag()
     const gap = Math.max(1, width - visibleWidth(left) - visibleWidth(right))
     return left + " ".repeat(gap) + right
   }

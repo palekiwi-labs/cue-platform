@@ -54,7 +54,7 @@ async function setup(view: BrowserStart["view"] = "contexts", days = 30, taskCou
   const start = view === "contexts" || view === "sessions"
     ? { view }
     : { view, context: { address: "o/r/fresh", slug: "fresh" } }
-  const inner = new CueBrowser(tui, theme, kb, deps, () => {}, start, "here")
+  const inner = new CueBrowser(tui, theme, kb, deps, () => {}, start)
   const browser = new Proxy(inner, {
     get(target, prop, recv) {
       if (prop === "handleInput") return (d: string) => overlay?.handleInput ? overlay.handleInput(d) : target.handleInput(d)
@@ -83,11 +83,31 @@ describe("CueBrowser navigation keys", () => {
     const s = await setup("contexts", 0)
     s.browser.handleInput("b")
     await tick()
-    s.browser.handleInput("\x1ba")
+    s.browser.handleInput("a")
     await tick()
     expect(s.artifactsOf).toEqual(["o/r/fresh"])
     s.browser.handleInput("\x1b")
     expect(s.text()).toContain("old-context")
+  })
+
+  test("log: n opens a session in tmux, N here; no target tag", async () => {
+    const s = await setup("log", 0)
+    expect(s.text()).not.toContain("[tmux]")
+    expect(s.text()).not.toContain("[here]")
+    s.browser.handleInput("n")
+    s.browser.handleInput("N")
+    await tick()
+    expect(s.newSessions.map((x) => x.target)).toEqual(["tmux", "here"])
+  })
+
+  test("log: chords are gone, v menu has preview keys", async () => {
+    const s = await setup("log", 0)
+    s.browser.handleInput("\x13")
+    expect(s.newSessions).toEqual([])
+    s.browser.handleInput("v")
+    expect(s.overlay()).toContain("view: log")
+    expect(s.overlay()).toContain("preview on/off")
+    expect(s.overlay()).toContain("reload")
   })
 
   test("contexts: a opens artifacts, r resumes the newest session", async () => {
