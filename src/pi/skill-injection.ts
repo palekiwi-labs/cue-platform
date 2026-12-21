@@ -15,6 +15,13 @@ export const PLATFORM_SKILL_NAME = "cue-platform"
 /** Skills injected into every session, in order. */
 export const INJECTED_SKILLS = [CUE_SKILL_NAME, PLATFORM_SKILL_NAME] as const
 
+let injectedPaths: string[] = []
+
+/** SKILL.md paths of the skills injected on the latest turn, in order. */
+export function injectedSkillPaths(): readonly string[] {
+  return injectedPaths
+}
+
 export interface LoadedSkill {
   name: string
   body: string
@@ -117,6 +124,7 @@ export function registerCueSkillInjection(pi: ExtensionAPI): void {
       if (typeof read === "string") warn(ctx, read)
       else loaded.push(read)
     }
+    injectedPaths = loaded.map((s) => s.path)
     if (loaded[0]?.name !== CUE_SKILL_NAME) return undefined
 
     const task = currentTask(ctx.sessionManager.getBranch())

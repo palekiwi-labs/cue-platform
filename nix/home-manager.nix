@@ -1,4 +1,4 @@
-{ packages }:
+{ packages, cuePackages }:
 {
   config,
   lib,
@@ -475,6 +475,11 @@ in
   config = lib.mkIf cfg.enable (
     lib.mkMerge [
       { home.packages = cfg.packages; }
+      {
+        programs.cue-platform.pi.settings.skills = [
+          "${cuePackages.${pkgs.stdenv.hostPlatform.system}.cue-skills}"
+        ];
+      }
       (lib.mkIf (cfg.settings != { }) {
         xdg.configFile."cue-platform/cue-platform.json".source =
           json.generate "cue-platform.json" cfg.settings;

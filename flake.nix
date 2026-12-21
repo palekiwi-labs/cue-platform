@@ -21,7 +21,10 @@
       ...
     }:
     {
-      homeModules.cue-platform = import ./nix/home-manager.nix { inherit (self) packages; };
+      homeModules.cue-platform = import ./nix/home-manager.nix {
+        inherit (self) packages;
+        cuePackages = cue.packages;
+      };
     }
     // flake-utils.lib.eachDefaultSystem (
       system:

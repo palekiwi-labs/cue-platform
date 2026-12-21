@@ -79,14 +79,15 @@ describe("skillBlockTokens", () => {
     const write = (name: string) => {
       mkdirSync(join(root, name))
       writeFileSync(join(root, name, "SKILL.md"), `---\nname: ${name}\n---\nhello protocol\n`)
+      return join(root, name, "SKILL.md")
     }
-    write("cue")
-    expect(skillBlockTokens(root)).toBeUndefined()
-    write("cue-platform")
-    expect(skillBlockTokens(root)).toBeGreaterThan(20)
+    const cue = write("cue")
+    expect(skillBlockTokens([cue])).toBeUndefined()
+    const platform = write("cue-platform")
+    expect(skillBlockTokens([cue, platform])).toBeGreaterThan(20)
   })
 
-  test("counts the packaged skills", () => {
-    expect(skillBlockTokens()).toBeGreaterThan(1000)
+  test("undefined when a skill file is unreadable", () => {
+    expect(skillBlockTokens(["/nonexistent/cue/SKILL.md", "/nonexistent/cue-platform/SKILL.md"])).toBeUndefined()
   })
 })

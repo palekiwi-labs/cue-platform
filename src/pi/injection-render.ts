@@ -1,12 +1,11 @@
 import { statSync, readFileSync } from "node:fs"
-import { dirname, join, resolve } from "node:path"
-import { fileURLToPath } from "node:url"
+import { basename, dirname } from "node:path"
 import type { ExtensionAPI, MessageRenderOptions, Theme } from "@earendil-works/pi-coding-agent"
 import { stripFrontmatter } from "@earendil-works/pi-coding-agent"
 import { Text } from "@earendil-works/pi-tui"
 import { countTokens } from "gpt-tokenizer"
 import { CUE_CONTEXT_TYPE, type CueContextDetails } from "./lib/current-context"
-import { buildSkillBlock, INJECTED_SKILLS } from "./skill-injection"
+import { buildSkillBlock, INJECTED_SKILLS, injectedSkillPaths } from "./skill-injection"
 
 export interface InjectionSection {
   label: string
@@ -97,21 +96,20 @@ export function summarizeInjection(content: string): InjectionSummary {
   return summary
 }
 
-const PACKAGE_SKILLS = resolve(dirname(fileURLToPath(import.meta.url)), "../../skills")
 let skillCache: { key: string; tokens: number } | undefined
 
 /**
  * Tokens of the skill block the system prompt carries on every turn,
- * measured from the injected skill files with an empty session state;
- * undefined when any of them cannot be read.
+ * measured from the injected SKILL.md files with an empty session state;
+ * undefined unless every injected skill is among them and readable.
  */
-export function skillBlockTokens(root = PACKAGE_SKILLS): number | undefined {
+export function skillBlockTokens(paths: readonly string[] = injectedSkillPaths()): number | undefined {
   try {
-    const paths = INJECTED_SKILLS.map((name) => join(root, name, "SKILL.md"))
+    if (paths.length !== INJECTED_SKILLS.length) return undefined
     const key = paths.map((p) => `${p}:${statSync(p).mtimeMs}`).join("|")
     if (skillCache?.key === key) return skillCache.tokens
-    const skills = paths.map((path, i) => ({
-      name: INJECTED_SKILLS[i]!,
+    const skills = paths.map((path) => ({
+      name: basename(dirname(path)),
       path,
       body: stripFrontmatter(readFileSync(path, "utf8")),
     }))
