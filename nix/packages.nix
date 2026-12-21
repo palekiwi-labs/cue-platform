@@ -8,15 +8,16 @@
 }:
 let
   system = pkgs.stdenv.hostPlatform.system;
+  cue-supervisor = import ./cue-supervisor.nix { inherit pkgs; };
 in
 {
   pi = pkgs.pi-coding-agent;
   cue-review = import ./cue-review { inherit pkgs; };
-  cue-supervisor = import ./cue-supervisor.nix { inherit pkgs; };
-  cue-log-compaction = import ./cue-log-compaction.nix { inherit pkgs; };
+  inherit cue-supervisor;
+  cue-log-compaction = import ./cue-log-compaction.nix { inherit pkgs cue-supervisor; };
   # Called by agents over bash; resolves scope through cue.
   cue-recall = import ./cue-recall { inherit pkgs; };
-  inherit (cue.packages.${system}) cue cue-agent;
+  inherit (cue.packages.${system}) cue;
   nvim = import ./nvim { inherit pkgs nvf; };
 }
 // import ./tmux { inherit pkgs; }

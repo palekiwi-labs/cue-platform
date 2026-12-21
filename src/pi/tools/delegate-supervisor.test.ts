@@ -59,7 +59,6 @@ describe("delegate tool", () => {
     const params = tool.parameters as { properties: { background?: { description?: string } } }
     expect(params.properties.background?.description?.startsWith(BACKGROUND_GUARDRAIL)).toBe(true)
     expect(tool.description).toContain("- explore [haiku*, opus]: reads code")
-    expect(tool.description).not.toContain("cue-agent")
   })
 
   test("an unavailable supervisor leaves an empty roster and says so", () => {

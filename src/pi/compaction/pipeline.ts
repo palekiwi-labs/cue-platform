@@ -1,9 +1,8 @@
-import { spawn } from "node:child_process"
 import { readdirSync, readFileSync, writeFileSync } from "node:fs"
-import { join } from "node:path"
-import { withAgentName } from "../lib/agent-env"
+import { basename, join } from "node:path"
+import { type BatchStatusReply, submitAndWait } from "../lib/supervisor-cli"
 import { finalize } from "./finalize"
-import { acquireLock, cacheRoot, lockPath } from "./lock"
+import { acquireLock, cacheRoot, COMPACTOR_TIMEOUT_SEC, lockPath } from "./lock"
 import { BUNDLE_FILE, contextDir, prepare } from "./prepare"
 import { parseProposal } from "./proposal"
 import { type CompactionLimits, DEFAULT_LIMITS } from "./split"
@@ -25,7 +24,7 @@ export interface AgentResult {
 }
 
 export interface PipelineDeps {
-  runAgent(prompt: string, cwd: string): Promise<AgentResult>
+  runAgent(prompt: string, cwd: string, address: string, runDir: string): Promise<AgentResult>
 }
 
 export interface PipelineArgs {
@@ -82,7 +81,7 @@ export async function runPipeline(args: PipelineArgs, deps: PipelineDeps): Promi
       return "failed"
     }
     const prompt = agentPrompt(join(args.runDir, BUNDLE_FILE), contextFiles(contextDir(paths)))
-    const agent = await deps.runAgent(prompt, contextDir(paths))
+    const agent = await deps.runAgent(prompt, contextDir(paths), args.address, args.runDir)
     if (!agent.ok) return fail(`agent: ${agent.text}`)
     writeFileSync(join(args.runDir, PROPOSAL_FILE), agent.text)
     const parsed = parseProposal(agent.text, {
@@ -102,33 +101,32 @@ export async function runPipeline(args: PipelineArgs, deps: PipelineDeps): Promi
   }
 }
 
-function run(cmd: string, argv: string[], stdin?: string): Promise<{ code: number | null; stdout: string; stderr: string }> {
-  return new Promise((resolve, reject) => {
-    const child = spawn(cmd, argv, { stdio: ["pipe", "pipe", "pipe"] })
-    let stdout = ""
-    let stderr = ""
-    child.stdout.on("data", (d) => (stdout += d))
-    child.stderr.on("data", (d) => (stderr += d))
-    child.on("error", reject)
-    child.on("close", (code) => resolve({ code, stdout, stderr }))
-    child.stdin.end(stdin ?? "")
-  })
-}
-
-/** Run the compactor through `cue-agent run - --json` and read its receipt. */
-export async function cueAgent(prompt: string, cwd: string): Promise<AgentResult> {
-  const spec = { tasks: [withAgentName({ agent: AGENT, prompt, cwd })] }
-  const r = await run("cue-agent", ["run", "-", "--json"], JSON.stringify(spec))
-  let receipt: { runs?: { outcome: string; response: string; error: string | null; run_path: string }[] }
+/** Run the compactor through `cue-supervisor submit` and read its receipt. */
+export async function supervisorAgent(
+  prompt: string,
+  cwd: string,
+  address: string,
+  runDir: string,
+  submit: typeof submitAndWait = submitAndWait,
+): Promise<AgentResult> {
+  const spec = {
+    label: "compaction",
+    job: address,
+    runs: [{ agent: AGENT, prompt, cwd, context: address, timeoutSec: COMPACTOR_TIMEOUT_SEC }],
+  }
+  const requestId = `compaction-${address.replaceAll("/", "__")}-${basename(runDir)}`
+  let receipt: BatchStatusReply
   try {
-    receipt = JSON.parse(r.stdout)
-  } catch {
-    return { ok: false, text: `cue-agent exit ${r.code}: ${r.stderr.trim() || r.stdout.trim()}` }
+    receipt = await submit(spec, requestId, { cwd })
+  } catch (err) {
+    return { ok: false, text: (err as Error).message }
   }
-  const one = receipt.runs?.[0]
-  if (!one) return { ok: false, text: "cue-agent receipt has no run" }
-  if (one.outcome !== "completed") {
-    return { ok: false, text: `${one.outcome}: ${one.error ?? "no error"} (${one.run_path})` }
+  const one = receipt.runs[0]
+  if (!one) return { ok: false, text: `batch ${receipt.batchId} has no run` }
+  const result = one.result
+  if (!result) return { ok: false, text: `${one.state}: no result (run ${one.runId})` }
+  if (result.outcome !== "succeeded") {
+    return { ok: false, text: `${result.outcome}: ${result.error ?? "no error"} (run ${one.runId})` }
   }
-  return { ok: true, text: one.response }
+  return { ok: true, text: result.text ?? "" }
 }

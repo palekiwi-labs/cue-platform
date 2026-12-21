@@ -84,7 +84,7 @@ const runCue: CueRunner = (cwd, args) => {
   })
 }
 
-export const TASK_LIST_ARGS = ["list", "--json", "--frontmatter", "--scope", "store", "--archived", "-t", "task"]
+export const TASK_LIST_ARGS = ["list", "--json", "--frontmatter", "--no-root", "--scope", "store", "--archived", "-t", "task"]
 
 /** Task counts of `contexts`, listed store-wide with `cue list`. */
 export async function loadTaskCounts(

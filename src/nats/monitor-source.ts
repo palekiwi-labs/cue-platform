@@ -56,7 +56,7 @@ export async function openMonitorSource(options: MonitorSourceOptions = {}): Pro
 
   let nc: NatsConnection
   try {
-    nc = await connect({ servers: url, timeout: options.connectTimeoutMs ?? 3000, name: "cue-agent-monitor" })
+    nc = await connect({ servers: url, timeout: options.connectTimeoutMs ?? 3000, name: "agent-monitor" })
   } catch (err) {
     throw new Error(`cannot connect to NATS at ${url}: ${message(err)}`)
   }

@@ -1,4 +1,4 @@
-{ packages }:
+{ packages, cuePackages }:
 {
   config,
   lib,
@@ -91,7 +91,7 @@ let
   promptPath =
     name: a:
     if a.systemPrompt != null then
-      "${pkgs.writeText "cue-agent-${name}-prompt.md" a.systemPrompt}"
+      "${pkgs.writeText "cue-platform-agent-${name}-prompt.md" a.systemPrompt}"
     else if a.systemPromptFile != null then
       storePath a.systemPromptFile
     else
@@ -328,12 +328,11 @@ in
       default = with flakePackages; [
         pi
         cue
-        cue-agent
         cue-recall
         cue-review
         station
       ];
-      defaultText = lib.literalExpression "[ pi cue cue-agent cue-recall cue-review station ]";
+      defaultText = lib.literalExpression "[ pi cue cue-recall cue-review station ]";
       description = "Platform tools installed into the user profile; the supervisor package is added by supervisor.enable.";
     };
 
@@ -476,6 +475,11 @@ in
   config = lib.mkIf cfg.enable (
     lib.mkMerge [
       { home.packages = cfg.packages; }
+      {
+        programs.cue-platform.pi.settings.skills = [
+          "${cuePackages.${pkgs.stdenv.hostPlatform.system}.cue-skills}"
+        ];
+      }
       (lib.mkIf (cfg.settings != { }) {
         xdg.configFile."cue-platform/cue-platform.json".source =
           json.generate "cue-platform.json" cfg.settings;

@@ -1,6 +1,6 @@
 import { describe, expect, test } from "bun:test"
 import type { ExtensionAPI, ExtensionContext } from "@earendil-works/pi-coding-agent"
-import { newSession, tmuxWindowArgs } from "./cue-browser"
+import { contextTreeArgs, newSession, tmuxWindowArgs } from "./cue-browser"
 
 describe("newSession here", () => {
   const run = (note?: string, task?: string) => {
@@ -37,5 +37,19 @@ describe("tmuxWindowArgs", () => {
 
   test("quotes a cwd containing a single quote", () => {
     expect(tmuxWindowArgs("w", "/tmp/it's", "pi").at(-1)).toBe("direnv exec '/tmp/it'\\''s' pi")
+  })
+})
+
+describe("contextTreeArgs", () => {
+  const base = ["context", "tree", "--sort", "recency", "--json"]
+  test("root scope narrows to the root's subtree across the store", () => {
+    expect(contextTreeArgs(false, "root", "o/r/top")).toEqual([...base, "--root", "o/r/top", "--scope", "store"])
+  })
+  test("root scope without a root falls back to the store", () => {
+    expect(contextTreeArgs(true, "root", undefined)).toEqual([...base, "--archived", "--no-root", "--scope", "store"])
+  })
+  test("repo and store scopes ignore CUE_ROOT", () => {
+    expect(contextTreeArgs(false, "repo")).toEqual([...base, "--no-root", "--scope", "repo"])
+    expect(contextTreeArgs(false, "store")).toEqual([...base, "--no-root", "--scope", "store"])
   })
 })

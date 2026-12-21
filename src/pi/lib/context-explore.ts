@@ -386,7 +386,7 @@ export async function exploreContext(
     pi, cwd, ["status", "--context", address, "--json"], {},
   )
   const contexts = await cueJson<ContextRecord[]>(
-    pi, cwd, ["context", "list", "--scope", "store", "--archived", "--json"], [],
+    pi, cwd, ["context", "list", "--no-root", "--scope", "store", "--archived", "--json"], [],
   )
   const byAddress = new Map(contexts.map((c) => [addressOf(c), c]))
   const self = byAddress.get(address)

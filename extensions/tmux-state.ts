@@ -46,7 +46,7 @@ const lastUserPrompt = (branch: readonly any[]): string | undefined => {
 export default function (pi: ExtensionAPI) {
   const pane = process.env.TMUX_PANE;
   if (!process.env.TMUX || !pane) return;
-  // Child pi processes (cue-agent/delegate subagents, pi -p) inherit
+  // Child pi processes (supervisor runs, pi -p) inherit
   // TMUX_PANE; only the interactive pi owning the pane's tty may touch
   // the window's state options.
   if (!process.stdout.isTTY) return;

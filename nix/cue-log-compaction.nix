@@ -1,4 +1,4 @@
-{ pkgs }:
+{ pkgs, cue-supervisor }:
 let
   source = builtins.path {
     path = ../src/pi;
@@ -13,7 +13,7 @@ let
         rel == "compaction"
         || pkgs.lib.hasPrefix "compaction/" rel
         || (type == "directory" && rel == "lib")
-        || rel == "lib/agent-env.ts"
+        || rel == "lib/supervisor-cli.ts"
       );
   };
   bundle = pkgs.runCommand "cue-log-compaction-bundle" { nativeBuildInputs = [ pkgs.bun ]; } ''
@@ -24,7 +24,10 @@ let
 in
 pkgs.writeShellApplication {
   name = "cue-log-compaction";
-  runtimeInputs = [ pkgs.bun ];
+  runtimeInputs = [
+    pkgs.bun
+    cue-supervisor
+  ];
   text = ''
     exec bun ${bundle}/hook.js "$@"
   '';

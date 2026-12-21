@@ -82,7 +82,7 @@ async function storeAddresses(
   try {
     const r = await pi.exec(
       "cue",
-      ["context", "list", "--scope", "store"],
+      ["context", "list", "--no-root", "--scope", "store"],
       { cwd },
     )
     if (r.code !== 0) return []
