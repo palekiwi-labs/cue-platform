@@ -154,11 +154,11 @@ describe("command registration", () => {
 
 describe("/cue:idea", () => {
   test("captures the idea and loads the cue-idea skill", async () => {
-    const { msg, execCalls } = await runCommand("cue:idea", "port acuity to pi", {
+    const { msg, execCalls } = await runCommand("cue:idea", "port the footer to pi", {
       handler: orientationPi(),
     })
     expect(execCalls).toHaveLength(0)
-    expect(msg).toContain("<idea>\nport acuity to pi\n</idea>")
+    expect(msg).toContain("<idea>\nport the footer to pi\n</idea>")
     expect(msg).toContain("PWD: /work")
     expect(msg).toContain(
       "Load the `cue-idea` skill and follow it for the idea in `<idea>`.",

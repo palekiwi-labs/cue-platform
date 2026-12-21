@@ -98,7 +98,7 @@ both versions would register duplicate tools, commands and handlers.
 `cue-context-explore`, `save-branch-diff`), `delegate`, context
 orientation commands (`/cue:context:current`, `/cue:context:inject`,
 `/cue:context:pins`), `/cue:idea`, and `/review:run`. It also supplies cue skill
-injection, the footer, session naming and Acuity idle reporting.
+injection, the footer and session naming.
 `prompts/pi/` supplies `/cue:init`; `skills/` contains the nine cue skills.
 `extensions/` holds tmux-state and session-describe
 (`/describe`). Sessions are browsed in the cue browser (ctrl+r).
@@ -110,7 +110,6 @@ entries with the cue CLI over bash, as the injected cue skill teaches.
 The `cue-recall` binary searches only the default cue query scope of the
 caller's repository (`cue context list`) and ranks candidates with jev,
 so it needs `TYPESAFE_API_KEY` in the environment.
-`ACUITY_HOST` selects the observability endpoint.
 
 ## Configuration
 
