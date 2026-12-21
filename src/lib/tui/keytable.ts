@@ -66,14 +66,12 @@ interface Block {
 export function layoutHelp(
   bindings: Binding<any>[],
   maxWidth: number,
-): { columns: Block[][]; keyWidth: number; colWidth: number } {
+): { columns: Block[][]; colWidths: number[] } {
   const blocks: Block[] = GROUPS.map((group) => ({
     group,
     rows: bindings.filter((b) => b.group === group && !b.hidden),
   })).filter((b) => b.rows.length > 0)
-  const keyWidth = Math.max(0, ...bindings.filter((b) => !b.hidden).map((b) => visibleWidth(keyName(b))))
-  const labelWidth = Math.max(0, ...bindings.filter((b) => !b.hidden).map((b) => visibleWidth(b.label)))
-  const colWidth = keyWidth + 2 + labelWidth
+  const colWidth = Math.max(0, ...blocks.map(blockWidth))
   const gap = 4
   const fit = Math.max(1, Math.floor((maxWidth + gap) / (colWidth + gap)))
   const n = Math.max(1, Math.min(fit, blocks.length))
@@ -84,7 +82,16 @@ export function layoutHelp(
     columns[i]!.push(block)
     heights[i] += block.rows.length + (heights[i] > 0 ? 2 : 1)
   }
-  return { columns, keyWidth, colWidth }
+  return { columns, colWidths: columns.map((c) => Math.max(0, ...c.map(blockWidth))) }
+}
+
+/** Width of a block's key column: its own widest key, not the table's. */
+export function blockKeyWidth(block: Block): number {
+  return Math.max(0, ...block.rows.map((b) => visibleWidth(keyName(b))))
+}
+
+function blockWidth(block: Block): number {
+  return Math.max(visibleWidth(block.group), blockKeyWidth(block) + 2 + Math.max(0, ...block.rows.map((b) => visibleWidth(b.label))))
 }
 
 interface HelpTheme {
@@ -115,15 +122,18 @@ export class KeyHelp implements Component {
   render(width: number): string[] {
     const t = this.theme
     const inner = Math.max(1, width - 4)
-    const { columns, keyWidth, colWidth } = layoutHelp(this.bindings, inner)
+    const { columns, colWidths } = layoutHelp(this.bindings, inner)
     const cols = columns.map((blocks) => {
       const lines: string[] = []
       for (const block of blocks) {
         if (lines.length) lines.push("")
         lines.push(t.fg("accent", block.group))
+        const keyWidth = blockKeyWidth(block)
         for (const b of block.rows) {
           const k = keyName(b)
-          lines.push(t.fg("warning", k) + " ".repeat(keyWidth - visibleWidth(k) + 2) + t.fg("muted", b.label))
+          const pad = keyWidth - visibleWidth(k)
+          const leader = pad > 0 ? " " + t.fg("dim", "·".repeat(pad)) + " " : "  "
+          lines.push(t.fg("warning", k) + leader + t.fg("muted", b.label))
         }
       }
       return lines
@@ -131,9 +141,9 @@ export class KeyHelp implements Component {
     const height = Math.max(...cols.map((c) => c.length))
     const body: string[] = []
     for (let r = 0; r < height; r++) {
-      body.push(cols.map((c) => {
+      body.push(cols.map((c, ci) => {
         const cell = c[r] ?? ""
-        return cell + " ".repeat(Math.max(0, colWidth - visibleWidth(cell)))
+        return cell + " ".repeat(Math.max(0, colWidths[ci]! - visibleWidth(cell)))
       }).join("    "))
     }
     const room = Math.max(1, this.maxRows() - 4)
@@ -159,7 +169,8 @@ export class KeyHelp implements Component {
 /** Width a popup needs for these bindings, capped to the terminal. */
 export function helpWidth(bindings: Binding<any>[], termWidth: number): number {
   const max = Math.max(20, termWidth - 4)
-  const { columns, colWidth } = layoutHelp(bindings, max - 4)
+  const { columns, colWidths } = layoutHelp(bindings, max - 4)
   const title = 20
-  return Math.min(max, Math.max(title, columns.length * colWidth + (columns.length - 1) * 4) + 4)
+  const body = colWidths.reduce((n, w) => n + w, 0) + (columns.length - 1) * 4
+  return Math.min(max, Math.max(title, body) + 4)
 }
