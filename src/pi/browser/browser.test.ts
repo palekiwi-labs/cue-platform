@@ -215,7 +215,16 @@ describe("CueBrowser normal and insert mode", () => {
     expect(s.overlay()).toContain("view: contexts")
     s.browser.handleInput("t")
     expect(s.overlay()).toBe("")
-    expect(s.text()).toContain("flat")
+    expect(s.text()).toMatch(/Cue contexts.*flat/)
+  })
+
+  test("the hint line only points at help; help lists the v menu keys", async () => {
+    const s = await setup("contexts", 0)
+    expect(s.text()).toContain("? keys")
+    expect(s.text()).not.toContain("link session")
+    s.browser.handleInput("?")
+    expect(s.overlay()).toContain("v t")
+    expect(s.overlay()).toMatch(/R +resume here/)
   })
 
   test("ctrl+up widens recency in insert mode too", async () => {

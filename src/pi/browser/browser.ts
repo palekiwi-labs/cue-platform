@@ -30,7 +30,7 @@ import {
 import { entryAddress, entryLink, fmtStamp, type LogEntry, logPreview, tracePath } from "./log"
 import { ActionMenu, actionMenuWidth, ACTIONS_KEY, type MenuSection } from "./action-menu"
 import { type Setting, SETTINGS_KEY, SettingsForm, settingsWidth } from "./settings-menu"
-import { type Binding, findBinding, helpWidth, HELP_KEYS, hintText, type KeyGroup, KeyHelp } from "./keymap"
+import { type Binding, findBinding, helpWidth, HELP_KEYS, type KeyGroup, KeyHelp, keyName } from "./keymap"
 import { centeredWindow, moveIndex } from "../../lib/tui/cursor"
 import { ModalFilter } from "../../lib/tui/modal-filter"
 import { KeyMenu, keyMenuWidth } from "../../lib/tui/key-menu"
@@ -820,14 +820,14 @@ export class CueBrowser implements Component {
     this.navBindings(add, key)
     if (v.kind === "contexts") {
       const tree = !this.contextsFlat && v.query.trim() === ""
-      key("r", "resume in tmux", "act", () => this.onResumeContext("tmux"), { display: "r/R", hint: true, ...m("act") })
+      key("r", "resume in tmux", "act", () => this.onResumeContext("tmux"), { ...m("act") })
       key("shift+r", "resume here", "act", () => this.onResumeContext("here"), { display: "R", ...m("act") })
-      key("n", "new session in tmux", "act", () => this.onNewSession("tmux"), { display: "n/N", hint: true, ...m("act") })
+      key("n", "new session in tmux", "act", () => this.onNewSession("tmux"), { ...m("act") })
       key("shift+n", "new session here", "act", () => this.onNewSession("here"), { display: "N", ...m("act") })
-      key("e", "open in tmux", "act", () => this.onOpen(undefined, "tmux"), { display: "e/E", ...m("open") })
+      key("e", "open in tmux", "act", () => this.onOpen(undefined, "tmux"), { ...m("open") })
       key("shift+e", "open here", "act", () => this.onOpen(undefined, "here"), { display: "E", ...m("open") })
-      key("a", "artifacts", "navigate", this.pushFromContext((c) => this.pushArtifacts(c)), { hint: true, ...m("open") })
-      key("s", "sessions", "navigate", this.pushFromContext((c) => this.pushSessions(c)), { hint: true, ...m("open") })
+      key("a", "artifacts", "navigate", this.pushFromContext((c) => this.pushArtifacts(c)), m("open"))
+      key("s", "sessions", "navigate", this.pushFromContext((c) => this.pushSessions(c)), m("open"))
       key("b", "log", "navigate", this.pushFromContext((c) => this.pushLog(c)), m("open"))
       if (tree) {
         add("left", "fold / parent", "navigate", () => this.onContextLeft(v), { display: "left/right" })
@@ -835,16 +835,16 @@ export class CueBrowser implements Component {
         key("space", "fold", "view", () => this.onToggleCollapse(v), m("view"))
         key("z", "fold all", "view", () => this.onCollapseAll(v), m("view"))
       } else {
-        key("f", "reveal in tree", "view", () => this.onReveal(v), { hint: true, ...m("view") })
+        key("f", "reveal in tree", "view", () => this.onReveal(v), m("view"))
       }
       key("c", "create child context", "act", () => this.startCreateContext(), m("act"))
-      key("l", "link session", "act", () => this.onLink(), { hint: true, ...m("act") })
+      key("l", "link session", "act", () => this.onLink(), m("act"))
       key("p", "pin", "act", () => this.onTogglePin(v), m("act"))
       key("x", "archive", "act", () => this.onToggleArchive(v), m("act"))
     } else {
-      key("r", "resume in tmux", "act", () => this.onResume(undefined, "tmux"), { display: "r/R", hint: true, ...m("act") })
+      key("r", "resume in tmux", "act", () => this.onResume(undefined, "tmux"), { ...m("act") })
       key("shift+r", "resume here", "act", () => this.onResume(undefined, "here"), { display: "R", ...m("act") })
-      key("n", "new session in tmux", "act", () => this.onNewSession("tmux"), { display: "n/N", ...m("act") })
+      key("n", "new session in tmux", "act", () => this.onNewSession("tmux"), { ...m("act") })
       key("shift+n", "new session here", "act", () => this.onNewSession("here"), { display: "N", ...m("act") })
       key("a", "artifacts", "navigate", () => this.jumpTo("artifacts"), m("open"))
       key("b", "log", "navigate", () => this.jumpTo("log"), m("open"))
@@ -853,7 +853,7 @@ export class CueBrowser implements Component {
         v.selected = 0
         this.previewScroll = this.previewStart()
         return this.loadSessions(v)
-      }, { mode: "normal", hint: true })
+      }, { mode: "normal" })
       if (!this.sessionsFlat && v.subset !== "labeled" && v.query.trim() === "") {
         add("left", "fold / context", "navigate", () => this.onSessionsLeft(v), { display: "left/right" })
         add("right", "unfold", "navigate", () => this.onSessionsRight(v), { hidden: true })
@@ -866,15 +866,15 @@ export class CueBrowser implements Component {
       key("shift+d", "delete", "act", () => this.onDelete(), { display: "D", ...m("act") })
       this.previewBindings(add)
     }
-    key("y", "copy address", "copy", () => this.onCopy("address"), { display: "y/Y", ...m("copy") })
+    key("y", "copy address", "copy", () => this.onCopy("address"), { ...m("copy") })
     key("shift+y", "copy path", "copy", () => this.onCopy("path"), { display: "Y", ...m("copy") })
-    key("shift+s", `scope: ${this.repoScope ? "repo" : "all"}`, "view", () => {
+    key("shift+s", "cycle scope", "view", () => {
       this.repoScope = !this.repoScope
       this.reloadIfScopeChanged()
     }, { display: "S", ...m("view") })
-    add("ctrl+up", "widen recency", "view", () => this.stepRecency(1), { display: "ctrl+up/down" })
+    add("ctrl+up", "recency wider/narrower", "view", () => this.stepRecency(1), { display: "ctrl+up/down" })
     add("ctrl+down", "narrow recency", "view", () => this.stepRecency(-1), { hidden: true })
-    key("v", "view menu", "view", () => this.showViewMenu(), { hint: true })
+    key("v", "view menu", "view", () => this.showViewMenu())
     this.tailBindings(add, out)
     return out
   }
@@ -889,9 +889,9 @@ export class CueBrowser implements Component {
     const page = Math.max(1, this.bodyHeight() - 1)
     const kbKeys = (id: string) => this.kb.getKeys(id as any) as KeyId[]
     const back = this.views.length > 1 ? "back" : "close"
-    add("escape", back, "navigate", () => this.back(), { display: "esc", hint: true })
+    add("escape", back, "navigate", () => this.back(), { display: "q/esc" })
     key("q", back, "navigate", () => this.back(), { hidden: true })
-    add(kbKeys("tui.select.up"), "up", "navigate", () => move(-1, true), { display: "up/down" })
+    add(kbKeys("tui.select.up"), "move", "navigate", () => move(-1, true), { display: "up/down" })
     add(kbKeys("tui.select.down"), "down", "navigate", () => move(1, true), { hidden: true })
     add(kbKeys("tui.select.pageUp"), "page up", "navigate", () => move(-page))
     add(kbKeys("tui.select.pageDown"), "page down", "navigate", () => move(page))
@@ -899,7 +899,7 @@ export class CueBrowser implements Component {
     add("end", "bottom", "navigate", () => move(Infinity), { hidden: true })
     key("g", "top", "navigate", () => move(-Infinity), { display: "g/home" })
     key("shift+g", "bottom", "navigate", () => move(Infinity), { display: "G/end" })
-    add([], "filter", "navigate", () => {}, { mode: "normal", hint: true, display: "/ or i", run: undefined })
+    add([], "filter", "navigate", () => {}, { mode: "normal", display: "/ or i", run: undefined })
   }
 
   private previewBindings(add: AddBinding): void {
@@ -914,8 +914,17 @@ export class CueBrowser implements Component {
   private tailBindings(add: AddBinding, out: Binding[]): void {
     if (out.some((b) => b.menu)) add(ACTIONS_KEY, "actions", "view", () => this.showActions())
     add(SETTINGS_KEY, "settings", "view", () => this.showSettings())
-    add("?", "keys", "view", () => this.showHelp(), { mode: "normal", hint: true })
+    add("?", "keys", "view", () => this.showHelp(), { mode: "normal" })
     add(HELP_KEYS, "keys", "view", () => this.showHelp(), { hidden: true })
+    this.viewMenuRows(out)
+  }
+
+  /** Display-only help rows for the keys inside the v menu. */
+  private viewMenuRows(out: Binding[]): void {
+    if (!out.some((b) => b.keys.includes("v"))) return
+    for (const b of this.viewMenuBindings()) {
+      out.push({ keys: [], label: b.label, group: "view", display: `v ${keyName(b)}` })
+    }
   }
 
   /** Bindings of the v popup: settings of the current view, one key each. */
@@ -925,34 +934,34 @@ export class CueBrowser implements Component {
     const add = (key: KeyId, label: string, run: () => unknown, display?: string) =>
       out.push({ keys: [key], label, group: "view", run: () => void run(), display })
     if (v.kind === "contexts") {
-      add("t", this.contextsFlat ? "tree" : "flat", () => {
+      add("t", "tree/flat", () => {
         const keep = this.selectedContext()?.address
         this.contextsFlat = !this.contextsFlat
         v.selected = 0
         if (keep) this.selectContext(v, keep)
         this.refresh()
       })
-      add("a", this.showArchived ? "hide archived" : "show archived", () => {
+      add("a", "show/hide archived", () => {
         this.showArchived = !this.showArchived
         return this.loadContexts(v, this.selectedContext()?.address)
       })
     } else if (v.kind === "sessions") {
-      add("t", this.sessionsFlat ? "tree" : "flat", () => {
+      add("t", "tree/flat", () => {
         this.sessionsFlat = !this.sessionsFlat
         v.selected = 0
         this.previewScroll = this.previewStart()
         this.refresh()
       })
-      add("p", this.showPreview ? "hide preview" : "show preview", () => {
+      add("p", "preview on/off", () => {
         this.showPreview = !this.showPreview
         this.refresh()
       })
-      add("o", this.stacked.has("sessions") ? "preview beside" : "preview below", () => {
+      add("o", "preview beside/below", () => {
         if (!this.stacked.delete("sessions")) this.stacked.add("sessions")
         this.refresh()
       })
     } else if (v.kind === "artifacts") {
-      add("t", v.layout === "tree" ? "recent list" : "task tree", () => this.toggleArtifactLayout(v))
+      add("t", "task tree/recent list", () => this.toggleArtifactLayout(v))
     }
     add("r", "reload", () => this.reload())
     return out
@@ -990,8 +999,7 @@ export class CueBrowser implements Component {
       add(keys, label, group, run, { mode: "normal", ...extra })
     const m = (menu: MenuSection): Partial<Binding> => ({ menu })
     this.navBindings(add, key)
-    add("enter", "open trace", "act", () => this.onOpen(), { hint: true, ...m("open") })
-    add("ctrl+e", "open trace", "act", () => this.onOpen())
+    add(["enter", "ctrl+e"], "open trace", "act", () => this.onOpen(), { display: "enter/ctrl+e", ...m("open") })
     add("ctrl+t", "target here/tmux", "act", () => {
       this.target = this.target === "here" ? "tmux" : "here"
       this.tui.requestRender()
@@ -1001,8 +1009,8 @@ export class CueBrowser implements Component {
     add("ctrl+n", "new artifact", "act", () => this.startWizard(), m("act"))
     add("ctrl+s", "new session", "act", () => this.onNewSession(this.target), m("act"))
     add("alt+r", "reload", "view", () => this.reload(), m("view"))
-    add("ctrl+up", "recency up", "view", () => this.stepRecency(1))
-    add("ctrl+down", "recency down", "view", () => this.stepRecency(-1))
+    add("ctrl+up", "recency wider/narrower", "view", () => this.stepRecency(1), { display: "ctrl+up/down" })
+    add("ctrl+down", "narrow recency", "view", () => this.stepRecency(-1), { hidden: true })
     add("ctrl+r", "sessions", "navigate", () => this.jumpTo("sessions"), m("open"))
     add("alt+a", "artifacts", "navigate", () => this.jumpTo("artifacts"), m("open"))
     add("alt+p", "preview", "view", () => {
@@ -1036,8 +1044,8 @@ export class CueBrowser implements Component {
     const tree = v.layout === "tree"
     const onTask = this.selectedArtifact()?.type === "task"
 
-    add(["escape", "q"], this.views.length > 1 ? "back" : "close", "navigate", () => this.back(), { display: "q/esc", hint: true })
-    add("down", "down", "navigate", () => move(1), { display: "up/down" })
+    add(["escape", "q"], this.views.length > 1 ? "back" : "close", "navigate", () => this.back(), { display: "q/esc" })
+    add("down", "move", "navigate", () => move(1), { display: "up/down" })
     add("up", "up", "navigate", () => move(-1), { hidden: true })
     add(["home", "g"], "top", "navigate", () => move(-Infinity), { display: "g/home" })
     add(["end", "shift+g"], "bottom", "navigate", () => move(Infinity), { display: "G/end" })
@@ -1046,26 +1054,27 @@ export class CueBrowser implements Component {
     if (tree) {
       add("left", "fold / up a level", "navigate", () => this.onCloseArtifact(v), { display: "left/right" })
       add("right", "unfold", "navigate", () => { if (!this.onOpenFold(v)) move(1) }, { hidden: true })
-      add("space", "fold", "view", () => this.onFoldArtifact(v), { hint: true, ...m("view") })
+      add("space", "fold", "view", () => this.onFoldArtifact(v), m("view"))
       add("z", "fold all", "view", () => this.onFoldArtifactsAll(v), m("view"))
     }
-    add("e", "open in tmux", "act", () => this.onEnterArtifact(v, "tmux"), { display: "e/E", hint: true, ...m("open") })
+    add("e", "open in tmux", "act", () => this.onEnterArtifact(v, "tmux"), { ...m("open") })
     add("shift+e", "open here", "act", () => this.onEnterArtifact(v, "here"), { display: "E", ...m("open") })
     const session = onTask ? "new session on task" : "new session"
-    add("n", `${session} in tmux`, "act", () => this.onNewSession("tmux"), { display: "n/N", hint: onTask, ...m("act") })
+    add("n", `${session} in tmux`, "act", () => this.onNewSession("tmux"), { ...m("act") })
     add("shift+n", `${session} here`, "act", () => this.onNewSession("here"), { display: "N", ...m("act") })
-    add("shift+s", "status", "act", () => this.onPickStatus(v), { display: "S", hint: onTask, ...m("act") })
-    add("l", "set active task", "act", () => this.onSetTask(), { hint: onTask, ...m("act") })
+    add("shift+s", "status", "act", () => this.onPickStatus(v), { display: "S", ...m("act") })
+    add("l", "set active task", "act", () => this.onSetTask(), m("act"))
     add("c", "create artifact", "act", () => this.startWizard(), m("act"))
-    add("y", "copy address", "copy", () => this.onCopy("address"), { display: "y/Y", hint: true, ...m("copy") })
+    add("y", "copy address", "copy", () => this.onCopy("address"), { ...m("copy") })
     add("shift+y", "copy path", "copy", () => this.onCopy("path"), { display: "Y", ...m("copy") })
     add("s", "sessions", "navigate", () => this.jumpTo("sessions"), m("open"))
     add("b", "log", "navigate", () => this.jumpTo("log"), m("open"))
-    add("v", "view menu", "view", () => this.showViewMenu(), { hint: true })
+    add("v", "view menu", "view", () => this.showViewMenu())
     add(ACTIONS_KEY, "actions", "view", () => this.showActions())
     add(SETTINGS_KEY, "settings", "view", () => this.showSettings())
-    add("?", "keys", "view", () => this.showHelp(), { hint: true })
+    add("?", "keys", "view", () => this.showHelp())
     add(HELP_KEYS, "keys", "view", () => this.showHelp(), { hidden: true })
+    this.viewMenuRows(out)
     return out
   }
 
@@ -1971,7 +1980,7 @@ export class CueBrowser implements Component {
         : ["enter create", "tab slug/path", "esc back"]
       return truncateToWidth(this.theme.fg("dim", hints.join(" • ")), width, "…")
     }
-    return truncateToWidth(this.theme.fg("dim", hintText(this.bindings())), width, "…")
+    return truncateToWidth(this.theme.fg("dim", "? keys"), width, "…")
   }
 
 
