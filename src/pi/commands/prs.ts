@@ -116,7 +116,7 @@ async function manifests(exec: Exec, cwd: string): Promise<string[] | { error: s
  * cross-repo included), pinned first; empty when cue fails.
  */
 async function contexts(exec: Exec, cwd: string): Promise<ContextRow[]> {
-  const r = await exec("cue", ["context", "tree", "--sort", "recency", "--json"], { cwd })
+  const r = await exec("cue", ["context", "tree", "--no-root", "--sort", "recency", "--json"], { cwd })
   if (r.code !== 0) return []
   try {
     return pinnedFirst(parseContextTree(r.stdout))

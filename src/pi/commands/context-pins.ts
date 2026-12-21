@@ -130,6 +130,7 @@ async function handler(
     await cueBestEffort(pi, currentWorkdir(ctx), [
       "context",
       "tree",
+      "--no-root",
       "--pinned",
       "--sort",
       "recency",

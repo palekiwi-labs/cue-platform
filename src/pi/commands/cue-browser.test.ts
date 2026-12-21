@@ -46,10 +46,10 @@ describe("contextTreeArgs", () => {
     expect(contextTreeArgs(false, "root", "o/r/top")).toEqual([...base, "--root", "o/r/top", "--scope", "store"])
   })
   test("root scope without a root falls back to the store", () => {
-    expect(contextTreeArgs(true, "root", undefined)).toEqual([...base, "--archived", "--scope", "store"])
+    expect(contextTreeArgs(true, "root", undefined)).toEqual([...base, "--archived", "--no-root", "--scope", "store"])
   })
-  test("repo and store scopes", () => {
-    expect(contextTreeArgs(false, "repo")).toEqual([...base, "--scope", "repo"])
-    expect(contextTreeArgs(false, "store")).toEqual([...base, "--scope", "store"])
+  test("repo and store scopes ignore CUE_ROOT", () => {
+    expect(contextTreeArgs(false, "repo")).toEqual([...base, "--no-root", "--scope", "repo"])
+    expect(contextTreeArgs(false, "store")).toEqual([...base, "--no-root", "--scope", "store"])
   })
 })

@@ -19,7 +19,7 @@ function cueList(cwd: string, args: string[]): Promise<string> {
  * sibling contexts are found, else the context alone.
  */
 export async function loadArtifacts(cwd: string, store: string, context: string): Promise<StoreArtifact[]> {
-  const scope = parseList(await cueList(cwd, ["--scope", "repo"]), store)
+  const scope = parseList(await cueList(cwd, ["--no-root", "--scope", "repo"]), store)
   if (scope.some((a) => contextOf(a.address) === context)) return scope
   return parseList(await cueList(cwd, ["--context", context]), store)
 }

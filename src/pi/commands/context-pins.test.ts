@@ -68,7 +68,7 @@ describe("contextOrientation briefing", () => {
         if (cmd === "cue" && known && line === `status --context ${address} --json`) {
           return ok(JSON.stringify({ store, address }))
         }
-        if (cmd === "cue" && line.startsWith("context list --scope store --archived")) {
+        if (cmd === "cue" && line.startsWith("context list --no-root --scope store --archived")) {
           return ok(JSON.stringify(
             known ? [{ scope: "outside/repo", context: "demo", title: "Demo" }] : [],
           ))
@@ -168,7 +168,7 @@ describe("current-context helpers", () => {
 })
 
 const LIST_PINNED =
-  "context tree --pinned --sort recency --json"
+  "context tree --no-root --pinned --sort recency --json"
 
 const pinsJson = (...slugs: string[]) =>
   JSON.stringify({

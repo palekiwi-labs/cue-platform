@@ -88,7 +88,7 @@ async function listChildren(
   try {
     const r = await pi.exec(
       "cue",
-      ["context", "list", "--scope", "store", "--filter", `parent=${address}`],
+      ["context", "list", "--no-root", "--scope", "store", "--filter", `parent=${address}`],
       { cwd },
     )
     if (r.code !== 0) return []

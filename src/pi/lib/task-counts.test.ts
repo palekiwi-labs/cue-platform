@@ -49,7 +49,7 @@ describe("loadTaskCounts", () => {
       seen = args
       return stdout
     })
-    expect(seen).toEqual(["list", "--json", "--frontmatter", "--scope", "store", "--archived", "-t", "task"])
+    expect(seen).toEqual(["list", "--json", "--frontmatter", "--no-root", "--scope", "store", "--archived", "-t", "task"])
     expect(m.get("o/r/one")).toEqual({ done: 1, wip: 1, open: 1, top: 3 })
     expect(m.get("o/r/two")).toEqual({ done: 0, wip: 0, open: 1, top: 1 })
     expect(m.size).toBe(2)

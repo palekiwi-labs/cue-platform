@@ -155,9 +155,9 @@ export function cueRoot(): string | undefined {
 
 /** `cue context tree` arguments for a browser scope. */
 export function contextTreeArgs(archived: boolean, scope: BrowserScope, root = cueRoot()): string[] {
-  const narrow = scope === "repo"
-    ? ["--scope", "repo"]
-    : scope === "root" && root ? ["--root", root, "--scope", "store"] : ["--scope", "store"]
+  const narrow = scope === "root" && root
+    ? ["--root", root, "--scope", "store"]
+    : ["--no-root", "--scope", scope === "repo" ? "repo" : "store"]
   return ["context", "tree", "--sort", "recency", "--json", ...(archived ? ["--archived"] : []), ...narrow]
 }
 

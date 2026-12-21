@@ -32,7 +32,7 @@ function fakeExec(store: string, fake: Fake): Exec {
     exec: (async (_cmd: string, args: string[]) => {
       const line = args.join(" ")
       if (line === `status --context ${A} --json`) return ok({ store, address: A })
-      if (line.startsWith("context list --scope store --archived")) return ok(fake.contexts)
+      if (line.startsWith("context list --no-root --scope store --archived")) return ok(fake.contexts)
       if (line.startsWith("context list")) return ok("")
       if (line === `list --context ${A} --frontmatter`) return ok(fake.artifacts)
       if (line === `log list --context ${A}`) return ok(fake.logs)
