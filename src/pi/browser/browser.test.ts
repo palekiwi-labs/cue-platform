@@ -218,12 +218,30 @@ describe("CueBrowser normal and insert mode", () => {
     expect(s.text()).toContain("flat")
   })
 
-  test("v ] widens recency", async () => {
+  test("ctrl+up widens recency in insert mode too", async () => {
     const s = await setup("contexts")
-    s.browser.handleInput("v")
-    s.browser.handleInput("]")
+    s.browser.handleInput("i")
+    s.browser.handleInput("\x1b[1;5A")
     expect(s.text()).toContain("all-time")
   })
+
+  for (const view of ["contexts", "sessions"] as const) {
+    test(`${view}: S cycles the scope in normal mode, types in insert mode`, async () => {
+      const s = await setup(view, 0)
+      expect(s.text()).toContain("scope:repo")
+      s.browser.handleInput("i")
+      s.browser.handleInput("S")
+      expect(s.text()).toContain("scope:repo")
+      s.browser.handleInput("\x7f")
+      s.browser.handleInput("\x1b")
+      s.browser.handleInput("S")
+      await tick()
+      expect(s.text()).not.toContain("scope:repo")
+      s.browser.handleInput("S")
+      await tick()
+      expect(s.text()).toContain("scope:repo")
+    })
+  }
 })
 
 describe("CueBrowser contexts modal filter", () => {
@@ -316,8 +334,8 @@ describe("CueBrowser recency", () => {
   for (const view of ["contexts", "log", "sessions"] as const) {
     test(`${view}: all-time follows 30d and wraps both ways`, async () => {
       const s = await setup(view)
-      const up = () => view === "log" ? s.browser.handleInput("\x1b[1;5A") : (s.browser.handleInput("v"), s.browser.handleInput("]"))
-      const down = () => view === "log" ? s.browser.handleInput("\x1b[1;5B") : (s.browser.handleInput("v"), s.browser.handleInput("["))
+      const up = () => s.browser.handleInput("\x1b[1;5A")
+      const down = () => s.browser.handleInput("\x1b[1;5B")
       expect(s.text()).toContain("recent 30d")
       up()
       expect(s.text()).toContain("all-time")
@@ -338,11 +356,7 @@ describe("CueBrowser recency", () => {
       const s = await setup(view, 0)
       expect(s.text()).toContain("all-time")
       expect(s.text()).toContain(old)
-      if (view === "log") s.browser.handleInput("\x1b[1;5A")
-      else {
-        s.browser.handleInput("v")
-        s.browser.handleInput("]")
-      }
+      s.browser.handleInput("\x1b[1;5A")
       expect(s.text()).not.toContain(old)
     })
   }

@@ -305,7 +305,7 @@ export class CueBrowser implements Component {
   private contextsFlat = false
   /** Contexts view lists archived contexts too. */
   private showArchived = false
-  /** Only the repository's own scope (cue --scope repo); toggled from the view menu. */
+  /** Only the repository's own scope (cue --scope repo); S toggles it. */
   private repoScope = true
 
   constructor(
@@ -868,6 +868,12 @@ export class CueBrowser implements Component {
     }
     key("y", "copy address", "copy", () => this.onCopy("address"), { display: "y/Y", ...m("copy") })
     key("shift+y", "copy path", "copy", () => this.onCopy("path"), { display: "Y", ...m("copy") })
+    key("shift+s", `scope: ${this.repoScope ? "repo" : "all"}`, "view", () => {
+      this.repoScope = !this.repoScope
+      this.reloadIfScopeChanged()
+    }, { display: "S", ...m("view") })
+    add("ctrl+up", "widen recency", "view", () => this.stepRecency(1), { display: "ctrl+up/down" })
+    add("ctrl+down", "narrow recency", "view", () => this.stepRecency(-1), { hidden: true })
     key("v", "view menu", "view", () => this.showViewMenu(), { hint: true })
     this.tailBindings(add, out)
     return out
@@ -918,12 +924,6 @@ export class CueBrowser implements Component {
     const out: Binding[] = []
     const add = (key: KeyId, label: string, run: () => unknown, display?: string) =>
       out.push({ keys: [key], label, group: "view", run: () => void run(), display })
-    if (v.kind === "contexts" || v.kind === "sessions") {
-      add("s", `scope: ${this.repoScope ? "repo -> all" : "all -> repo"}`, () => {
-        this.repoScope = !this.repoScope
-        this.reloadIfScopeChanged()
-      })
-    }
     if (v.kind === "contexts") {
       add("t", this.contextsFlat ? "tree" : "flat", () => {
         const keep = this.selectedContext()?.address
@@ -955,10 +955,6 @@ export class CueBrowser implements Component {
       add("t", v.layout === "tree" ? "recent list" : "task tree", () => this.toggleArtifactLayout(v))
     }
     add("r", "reload", () => this.reload())
-    if (v.kind === "contexts" || v.kind === "sessions") {
-      add("]", "widen recency", () => this.stepRecency(1))
-      add("[", "narrow recency", () => this.stepRecency(-1))
-    }
     return out
   }
 
@@ -1989,7 +1985,7 @@ export class CueBrowser implements Component {
     if (v.loading && v.rows.length === 0) return [t.fg("dim", "loading…")]
     const rows = this.shownContexts(v)
     if (rows.length === 0) {
-      return [t.fg("warning", this.recencyDays !== ALL_TIME_DAYS ? `no contexts active in ${this.recencyDays}d (v ]: widen)` : "no contexts")]
+      return [t.fg("warning", this.recencyDays !== ALL_TIME_DAYS ? `no contexts active in ${this.recencyDays}d (ctrl+up: widen)` : "no contexts")]
     }
     v.selected = Math.min(v.selected, rows.length - 1)
     const tree = !this.contextsFlat && v.query.trim() === ""
@@ -2015,7 +2011,7 @@ export class CueBrowser implements Component {
     if (v.loading && v.sessions.length === 0) return [t.fg("dim", "loading…")]
     const rows = this.shownSessions(v)
     if (rows.length === 0 && v.loading) return [t.fg("dim", "loading…")]
-    if (rows.length === 0) return [t.fg("warning", v.subset === "labeled" ? "no labeled sessions (tab: window)" : "no sessions (v ]: widen, tab: labeled)")]
+    if (rows.length === 0) return [t.fg("warning", v.subset === "labeled" ? "no labeled sessions (tab: window)" : "no sessions (ctrl+up: widen, tab: labeled)")]
     v.selected = Math.min(v.selected, rows.length - 1)
     const now = Math.floor(Date.now() / 1000)
     const here = this.deps.sessionAddress()
