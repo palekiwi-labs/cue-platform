@@ -55,7 +55,7 @@ import type { StoreArtifact } from "../task-graph/graph"
 import type { MutationResult, PickedField } from "../lib/mutations"
 import { taskLine } from "../task-reader/row"
 import { STATUS_COLORS } from "../task-reader/tasks"
-import { FieldPicker, fieldPickerWidth } from "./status-picker"
+import { FieldPicker, fieldPickerWidth } from "./field-picker"
 import {
   fmtTokens,
   cwdMark,
