@@ -328,7 +328,6 @@ export class CueBrowser implements Component {
       close()
     }
     this.recencyStep = recencyIndex(deps.recencyDays())
-    if (deps.root()) this.scope = "root"
     if (start.view === "contexts") this.pushContexts()
     else if (start.view === "sessions") this.pushSessions()
     else if (start.view === "log") this.pushLog(start.context)

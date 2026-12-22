@@ -469,13 +469,15 @@ describe("CueBrowser task counts", () => {
 })
 
 describe("CueBrowser scope", () => {
-  async function open(root: string | undefined) {
+  async function open(root: string | undefined, view: "contexts" | "sessions" = "contexts") {
     const scopes: string[] = []
     const deps = {
       recencyDays: () => 30,
       saveRecencyDays: () => {},
       loadContexts: async (_: boolean, scope: string) => { scopes.push(scope); return [] },
       root: () => root,
+      loadSessions: async () => [],
+      currentSession: () => undefined,
       loadTaskCounts: async () => new Map(),
       sessionAddress: () => undefined,
     } as unknown as BrowserDeps
@@ -487,17 +489,20 @@ describe("CueBrowser scope", () => {
     } as unknown as TUI
     const theme = { fg: (_: string, s: string) => s, bg: (_: string, s: string) => s, bold: (s: string) => s } as unknown as Theme
     const kb = new TuiKeybindingsManager(TUI_KEYBINDINGS) as KeybindingsManager
-    const browser = new CueBrowser(tui, theme, kb, deps, () => {}, { view: "contexts" })
+    const browser = new CueBrowser(tui, theme, kb, deps, () => {}, { view })
     await tick()
     return { browser, scopes, text: () => browser.render(160).join("\n") }
   }
 
-  test("starts in the root scope when a root is set; S toggles root and repo", async () => {
-    const { browser, scopes, text } = await open("o/r/top")
-    expect(text()).toContain("root:o/r/top")
-    for (let i = 0; i < 3; i++) { browser.handleInput("S"); await tick() }
-    expect(scopes).toEqual(["root", "repo", "root", "repo"])
-  })
+  for (const view of ["contexts", "sessions"] as const) {
+    test(`${view}: starts in the repo scope under a root; S toggles repo and root`, async () => {
+      const { browser, scopes, text } = await open("o/r/top", view)
+      expect(text()).toContain("scope:repo")
+      for (let i = 0; i < 3; i++) { browser.handleInput("S"); await tick() }
+      expect(text()).toContain("root:o/r/top")
+      expect(scopes).toEqual(["repo", "root", "repo", "root"])
+    })
+  }
 
   test("without a root S toggles repo and store", async () => {
     const { browser, scopes, text } = await open(undefined)
