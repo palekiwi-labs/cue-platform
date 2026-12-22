@@ -429,6 +429,7 @@ describe("CueBrowser scope", () => {
       loadContexts: async (_: boolean, scope: string) => { scopes.push(scope); return [] },
       root: () => root,
       loadSessions: async () => [],
+      currentSession: () => undefined,
       loadTaskCounts: async () => new Map(),
       sessionAddress: () => undefined,
     } as unknown as BrowserDeps
