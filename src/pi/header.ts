@@ -3,14 +3,12 @@ import { dirname, resolve } from "node:path"
 import { fileURLToPath } from "node:url"
 import type { ExtensionAPI, ExtensionContext, Theme } from "@earendil-works/pi-coding-agent"
 import { truncateToWidth, visibleWidth } from "@earendil-works/pi-tui"
-import { parseContextTree, ALL_TIME_DAYS, RECENCY_STEPS, recencyIndex, relativeAge } from "./browser/model"
-import { columnWidths, recentSessions, sessionColumns, type SessionRow } from "./browser/sessions"
-import type { ContextRow } from "./browser/model"
-import { loadSessions, SESSIONS_SHORTCUT, storedRecencyDays } from "./commands/cue-browser"
+import { relativeAge } from "./browser/model"
+import { PRIORITY_COLORS, PRIORITY_ICONS, STATUS_COLORS } from "./task-reader/tasks"
 import { cueBestEffort } from "./commands/common"
 import { currentWorkdir } from "./lib/session-workdir"
 
-export const HEADER_SESSIONS = 8
+export const HEADER_TASKS = 20
 
 const LOGO = [
   "┌─┐┬ ┬┌─┐  ┌─┐┬  ┌─┐┌┬┐┌─┐┌─┐┬─┐┌┬┐",
@@ -46,14 +44,48 @@ export function revisionText(rev: Revision | undefined): string {
 
 const LOADED_REVISION = readRevision(resolve(dirname(fileURLToPath(import.meta.url)), "../.."))
 
-type Recent = { session: SessionRow; context: ContextRow }[]
+/** A task as the header lists it. */
+export interface HeaderTask {
+  slug: string
+  context: string
+  status: string
+  priority: string
+  createdAt: number
+}
+
+const STATUS_LABELS: Record<string, string> = { "in-progress": "wip", open: "open" }
+
+/** Open and in-progress tasks from `cue list --frontmatter` JSON: wip first, each newest first. */
+export function headerTasks(json: string, limit: number): HeaderTask[] {
+  let rows: unknown
+  try {
+    rows = JSON.parse(json)
+  } catch {
+    return []
+  }
+  if (!Array.isArray(rows)) return []
+  return rows
+    .flatMap((r): HeaderTask[] => {
+      const fm = r?.frontmatter ?? {}
+      const status = String(fm.status ?? "")
+      if (!(status in STATUS_LABELS)) return []
+      return [{
+        slug: String(r.name ?? "").replace(/\.md$/, ""),
+        context: String(r.context ?? ""),
+        status,
+        priority: String(fm.priority ?? "normal"),
+        createdAt: Number(fm.created_at) || 0,
+      }]
+    })
+    .sort((a, b) => (a.status === b.status ? b.createdAt - a.createdAt : a.status === "in-progress" ? -1 : 1))
+    .slice(0, limit)
+}
 
 export function headerLines(
   t: Theme,
   width: number,
   revision: Revision | undefined,
-  recent: Recent | undefined,
-  days: number,
+  tasks: HeaderTask[] | undefined,
   now: number,
 ): string[] {
   const fit = (s: string) => truncateToWidth(s, width, "…")
@@ -61,16 +93,20 @@ export function headerLines(
     ? LOGO.map((l) => "  " + t.fg("accent", l))
     : ["  " + t.bold(t.fg("accent", "cue platform"))]
   const out = ["", ...logo, "  " + t.fg("dim", revisionText(revision)), ""]
-  const title = `  recent sessions ${t.fg("dim", `(${days === ALL_TIME_DAYS ? "all-time" : `${days}d`})`)}`
-  const hint = t.fg("dim", `${SESSIONS_SHORTCUT} to resume`)
-  const gap = Math.max(1, width - visibleWidth(title) - visibleWidth(hint) - 2)
-  out.push(fit(title + " ".repeat(gap) + hint))
-  if (!recent) out.push("  " + t.fg("dim", "loading…"))
-  else if (recent.length === 0) out.push("  " + t.fg("dim", "no recent sessions"))
-  const widths = columnWidths(recent ?? [], width - 8)
-  for (const { session: s, context } of recent ?? []) {
-    const age = t.fg("muted", relativeAge(s.modified, now).padStart(4))
-    out.push(fit(`  ${age}  ${sessionColumns(t, context, widths, s)}`))
+  if (tasks === undefined) {
+    out.push("  " + t.fg("dim", "loading…"), "")
+    return out
+  }
+  if (tasks.length === 0) return out
+  out.push("  repo tasks")
+  const slugWidth = Math.max(...tasks.map((k) => visibleWidth(k.slug)))
+  for (const k of tasks) {
+    const age = t.fg("muted", relativeAge(k.createdAt, now).padStart(4))
+    const status = t.fg(STATUS_COLORS[k.status] as Parameters<Theme["fg"]>[0], STATUS_LABELS[k.status]!.padEnd(4))
+    const icon = PRIORITY_ICONS[k.priority]
+    const mark = icon ? t.fg(PRIORITY_COLORS[k.priority] as Parameters<Theme["fg"]>[0], icon) : " "
+    const slug = k.slug + " ".repeat(slugWidth - visibleWidth(k.slug))
+    out.push(fit(`  ${age}  ${status} ${mark} ${slug}  ${t.fg("dim", k.context)}`))
   }
   out.push("")
   return out
@@ -80,26 +116,19 @@ export function headerLines(
 export function registerWelcomeHeader(pi: ExtensionAPI): void {
   pi.on("session_start", (_event, ctx: ExtensionContext) => {
     if (ctx.mode !== "tui") return
-    const days = RECENCY_STEPS[recencyIndex(storedRecencyDays(currentWorkdir(ctx)))]!
-    let recent: Recent | undefined
+    let tasks: HeaderTask[] | undefined
     let rerender: (() => void) | undefined
     ctx.ui.setHeader((tui, theme) => {
       rerender = () => tui.requestRender()
       return {
-        render: (width: number) =>
-          headerLines(theme, width, LOADED_REVISION, recent, days, Math.floor(Date.now() / 1000)),
+        render: (width: number) => headerLines(theme, width, LOADED_REVISION, tasks, Math.floor(Date.now() / 1000)),
         invalidate() {},
       }
     })
-    void Promise.all([
-      cueBestEffort(pi, currentWorkdir(ctx), ["context", "tree", "--sort", "recency", "--json"]),
-      loadSessions(pi, currentWorkdir(ctx)),
-    ]).then(([tree, sessions]) => {
-      recent = recentSessions(parseContextTree(tree), sessions, Math.floor(Date.now() / 1000), days, HEADER_SESSIONS)
-      rerender?.()
-    }, () => {
-      recent = []
-      rerender?.()
-    })
+    void cueBestEffort(pi, currentWorkdir(ctx), ["list", "--scope", "repo", "--type", "task", "--frontmatter"], "[]")
+      .then((json) => {
+        tasks = headerTasks(json, HEADER_TASKS)
+        rerender?.()
+      })
   })
 }

@@ -353,25 +353,6 @@ export function inScopes(
 }
 
 /**
- * The sessions view's default listing flattened: sessions of the context
- * tree modified within `days`, newest first, at most `limit`.
- */
-export function recentSessions(
-  contexts: ContextRow[],
-  sessions: SessionRow[],
-  now: number,
-  days: number,
-  limit: number,
-): { session: SessionRow; context: ContextRow }[] {
-  const since = days === ALL_TIME_DAYS ? -Infinity : now - days * 86400
-  return groupSessions(contexts, sessions, new Set(), false)
-    .flatMap((r) => (r.kind === "session" && r.session.modified >= since ? [r] : []))
-    .sort((a, b) => b.session.modified - a.session.modified)
-    .slice(0, limit)
-    .map(({ session, context }) => ({ session, context }))
-}
-
-/**
  * A flat session row's text in columns: `slug  task  [label]  namespace`,
  * each padded to the given widths. The task column is empty without an
  * active task. Text is cut before styling so no ANSI reset ends the
