@@ -52,10 +52,10 @@ import {
 } from "./model"
 import { buildTaskTree, createdAt, foldable, parentRow, recentArtifacts, type TaskTreeRow } from "./task-tree"
 import type { StoreArtifact } from "../task-graph/graph"
-import type { MutationResult } from "../lib/mutations"
+import type { MutationResult, PickedField } from "../lib/mutations"
 import { taskLine } from "../task-reader/row"
 import { STATUS_COLORS } from "../task-reader/tasks"
-import { StatusPicker, statusPickerWidth } from "./status-picker"
+import { FieldPicker, fieldPickerWidth } from "./status-picker"
 import {
   fmtTokens,
   cwdMark,
@@ -99,6 +99,8 @@ export interface BrowserDeps {
   loadArtifacts(address: string): Promise<StoreArtifact[]>
   /** Set an artifact's status; resolves to what cue applied or its error. */
   setStatus(address: string, status: string): Promise<MutationResult>
+  /** Set a task's priority; resolves to what cue applied or its error. */
+  setPriority(address: string, priority: string): Promise<MutationResult>
   /** The session's active task, if any. */
   activeTask(): string | undefined
   /** Context linked to this session, if any. */
@@ -1053,7 +1055,8 @@ export class CueBrowser implements Component {
     const session = onTask ? "new session on task" : "new session"
     add("n", `${session} in tmux`, "act", () => this.onNewSession("tmux"), { ...m("act") })
     add("shift+n", `${session} here`, "act", () => this.onNewSession("here"), { display: "N", ...m("act") })
-    add("shift+s", "status", "act", () => this.onPickStatus(v), { display: "S", ...m("act") })
+    add("shift+s", "status", "act", () => this.onPickField(v, "status"), { display: "S", ...m("act") })
+    add("shift+p", "priority", "act", () => this.onPickField(v, "priority"), { display: "P", ...m("act") })
     add("l", "set active task", "act", () => this.onSetTask(), m("act"))
     add("c", "create artifact", "act", () => this.startWizard(), m("act"))
     add("y", "copy address", "copy", () => this.onCopy("address"), { ...m("copy") })
@@ -1120,21 +1123,23 @@ export class CueBrowser implements Component {
     if (r?.kind === "context" && this.sessionFolds?.has(r.context.address)) this.onFoldSessions(v)
   }
 
-  /** s: pick a new status for the highlighted task, plan or note. */
-  private onPickStatus(v: ArtifactsView): void {
+  /** S / P: pick a new status or priority for the highlighted task. */
+  private onPickField(v: ArtifactsView, field: PickedField): void {
     const a = this.selectedArtifact()
     if (!a) return
-    if (a.type !== "task") return this.notify("status is set on tasks only")
-    const current = typeof a.frontmatter.status === "string" ? a.frontmatter.status : "open"
+    if (a.type !== "task") return this.notify(`${field} is set on tasks only`)
+    const fallback = field === "status" ? "open" : "normal"
+    const current = typeof a.frontmatter[field] === "string" ? (a.frontmatter[field] as string) : fallback
     let handle: OverlayHandle | undefined
-    const picker = new StatusPicker(this.theme, a.name, current, (status) => {
+    const picker = new FieldPicker(this.theme, field, a.name, current, (value) => {
       handle?.hide()
-      if (!status) return this.tui.requestRender()
-      if (status === current) return this.notify("unchanged")
-      void this.deps.setStatus(a.address, status).then(async (r) => {
+      if (!value) return this.tui.requestRender()
+      if (value === current) return this.notify("unchanged")
+      const apply = field === "status" ? this.deps.setStatus(a.address, value) : this.deps.setPriority(a.address, value)
+      void apply.then(async (r) => {
         if ("error" in r) return this.notify(r.error)
         await this.loadArtifacts(v, `task:${a.address}`)
-        this.notify(`${a.name}: ${current} -> ${status}`)
+        this.notify(`${a.name}: ${current} -> ${value}`)
       })
     })
     const wrapped: Component = {
@@ -1145,7 +1150,7 @@ export class CueBrowser implements Component {
         this.tui.requestRender()
       },
     }
-    handle = this.tui.showOverlay(wrapped, { anchor: "center", width: statusPickerWidth(a.name) })
+    handle = this.tui.showOverlay(wrapped, { anchor: "center", width: fieldPickerWidth(field, a.name) })
     this.tui.requestRender()
   }
 

@@ -18,7 +18,7 @@ import { type BrowserDeps, type BrowserScope, type BrowserStart, CueBrowser, typ
 import { parseLog, sortLog } from "../browser/log"
 import { type ContextRow, parseContextTree } from "../browser/model"
 import { loadArtifacts } from "../task-graph/load"
-import { updateStatus } from "../lib/mutations"
+import { updatePriority, updateStatus } from "../lib/mutations"
 import { loadTaskCounts } from "../lib/task-counts"
 import { fallbackDescription, parseSession, type SessionRow, scopeOfRemote } from "../browser/sessions"
 import { loadSessionRows, sessionFiles, type SessionRowsProgress } from "../lib/session-files"
@@ -325,6 +325,7 @@ export async function openBrowser(
         saveRecencyDays: (days) => saveRecencyDays(currentWorkdir(ctx), days),
         loadArtifacts: (address) => loadArtifacts(currentWorkdir(ctx), storeRoot(currentWorkdir(ctx)), address),
         setStatus: (address, status) => updateStatus(currentWorkdir(ctx), address, status),
+        setPriority: (address, priority) => updatePriority(currentWorkdir(ctx), address, priority),
         activeTask: () => currentTask(ctx.sessionManager.getBranch()),
         sessionAddress,
         createContext: async (parent, slug) => {
