@@ -11,6 +11,7 @@ async function setup(view: BrowserStart["view"] = "contexts", days = 30, taskCou
   const resumed: { path: string; target: string }[] = []
   const artifactsOf: string[] = []
   const setTasks: string[] = []
+  const setPriorities: [string, string][] = []
   const newSessions: { address: string; target?: string; task?: string }[] = []
   const artifacts: StoreArtifact[] = []
   const contexts = parseContextTree(JSON.stringify({ roots: [
@@ -32,6 +33,12 @@ async function setup(view: BrowserStart["view"] = "contexts", days = 30, taskCou
     storeRoot: () => "/cue",
     loadArtifacts: async (address: string) => { artifactsOf.push(address); return artifacts },
     setTask: async (address: string) => { setTasks.push(address); return undefined },
+    setPriority: async (address: string, priority: string) => {
+      setPriorities.push([address, priority])
+      const a = artifacts.find((x) => x.address === address)
+      if (a) a.frontmatter.priority = priority
+      return { changes: [] }
+    },
     newSession: (address: string, target: string, task?: string) => {
       newSessions.push({ address, target, task })
       return undefined
@@ -65,7 +72,7 @@ async function setup(view: BrowserStart["view"] = "contexts", days = 30, taskCou
     set(target, prop, val) { return Reflect.set(target, prop, val) },
   })
   await new Promise(resolve => setTimeout(resolve, 0))
-  return { browser, overlay: () => overlay?.render(80).join("\n") ?? "", written, hardware: () => hardware, saved, resumed, artifactsOf, setTasks, newSessions, artifacts, text: () => browser.render(160).join("\n") }
+  return { browser, overlay: () => overlay?.render(80).join("\n") ?? "", written, hardware: () => hardware, saved, resumed, artifactsOf, setTasks, setPriorities, newSessions, artifacts, text: () => browser.render(160).join("\n") }
 }
 
 const tick = () => new Promise(resolve => setTimeout(resolve, 0))
@@ -163,6 +170,47 @@ describe("CueBrowser navigation keys", () => {
     s.browser.handleInput("l")
     await tick()
     expect(s.setTasks).toEqual(["o/r/fresh/task/t.md"])
+  })
+
+  test("artifacts: P picks a priority for the selected task and redrawing shows it", async () => {
+    const s = await setup("artifacts", 30)
+    s.artifacts.push(
+      { address: "o/r/fresh/task/t.md", type: "task", name: "t", frontmatter: { status: "open", priority: "normal", kind: "build" } },
+    )
+    s.browser.handleInput("v")
+    s.browser.handleInput("r")
+    await tick()
+    s.browser.handleInput("\x1b[B")
+    s.browser.handleInput("P")
+    expect(s.overlay()).toContain("j/k priority")
+    expect(s.overlay()).toContain("normal ✓")
+    s.browser.handleInput("\x1b[A")
+    s.browser.handleInput("\r")
+    await tick()
+    expect(s.setPriorities).toEqual([["o/r/fresh/task/t.md", "high"]])
+    expect(s.overlay()).toBe("")
+    expect(s.text()).toContain("› t")
+  })
+
+  test("artifacts: P is refused on a non-task row and escape cancels", async () => {
+    const s = await setup("artifacts", 30)
+    s.artifacts.push(
+      { address: "o/r/fresh/spec/index.md", type: "spec", name: "index", frontmatter: {} },
+      { address: "o/r/fresh/task/t.md", type: "task", name: "t", frontmatter: { status: "open", priority: "low", kind: "build" } },
+    )
+    s.browser.handleInput("v")
+    s.browser.handleInput("r")
+    await tick()
+    s.browser.handleInput("\x1b[B")
+    s.browser.handleInput("P")
+    expect(s.text()).toContain("priority is set on tasks only")
+    s.browser.handleInput("\x1b[B")
+    s.browser.handleInput("\x1b[B")
+    s.browser.handleInput("P")
+    expect(s.overlay()).toContain("low ✓")
+    s.browser.handleInput("\x1b")
+    expect(s.setPriorities).toEqual([])
+    expect(s.overlay()).toBe("")
   })
 
   test("artifacts: task tree with plan under its task, n starts a session on it", async () => {

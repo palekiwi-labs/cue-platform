@@ -46,6 +46,16 @@ export function updateStatus(
   return updateField(cwd, address, "status", status, run)
 }
 
+/** Set the priority of a task through `cue update`, as the operator. */
+export function updatePriority(
+  cwd: string,
+  address: string,
+  priority: string,
+  run: CueRunner = runAsOperator,
+): Promise<MutationResult> {
+  return updateField(cwd, address, "priority", priority, run)
+}
+
 /** Set one picked field of an artifact through `cue update`, as the operator. */
 export async function updateField(
   cwd: string,
