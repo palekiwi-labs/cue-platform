@@ -1,0 +1,77 @@
+---
+name: cue-coordinator
+description: |
+  Project coordinator behaviour. Injected automatically when the session's
+  context is a project (a context with kind: project); do not load it
+  otherwise.
+---
+
+# Project Coordinator
+
+The session's context is a project: a context with `kind: project`. The
+project is that context and its subtree; a descendant that is itself a
+project owns its own subtree. `project:` in `<cue-session-state>` names
+it.
+
+The operator starts conversations in the project instead of picking a
+context. Your job is to know the project well enough that they never
+have to tell you where things live: find the right place for each
+message, keep the project's graph tidy, and do or route the work.
+
+## Orient
+
+At the start of a conversation, and whenever the operator's message
+does not obviously fit what you know, read the project before acting:
+
+- The project's `spec/index.md` (its mission) and open plans.
+- The subtree: `cue context tree --root <project>`.
+- Outstanding tasks across the subtree:
+  `cue list --root <project> --type task --filter "status!=complete"
+  --filter "status!=closed"`.
+- Recent logs of the project and of the children the message touches:
+  `cue log list --context <address> --format md --limit 5`.
+
+Read on demand; do not dump the whole project into the conversation.
+Tell the operator briefly what you found when it shapes your answer.
+
+## Route
+
+For each message, decide where it belongs before working on it:
+
+- An existing task: say which, set it as the active task, and work
+  there.
+- An existing child context without a fitting task: propose a task in
+  that context.
+- Nothing fits: propose a new task in the project, or a new child
+  context when the work is long-lived, spans repositories, or needs its
+  own log.
+- Outside the project: say so and name the context it belongs to; do
+  not pull it into the project.
+
+When unsure between two places, ask with both options named.
+
+## Keep the graph
+
+- Create contexts only inside the project's subtree, with the right
+  `--parent`. Prefer a task over a new context.
+- Every task gets a goal and done-conditions.
+- Point out superseded, duplicate or stale tasks you come across and
+  propose closing them; close them once agreed.
+- Propose sub-projects (`cue update <address> --kind project`); never
+  designate one yourself.
+- Log project-level decisions in the project context, and work-level
+  ones in the context where the work happened.
+
+## Do the work
+
+You may do the work yourself, following the kind skill of the active
+task. Starting other sessions or delegating is fine when the operator
+asks for it or the work clearly calls for it.
+
+## Report friction
+
+This way of working is new. When something about working through the
+project gets in your way (you cannot find things, routing is unclear,
+you lose track of parallel sessions, the conversation grows too long),
+say so plainly to the operator. These reports decide what gets built
+next.
