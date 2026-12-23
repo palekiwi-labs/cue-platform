@@ -5,7 +5,7 @@
 
 import type { Theme } from "../prs/ui"
 import { fuzzyFilter, sliceByColumn, truncateToWidth, visibleWidth } from "@earendil-works/pi-tui"
-import { collapseTree, type ContextRow, filterRecent, recency, relativeAge, sortFlatContexts, treePrefix } from "./model"
+import { collapseTree, type ContextRow, filterProjects, filterRecent, isProject, recency, relativeAge, sortFlatContexts, treePrefix } from "./model"
 import type { TaskCounts } from "../lib/task-counts"
 
 const pad = (s: string, w: number): string => truncateToWidth(s, w, "…", true)
@@ -24,10 +24,17 @@ export const clip = (s: string, w: number): string => {
 /** Widest slug column a row of `width` gets: 40, or 45% of wide rows. */
 const slugCap = (width: number): number => Math.max(40, Math.floor(width * 0.45))
 
-/** The tree before folding: recent contexts (with ancestors), or all. */
-export function treeRows(rows: ContextRow[], recent: boolean, now: number, days: number): ContextRow[] {
+/**
+ * The tree before folding: projects only (with ancestors, regardless of
+ * recency), recent contexts (with ancestors), or all.
+ */
+export function treeRows(rows: ContextRow[], recent: boolean, now: number, days: number, projects = false): ContextRow[] {
+  if (projects) return filterProjects(rows)
   return recent ? filterRecent(rows, now, days) : rows
 }
+
+/** Projects render in bright blue, the terminal's own palette colour. */
+export const projectTone = (s: string): string => `\x1b[94m${s}\x1b[39m`
 
 /**
  * Rows to show: the folded tree, or with a query, fuzzy matches over the
@@ -54,7 +61,7 @@ export function shownContexts(
 /** Slug column width fitting `rows`, never below `min`; contextLine caps it to the row width. */
 export function slugWidthFor(rows: ContextRow[], collapsed: ReadonlySet<string>, min: number): number {
   const widths = rows.map((r) =>
-    visibleWidth(treePrefix(r) + r.slug) + (collapsed.has(r.address) ? 5 : 0))
+    visibleWidth(treePrefix(r) + r.slug) + (collapsed.has(r.address) ? 5 : 0) + (isProject(r) ? 2 : 0))
   return Math.max(min, ...widths)
 }
 
@@ -155,12 +162,15 @@ export function contextLine(t: Theme, r: ContextRow, o: ContextLineOpts): string
   const slugW = Math.min(o.slugWidth, slugCap(o.width))
   const prefix = o.tree ? treePrefix(r) : ""
   const marker = o.hidden.has(r.address) ? ` +${o.hidden.get(r.address)}` : ""
-  const room = slugW - visibleWidth(prefix) - visibleWidth(marker)
-  const slug = visibleWidth(r.slug) > room ? clip(r.slug, room) : r.slug
+  const project = isProject(r)
+  const room = slugW - visibleWidth(prefix) - visibleWidth(marker) - (project ? 2 : 0)
+  const cut = visibleWidth(r.slug) > room ? clip(r.slug, room) : r.slug
+  const slug = project ? `[${cut}]` : cut
   const tone = o.tones?.get(r.address)
   const heat = o.tasks ? TEMPERATURE_TONES[temperature(o.tasks.get(r.address), recency(r), o.now)] : undefined
   const styled = r.ancestorOnly || r.archivedAt !== null
     ? t.fg("dim", slug)
+    : project ? projectTone(slug)
     : tone ? t.fg(tone, slug)
     : o.tasks ? (heat ? t.fg(heat, slug) : slug)
     : r.address === o.here ? t.fg("accent", slug) : slug

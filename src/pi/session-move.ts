@@ -8,6 +8,7 @@ import {
   syncSessionState,
   taskContextOf,
 } from "./lib/session-task"
+import { currentProject, markProjectContext, setSessionProject } from "./lib/session-project"
 import { applyContextName } from "./session-name"
 
 export const MOVED_EVENT = "cue:moved"
@@ -59,9 +60,13 @@ export function registerSessionMove(pi: ExtensionAPI, env: NodeJS.ProcessEnv = p
     if (!ctx) return
     const branch = ctx.sessionManager.getBranch()
     const context = currentContext(branch)
+    if (moved.kind === "context" && currentProject(branch) === moved.old) {
+      setSessionProject(pi, branch, moved.new)
+    }
     const target = relinkTarget(context, currentTask(branch), moved)
     if (!target) return
     if (target.context !== context) {
+      markProjectContext(pi, ctx.sessionManager.getBranch(), target.context)
       pi.appendEntry(CUE_CONTEXT_TYPE, { address: target.context } satisfies CueContextDetails)
     }
     if (target.task !== undefined) pi.appendEntry(SESSION_TASK_TYPE, { address: target.task } satisfies SessionTaskData)

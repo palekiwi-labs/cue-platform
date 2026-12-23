@@ -1,6 +1,6 @@
 import { describe, expect, test } from "bun:test"
 import { visibleWidth } from "@earendil-works/pi-tui"
-import { contextLine, shownContexts, taskBar, temperature } from "./context-list"
+import { contextLine, shownContexts, taskBar, temperature, treeRows } from "./context-list"
 import { parseContextTree, sortFlatContexts } from "./model"
 
 const rows = parseContextTree(JSON.stringify({ roots: [{
@@ -78,5 +78,33 @@ describe("temperature", () => {
     expect(temperature(c(1), null, now)).toBe("neutral")
     expect(temperature(undefined, now - 3600, now)).toBe("neutral")
     expect(temperature(undefined, null, now)).toBe("cool")
+  })
+})
+
+describe("projects", () => {
+  const forest = parseContextTree(JSON.stringify({ roots: [{
+    context: "area", scope: "org/repo", children: [
+      { context: "proj", scope: "org/repo", kind: "project", children: [
+        { context: "member", scope: "org/repo", children: [] },
+      ] },
+      { context: "other", scope: "org/repo", children: [] },
+    ],
+  }] }))
+
+  test("the tree parses kind", () => {
+    expect(forest.find(r => r.slug === "proj")?.kind).toBe("project")
+    expect(forest.find(r => r.slug === "other")?.kind).toBeUndefined()
+  })
+
+  test("projects only keeps projects with their ancestors as scaffolding, ignoring recency", () => {
+    const shown = treeRows(forest, true, 1e12, 1, true)
+    expect(shown.map(r => [r.slug, r.ancestorOnly])).toEqual([["area", true], ["proj", false]])
+  })
+
+  test("project slugs render bracketed in blue", () => {
+    const theme = { fg: (_: string, s: string) => s } as never
+    const opts = { tree: false, here: undefined, mixed: false, hidden: new Map(), now: 0, slugWidth: 20, width: 60 }
+    expect(contextLine(theme, forest.find(r => r.slug === "proj")!, opts)).toContain("\x1b[94m[proj]\x1b[39m")
+    expect(contextLine(theme, forest.find(r => r.slug === "other")!, opts)).not.toContain("\x1b[94m")
   })
 })

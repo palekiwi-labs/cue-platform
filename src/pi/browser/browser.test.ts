@@ -304,18 +304,18 @@ describe("CueBrowser normal and insert mode", () => {
   })
 
   for (const view of ["contexts", "sessions"] as const) {
-    test(`${view}: S cycles the scope in normal mode, types in insert mode`, async () => {
+    test(`${view}: s cycles the scope in normal mode, types in insert mode`, async () => {
       const s = await setup(view, 0)
       expect(s.text()).toContain("scope:repo")
       s.browser.handleInput("i")
-      s.browser.handleInput("S")
+      s.browser.handleInput("s")
       expect(s.text()).toContain("scope:repo")
       s.browser.handleInput("\x7f")
       s.browser.handleInput("\x1b")
-      s.browser.handleInput("S")
+      s.browser.handleInput("s")
       await tick()
       expect(s.text()).not.toContain("scope:repo")
-      s.browser.handleInput("S")
+      s.browser.handleInput("s")
       await tick()
       expect(s.text()).toContain("scope:repo")
     })
@@ -495,19 +495,19 @@ describe("CueBrowser scope", () => {
   }
 
   for (const view of ["contexts", "sessions"] as const) {
-    test(`${view}: starts in the repo scope under a root; S toggles repo and root`, async () => {
+    test(`${view}: starts in the repo scope under a root; s toggles repo and root`, async () => {
       const { browser, scopes, text } = await open("o/r/top", view)
       expect(text()).toContain("scope:repo")
-      for (let i = 0; i < 3; i++) { browser.handleInput("S"); await tick() }
+      for (let i = 0; i < 3; i++) { browser.handleInput("s"); await tick() }
       expect(text()).toContain("root:o/r/top")
       expect(scopes).toEqual(["repo", "root", "repo", "root"])
     })
   }
 
-  test("without a root S toggles repo and store", async () => {
+  test("without a root s toggles repo and store", async () => {
     const { browser, scopes, text } = await open(undefined)
     expect(text()).toContain("scope:repo")
-    for (let i = 0; i < 2; i++) { browser.handleInput("S"); await tick() }
+    for (let i = 0; i < 2; i++) { browser.handleInput("s"); await tick() }
     expect(scopes).toEqual(["repo", "store", "repo"])
   })
 })

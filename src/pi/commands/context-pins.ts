@@ -3,6 +3,7 @@ import type {
   ExtensionContext,
 } from "@earendil-works/pi-coding-agent"
 import { exploreContext } from "../lib/context-explore"
+import { markProjectContext } from "../lib/session-project"
 import {
   CUE_CONTEXT_TYPE,
   type CueContextDetails,
@@ -64,6 +65,7 @@ export async function injectContext(
 ): Promise<void> {
   const orientation = await contextOrientation(pi, currentWorkdir(ctx), address)
   clearTaskOutside(pi, ctx, address)
+  markProjectContext(pi, ctx.sessionManager.getBranch(), address)
   const content = [orientation, task?.briefing, handoff?.briefing, note].filter(Boolean).join("\n\n")
   const details: CueContextDetails = { address, summary: summarizeInjection(content) }
   pi.sendMessage({
@@ -91,6 +93,7 @@ export async function linkContext(
 ): Promise<void> {
   const data: CueContextDetails = { address }
   clearTaskOutside(pi, ctx, address)
+  markProjectContext(pi, ctx.sessionManager.getBranch(), address)
   pi.appendEntry(CUE_CONTEXT_TYPE, data)
   pi.events.emit("cue:context-linked", { address })
   syncSessionState(ctx)

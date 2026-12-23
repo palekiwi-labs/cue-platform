@@ -5,6 +5,7 @@ import { tmpdir } from "node:os"
 import { join } from "node:path"
 import {
   buildSkillBlock,
+  injectedSkillNames,
   findSkill,
   registerCueSkillInjection,
   sessionState,
@@ -178,5 +179,21 @@ describe("before_agent_start injection", () => {
     })
     expect(out).toBeUndefined()
     expect(notes[0]).toContain("/nonexistent/SKILL.md")
+  })
+})
+
+describe("projects", () => {
+  test("cue-coordinator is injected only for project contexts", () => {
+    expect(injectedSkillNames(false)).toEqual(["cue", "cue-platform"])
+    expect(injectedSkillNames(true)).toEqual(["cue", "cue-platform", "cue-coordinator"])
+  })
+
+  test("session state names the project", () => {
+    expect(sessionState(null, "o/r/c/task/t.md", "build", "o/r/c")).toBe(
+      "active task: o/r/c/task/t.md\ntask kind: build\nproject: o/r/c",
+    )
+    expect(sessionState("active context: c", undefined, undefined, "o/r/c")).toBe(
+      "active context: c\nactive task: none\nproject: o/r/c",
+    )
   })
 })

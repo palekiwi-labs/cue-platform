@@ -311,6 +311,8 @@ export class CueBrowser implements Component {
   private contextsFlat = false
   /** Contexts view lists archived contexts too. */
   private showArchived = false
+  /** Contexts view lists projects only (kind: project). */
+  private projectsOnly = false
   /** What the contexts and sessions views list; S toggles repo and root. */
   private scope: BrowserScope = "repo"
 
@@ -581,7 +583,7 @@ export class CueBrowser implements Component {
   }
 
   private treeRows(v: ContextsView): ContextRow[] {
-    return treeRows(v.rows, this.recencyDays !== ALL_TIME_DAYS, this.now(), this.recencyDays)
+    return treeRows(v.rows, this.recencyDays !== ALL_TIME_DAYS, this.now(), this.recencyDays, this.projectsOnly)
   }
 
   /** Contexts to group sessions under: recent ones count session activity too. */
@@ -831,7 +833,7 @@ export class CueBrowser implements Component {
       key("e", "open in tmux", "act", () => this.onOpen(undefined, "tmux"), { ...m("open") })
       key("shift+e", "open here", "act", () => this.onOpen(undefined, "here"), { display: "E", ...m("open") })
       key("a", "artifacts", "navigate", this.pushFromContext((c) => this.pushArtifacts(c)), m("open"))
-      key("s", "sessions", "navigate", this.pushFromContext((c) => this.pushSessions(c)), m("open"))
+      key("shift+s", "sessions", "navigate", this.pushFromContext((c) => this.pushSessions(c)), { display: "S", ...m("open") })
       key("b", "log", "navigate", this.pushFromContext((c) => this.pushLog(c)), m("open"))
       if (tree) {
         add("left", "fold / parent", "navigate", () => this.onContextLeft(v), { display: "left/right" })
@@ -843,7 +845,8 @@ export class CueBrowser implements Component {
       }
       key("c", "create child context", "act", () => this.startCreateContext(), m("act"))
       key("l", "link session", "act", () => this.onLink(), m("act"))
-      key("p", "pin", "act", () => this.onTogglePin(v), m("act"))
+      key("p", "projects only/all", "view", () => this.onToggleProjects(v), m("view"))
+      key("shift+p", "pin", "act", () => this.onTogglePin(v), { display: "P", ...m("act") })
       key("x", "archive", "act", () => this.onToggleArchive(v), m("act"))
     } else {
       key("r", "resume in tmux", "act", () => this.onResume(undefined, "tmux"), { ...m("act") })
@@ -872,10 +875,10 @@ export class CueBrowser implements Component {
     }
     key("y", "copy address", "copy", () => this.onCopy("address"), { ...m("copy") })
     key("shift+y", "copy path", "copy", () => this.onCopy("path"), { display: "Y", ...m("copy") })
-    key("shift+s", "scope repo/root", "view", () => {
+    key("s", "scope repo/root", "view", () => {
       this.scope = this.scope === "repo" ? (this.deps.root() ? "root" : "store") : "repo"
       this.reloadIfScopeChanged()
-    }, { display: "S", ...m("view") })
+    }, m("view"))
     add("ctrl+up", "recency wider/narrower", "view", () => this.stepRecency(1), { display: "ctrl+up/down" })
     add("ctrl+down", "narrow recency", "view", () => this.stepRecency(-1), { hidden: true })
     key("v", "view menu", "view", () => this.showViewMenu())
@@ -1009,7 +1012,7 @@ export class CueBrowser implements Component {
     key("y", "copy address", "copy", () => this.onCopyLog("address"), { ...m("copy") })
     key("shift+y", "copy link", "copy", () => this.onCopyLog("link"), { display: "Y", ...m("copy") })
     key("a", "artifacts", "navigate", () => this.jumpTo("artifacts"), m("open"))
-    key("s", "sessions", "navigate", () => this.jumpTo("sessions"), m("open"))
+    key("shift+s", "sessions", "navigate", () => this.jumpTo("sessions"), { display: "S", ...m("open") })
     add("ctrl+up", "recency wider/narrower", "view", () => this.stepRecency(1), { display: "ctrl+up/down" })
     add("ctrl+down", "narrow recency", "view", () => this.stepRecency(-1), { hidden: true })
     key("v", "view menu", "view", () => this.showViewMenu())
@@ -1060,7 +1063,6 @@ export class CueBrowser implements Component {
     add("c", "create artifact", "act", () => this.startWizard(), m("act"))
     add("y", "copy address", "copy", () => this.onCopy("address"), { ...m("copy") })
     add("shift+y", "copy path", "copy", () => this.onCopy("path"), { display: "Y", ...m("copy") })
-    add("s", "sessions", "navigate", () => this.jumpTo("sessions"), m("open"))
     add("b", "log", "navigate", () => this.jumpTo("log"), m("open"))
     add("v", "view menu", "view", () => this.showViewMenu())
     add(ACTIONS_KEY, "actions", "view", () => this.showActions())
@@ -1344,6 +1346,14 @@ export class CueBrowser implements Component {
       this.previewScroll = this.previewStart()
       this.refresh()
     }
+  }
+
+  private onToggleProjects(v: ContextsView): void {
+    const keep = this.selectedContext()?.address
+    this.projectsOnly = !this.projectsOnly
+    v.selected = 0
+    if (keep) this.selectContext(v, keep)
+    this.refresh()
   }
 
   /** Reread the view's rows from cue (and previews), keeping the selection. */
@@ -1957,7 +1967,7 @@ export class CueBrowser implements Component {
     const v = this.view
     const here = this.deps.sessionAddress()
     const title = v.kind === "contexts"
-      ? `Cue contexts ${t.fg("muted", `(${recencyLabel(this.recencyDays)})`)}${t.fg("muted", this.contextsFlat ? " flat" : " tree")}${this.showArchived ? t.fg("muted", " +archived") : ""}`
+      ? `Cue contexts ${t.fg("muted", `(${recencyLabel(this.recencyDays)})`)}${t.fg("muted", this.contextsFlat ? " flat" : " tree")}${this.showArchived ? t.fg("muted", " +archived") : ""}${this.projectsOnly ? t.fg("muted", " projects") : ""}`
       : v.kind === "sessions"
         ? `Cue sessions ${t.fg("muted", `(${v.subset === "recent" ? recencyLabel(this.recencyDays) : v.subset}) ${!this.sessionsFlat && v.subset !== "labeled" ? "tree" : "flat"}${v.context ? ` ${v.context.address}` : ""}`)}${this.sessionsProgressTag(v)}`
         : v.kind === "log"
@@ -1996,6 +2006,7 @@ export class CueBrowser implements Component {
     if (v.loading && v.rows.length === 0) return [t.fg("dim", "loading…")]
     const rows = this.shownContexts(v)
     if (rows.length === 0) {
+      if (this.projectsOnly) return [t.fg("warning", "no projects in this scope (p: show all)")]
       return [t.fg("warning", this.recencyDays !== ALL_TIME_DAYS ? `no contexts active in ${this.recencyDays}d (ctrl+up: widen)` : "no contexts")]
     }
     v.selected = Math.min(v.selected, rows.length - 1)
