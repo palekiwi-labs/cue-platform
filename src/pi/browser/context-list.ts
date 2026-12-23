@@ -5,7 +5,7 @@
 
 import type { Theme } from "../prs/ui"
 import { fuzzyFilter, sliceByColumn, truncateToWidth, visibleWidth } from "@earendil-works/pi-tui"
-import { collapseTree, type ContextRow, filterRecent, recency, relativeAge, sortFlatContexts, treePrefix } from "./model"
+import { collapseTree, type ContextRow, filterProjects, filterRecent, isProject, recency, relativeAge, sortFlatContexts, treePrefix } from "./model"
 import type { TaskCounts } from "../lib/task-counts"
 
 const pad = (s: string, w: number): string => truncateToWidth(s, w, "…", true)
@@ -24,10 +24,17 @@ export const clip = (s: string, w: number): string => {
 /** Widest slug column a row of `width` gets: 40, or 45% of wide rows. */
 const slugCap = (width: number): number => Math.max(40, Math.floor(width * 0.45))
 
-/** The tree before folding: recent contexts (with ancestors), or all. */
-export function treeRows(rows: ContextRow[], recent: boolean, now: number, days: number): ContextRow[] {
+/**
+ * The tree before folding: projects only (with ancestors, regardless of
+ * recency), recent contexts (with ancestors), or all.
+ */
+export function treeRows(rows: ContextRow[], recent: boolean, now: number, days: number, projects = false): ContextRow[] {
+  if (projects) return filterProjects(rows)
   return recent ? filterRecent(rows, now, days) : rows
 }
+
+/** Projects render in blue, the terminal's own palette colour. */
+export const projectTone = (s: string): string => `\x1b[34m${s}\x1b[39m`
 
 /**
  * Rows to show: the folded tree, or with a query, fuzzy matches over the
@@ -161,6 +168,7 @@ export function contextLine(t: Theme, r: ContextRow, o: ContextLineOpts): string
   const heat = o.tasks ? TEMPERATURE_TONES[temperature(o.tasks.get(r.address), recency(r), o.now)] : undefined
   const styled = r.ancestorOnly || r.archivedAt !== null
     ? t.fg("dim", slug)
+    : isProject(r) ? projectTone(slug)
     : tone ? t.fg(tone, slug)
     : o.tasks ? (heat ? t.fg(heat, slug) : slug)
     : r.address === o.here ? t.fg("accent", slug) : slug

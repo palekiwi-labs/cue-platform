@@ -17,6 +17,8 @@ export interface ContextRow {
   createdAt: number | null
   /** Unix seconds of archival, or null when not archived. */
   archivedAt: number | null
+  /** The context's `kind:` frontmatter, when set. */
+  kind?: string
   /** Shown only because a descendant passed the recency filter. */
   ancestorOnly?: boolean
   /** Absolute path of context.md. */
@@ -76,6 +78,7 @@ export function parseContextTree(stdout: string): ContextRow[] {
       lastLoggedAt: num(n.last_logged_at),
       createdAt: num(n.created_at),
       archivedAt: num(n.archived_at),
+      ...(str(n.kind) ? { kind: str(n.kind)! } : {}),
       path: str(n.path) ?? "",
       depth,
       connectors,
@@ -315,6 +318,26 @@ export function filterRecent(
       const kids = prune(n.kids)
       const t = Math.max(recency(n.row) ?? 0, extra?.get(n.row.address) ?? 0)
       const passes = n.row.pinned || t >= since
+      if (!passes && kids.length === 0) continue
+      out.push({ row: { ...n.row, ancestorOnly: !passes }, kids })
+    }
+    return out
+  }
+  return fromForest(prune(toForest(rows)))
+}
+
+/** Kind value that makes a context a project. */
+export const PROJECT_KIND = "project"
+
+export const isProject = (row: Pick<ContextRow, "kind">): boolean => row.kind === PROJECT_KIND
+
+/** Projects only, with their ancestors kept as dimmed scaffolding. */
+export function filterProjects(rows: readonly ContextRow[]): ContextRow[] {
+  const prune = (nodes: Node[]): Node[] => {
+    const out: Node[] = []
+    for (const n of nodes) {
+      const kids = prune(n.kids)
+      const passes = isProject(n.row)
       if (!passes && kids.length === 0) continue
       out.push({ row: { ...n.row, ancestorOnly: !passes }, kids })
     }
