@@ -2,9 +2,9 @@ import type { ExtensionAPI, Skill } from "@earendil-works/pi-coding-agent"
 import { stripFrontmatter } from "@earendil-works/pi-coding-agent"
 import { readFile } from "node:fs/promises"
 import { runCue } from "./lib/cue-exec"
-import { currentTask, taskContextOf } from "./lib/session-task"
+import { currentTask } from "./lib/session-task"
 import { currentContext } from "./lib/current-context"
-import { isProjectContext } from "./lib/context-kind"
+import { currentProject, markProjectContext } from "./lib/session-project"
 import { taskKind } from "./lib/task-kind"
 import { currentWorkdir } from "./lib/session-workdir"
 
@@ -131,8 +131,9 @@ export function registerCueSkillInjection(pi: ExtensionAPI): void {
   pi.on("before_agent_start", async (event, ctx) => {
     const branch = ctx.sessionManager.getBranch()
     const task = currentTask(branch)
-    const context = (task && taskContextOf(task)) || currentContext(branch)
-    const project = context && isProjectContext(context) ? context : undefined
+    const context = currentContext(branch)
+    if (context && !currentProject(branch)) markProjectContext(pi, branch, context)
+    const project = currentProject(ctx.sessionManager.getBranch())
     const loaded: LoadedSkill[] = []
     for (const name of injectedSkillNames(project !== undefined)) {
       const skill = findSkill(event.systemPromptOptions?.skills, name)
