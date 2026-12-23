@@ -4,7 +4,7 @@ import type { GitEvent } from "../src/activity.js";
 import { ActivityView, eventRows, eventSha } from "../src/activity-view.js";
 
 const HERE = "/home/pl/code/cue-platform/.git";
-const OTHER = "/home/pl/nix-config/.git";
+const OTHER = "/home/pl/code/palekiwi/nix-config/.git";
 
 let n = 0;
 function ev(over: Partial<GitEvent>): GitEvent {

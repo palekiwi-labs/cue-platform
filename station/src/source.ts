@@ -315,7 +315,7 @@ export function fromDemo(): Review {
   const here = dirname(new URL(import.meta.url).pathname);
   const diff = readFileSync(join(here, "..", "..", "..", "demo", "demo.diff"), "utf8");
   const packet = buildPacketFromDiff(diff, {
-    repoPath: "/home/pl/nix-config",
+    repoPath: "/home/pl/code/palekiwi/nix-config",
     branch: "feat/agent-microvm",
     baseSha: "30a461ee956419b78d326e6466da7f187e8b6a81",
     headSha: "9d8a3972018f35241e0b80180c46c110185d2fd7",
