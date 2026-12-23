@@ -14,7 +14,7 @@ describe("worktree layout", () => {
 
   test("refuses a branch worktree for a root outside ~/code", () => {
     const layout = worktreeLayout(env)
-    expect(layout.branchWorktree(`${home}/nix-config`, "feat/x")).toBeNull()
+    expect(layout.branchWorktree(`${home}/elsewhere/repo`, "feat/x")).toBeNull()
     expect(layout.branchWorktree("/tmp/elsewhere/repo", "feat/x")).toBeNull()
     expect(layout.branchWorktree(`${home}/code`, "feat/x")).toBeNull()
   })
