@@ -833,7 +833,7 @@ export class CueBrowser implements Component {
       key("e", "open in tmux", "act", () => this.onOpen(undefined, "tmux"), { ...m("open") })
       key("shift+e", "open here", "act", () => this.onOpen(undefined, "here"), { display: "E", ...m("open") })
       key("a", "artifacts", "navigate", this.pushFromContext((c) => this.pushArtifacts(c)), m("open"))
-      key("s", "sessions", "navigate", this.pushFromContext((c) => this.pushSessions(c)), m("open"))
+      key("shift+s", "sessions", "navigate", this.pushFromContext((c) => this.pushSessions(c)), { display: "S", ...m("open") })
       key("b", "log", "navigate", this.pushFromContext((c) => this.pushLog(c)), m("open"))
       if (tree) {
         add("left", "fold / parent", "navigate", () => this.onContextLeft(v), { display: "left/right" })
@@ -875,10 +875,10 @@ export class CueBrowser implements Component {
     }
     key("y", "copy address", "copy", () => this.onCopy("address"), { ...m("copy") })
     key("shift+y", "copy path", "copy", () => this.onCopy("path"), { display: "Y", ...m("copy") })
-    key("shift+s", "scope repo/root", "view", () => {
+    key("s", "scope repo/root", "view", () => {
       this.scope = this.scope === "repo" ? (this.deps.root() ? "root" : "store") : "repo"
       this.reloadIfScopeChanged()
-    }, { display: "S", ...m("view") })
+    }, m("view"))
     add("ctrl+up", "recency wider/narrower", "view", () => this.stepRecency(1), { display: "ctrl+up/down" })
     add("ctrl+down", "narrow recency", "view", () => this.stepRecency(-1), { hidden: true })
     key("v", "view menu", "view", () => this.showViewMenu())
