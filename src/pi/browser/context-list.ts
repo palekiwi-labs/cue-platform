@@ -33,8 +33,8 @@ export function treeRows(rows: ContextRow[], recent: boolean, now: number, days:
   return recent ? filterRecent(rows, now, days) : rows
 }
 
-/** Projects render in blue, the terminal's own palette colour. */
-export const projectTone = (s: string): string => `\x1b[34m${s}\x1b[39m`
+/** Projects render in bright blue, the terminal's own palette colour. */
+export const projectTone = (s: string): string => `\x1b[94m${s}\x1b[39m`
 
 /**
  * Rows to show: the folded tree, or with a query, fuzzy matches over the
