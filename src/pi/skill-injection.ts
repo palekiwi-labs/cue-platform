@@ -2,7 +2,9 @@ import type { ExtensionAPI, Skill } from "@earendil-works/pi-coding-agent"
 import { stripFrontmatter } from "@earendil-works/pi-coding-agent"
 import { readFile } from "node:fs/promises"
 import { runCue } from "./lib/cue-exec"
-import { currentTask } from "./lib/session-task"
+import { currentTask, taskContextOf } from "./lib/session-task"
+import { currentContext } from "./lib/current-context"
+import { isProjectContext } from "./lib/context-kind"
 import { taskKind } from "./lib/task-kind"
 import { currentWorkdir } from "./lib/session-workdir"
 
@@ -14,6 +16,14 @@ export const PLATFORM_SKILL_NAME = "cue-platform"
 
 /** Skills injected into every session, in order. */
 export const INJECTED_SKILLS = [CUE_SKILL_NAME, PLATFORM_SKILL_NAME] as const
+
+/** Skill injected after the others when the session's context is a project. */
+export const COORDINATOR_SKILL_NAME = "cue-coordinator"
+
+/** Names of the skills to inject, given whether the session's context is a project. */
+export function injectedSkillNames(project: boolean): readonly string[] {
+  return project ? [...INJECTED_SKILLS, COORDINATOR_SKILL_NAME] : INJECTED_SKILLS
+}
 
 let injectedPaths: string[] = []
 
@@ -38,14 +48,16 @@ export function sessionState(
   status: string | null,
   task: string | undefined,
   kind?: string,
+  project?: string,
 ): string {
-  if (task) return kind ? `active task: ${task}\ntask kind: ${kind}` : `active task: ${task}`
+  const projectLine = project ? `\nproject: ${project}` : ""
+  if (task) return (kind ? `active task: ${task}\ntask kind: ${kind}` : `active task: ${task}`) + projectLine
   const context =
     status === null || status === ""
       ? "cue status unavailable: no active context is resolved. Do not " +
         "attempt context-less writes; create a context or ask the operator."
       : status
-  return `${context}\nactive task: none`
+  return `${context}\nactive task: none${projectLine}`
 }
 
 function skillSection(skill: LoadedSkill): string {
@@ -117,8 +129,12 @@ export function registerCueSkillInjection(pi: ExtensionAPI): void {
   }
 
   pi.on("before_agent_start", async (event, ctx) => {
+    const branch = ctx.sessionManager.getBranch()
+    const task = currentTask(branch)
+    const context = (task && taskContextOf(task)) || currentContext(branch)
+    const project = context && isProjectContext(context) ? context : undefined
     const loaded: LoadedSkill[] = []
-    for (const name of INJECTED_SKILLS) {
+    for (const name of injectedSkillNames(project !== undefined)) {
       const skill = findSkill(event.systemPromptOptions?.skills, name)
       const read = skill ? await readSkill(skill) : `${name} skill not loaded by pi; not injected`
       if (typeof read === "string") warn(ctx, read)
@@ -127,9 +143,8 @@ export function registerCueSkillInjection(pi: ExtensionAPI): void {
     injectedPaths = loaded.map((s) => s.path)
     if (loaded[0]?.name !== CUE_SKILL_NAME) return undefined
 
-    const task = currentTask(ctx.sessionManager.getBranch())
     const status = task ? null : await cueStatus(pi, currentWorkdir(ctx))
-    const block = buildSkillBlock(loaded, sessionState(status, task, task ? taskKind(task) : undefined))
+    const block = buildSkillBlock(loaded, sessionState(status, task, task ? taskKind(task) : undefined, project))
     return { systemPrompt: `${event.systemPrompt}\n\n${block}` }
   })
 }

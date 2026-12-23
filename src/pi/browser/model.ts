@@ -5,6 +5,8 @@
  * its recency order come from `cue context tree`.
  */
 
+import { PROJECT_KIND } from "../lib/context-kind"
+
 export interface ContextRow {
   address: string
   scope: string
@@ -326,8 +328,6 @@ export function filterRecent(
   return fromForest(prune(toForest(rows)))
 }
 
-/** Kind value that makes a context a project. */
-export const PROJECT_KIND = "project"
 
 export const isProject = (row: Pick<ContextRow, "kind">): boolean => row.kind === PROJECT_KIND
 
