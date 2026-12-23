@@ -845,7 +845,8 @@ export class CueBrowser implements Component {
       }
       key("c", "create child context", "act", () => this.startCreateContext(), m("act"))
       key("l", "link session", "act", () => this.onLink(), m("act"))
-      key("p", "pin", "act", () => this.onTogglePin(v), m("act"))
+      key("p", "projects only/all", "view", () => this.onToggleProjects(v), m("view"))
+      key("shift+p", "pin", "act", () => this.onTogglePin(v), { display: "P", ...m("act") })
       key("x", "archive", "act", () => this.onToggleArchive(v), m("act"))
     } else {
       key("r", "resume in tmux", "act", () => this.onResume(undefined, "tmux"), { ...m("act") })
@@ -942,13 +943,6 @@ export class CueBrowser implements Component {
       add("t", "tree/flat", () => {
         const keep = this.selectedContext()?.address
         this.contextsFlat = !this.contextsFlat
-        v.selected = 0
-        if (keep) this.selectContext(v, keep)
-        this.refresh()
-      })
-      add("p", "projects only/all", () => {
-        const keep = this.selectedContext()?.address
-        this.projectsOnly = !this.projectsOnly
         v.selected = 0
         if (keep) this.selectContext(v, keep)
         this.refresh()
@@ -1353,6 +1347,14 @@ export class CueBrowser implements Component {
       this.previewScroll = this.previewStart()
       this.refresh()
     }
+  }
+
+  private onToggleProjects(v: ContextsView): void {
+    const keep = this.selectedContext()?.address
+    this.projectsOnly = !this.projectsOnly
+    v.selected = 0
+    if (keep) this.selectContext(v, keep)
+    this.refresh()
   }
 
   /** Reread the view's rows from cue (and previews), keeping the selection. */
@@ -2005,7 +2007,7 @@ export class CueBrowser implements Component {
     if (v.loading && v.rows.length === 0) return [t.fg("dim", "loading…")]
     const rows = this.shownContexts(v)
     if (rows.length === 0) {
-      if (this.projectsOnly) return [t.fg("warning", "no projects in this scope (v p: show all)")]
+      if (this.projectsOnly) return [t.fg("warning", "no projects in this scope (p: show all)")]
       return [t.fg("warning", this.recencyDays !== ALL_TIME_DAYS ? `no contexts active in ${this.recencyDays}d (ctrl+up: widen)` : "no contexts")]
     }
     v.selected = Math.min(v.selected, rows.length - 1)

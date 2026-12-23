@@ -61,7 +61,7 @@ export function shownContexts(
 /** Slug column width fitting `rows`, never below `min`; contextLine caps it to the row width. */
 export function slugWidthFor(rows: ContextRow[], collapsed: ReadonlySet<string>, min: number): number {
   const widths = rows.map((r) =>
-    visibleWidth(treePrefix(r) + r.slug) + (collapsed.has(r.address) ? 5 : 0))
+    visibleWidth(treePrefix(r) + r.slug) + (collapsed.has(r.address) ? 5 : 0) + (isProject(r) ? 2 : 0))
   return Math.max(min, ...widths)
 }
 
@@ -162,13 +162,15 @@ export function contextLine(t: Theme, r: ContextRow, o: ContextLineOpts): string
   const slugW = Math.min(o.slugWidth, slugCap(o.width))
   const prefix = o.tree ? treePrefix(r) : ""
   const marker = o.hidden.has(r.address) ? ` +${o.hidden.get(r.address)}` : ""
-  const room = slugW - visibleWidth(prefix) - visibleWidth(marker)
-  const slug = visibleWidth(r.slug) > room ? clip(r.slug, room) : r.slug
+  const project = isProject(r)
+  const room = slugW - visibleWidth(prefix) - visibleWidth(marker) - (project ? 2 : 0)
+  const cut = visibleWidth(r.slug) > room ? clip(r.slug, room) : r.slug
+  const slug = project ? `[${cut}]` : cut
   const tone = o.tones?.get(r.address)
   const heat = o.tasks ? TEMPERATURE_TONES[temperature(o.tasks.get(r.address), recency(r), o.now)] : undefined
   const styled = r.ancestorOnly || r.archivedAt !== null
     ? t.fg("dim", slug)
-    : isProject(r) ? projectTone(slug)
+    : project ? projectTone(slug)
     : tone ? t.fg(tone, slug)
     : o.tasks ? (heat ? t.fg(heat, slug) : slug)
     : r.address === o.here ? t.fg("accent", slug) : slug

@@ -101,10 +101,10 @@ describe("projects", () => {
     expect(shown.map(r => [r.slug, r.ancestorOnly])).toEqual([["area", true], ["proj", false]])
   })
 
-  test("project slugs render blue", () => {
+  test("project slugs render bracketed in blue", () => {
     const theme = { fg: (_: string, s: string) => s } as never
     const opts = { tree: false, here: undefined, mixed: false, hidden: new Map(), now: 0, slugWidth: 20, width: 60 }
-    expect(contextLine(theme, forest.find(r => r.slug === "proj")!, opts)).toContain("\x1b[94mproj\x1b[39m")
+    expect(contextLine(theme, forest.find(r => r.slug === "proj")!, opts)).toContain("\x1b[94m[proj]\x1b[39m")
     expect(contextLine(theme, forest.find(r => r.slug === "other")!, opts)).not.toContain("\x1b[94m")
   })
 })
