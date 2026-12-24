@@ -1,4 +1,4 @@
-# Fuzzy window picker for the container tmux (prefix w, C-f).
+# Fuzzy window picker for the container tmux (prefix w).
 # Lists windows running pi (@pi_state set); ctrl-a toggles to the other
 # windows, without a preview.
 #
