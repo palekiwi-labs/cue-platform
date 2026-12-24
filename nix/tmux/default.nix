@@ -30,7 +30,6 @@ let
 
   conf = pkgs.replaceVars ./tmux.conf {
     windowPicker = "${tmux-window-picker}/bin/tmux-window-picker";
-    projectSession = "${cue-project-session}/bin/cue-project-session";
     inherit (formats) windowStateStyle;
   };
 

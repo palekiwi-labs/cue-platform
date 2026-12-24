@@ -331,8 +331,9 @@ in
         cue-recall
         cue-review
         station
+        cue-project-session
       ];
-      defaultText = lib.literalExpression "[ pi cue cue-recall cue-review station ]";
+      defaultText = lib.literalExpression "[ pi cue cue-recall cue-review station cue-project-session ]";
       description = "Platform tools installed into the user profile; the supervisor package is added by supervisor.enable.";
     };
 
