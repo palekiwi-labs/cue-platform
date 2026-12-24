@@ -618,7 +618,7 @@ function showPrs(repo: string, project: Project | null): void {
   });
   const worktrees = new WorktreesView({
     repo: repoSlug(repo),
-    project: project === null ? undefined : { address: project.address, repos: project.repos.map((r) => r.slug), subtree: project.subtree },
+    project: project === null ? undefined : { address: project.address, subtree: project.subtree },
     onQuit: () => quit(),
     onOpen: openWorktree,
     onRefresh: loadWorktrees,

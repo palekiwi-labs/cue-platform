@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
-import { chooseProject, contextLabel, isContextAddress, parseAddresses, parseScopes, projectRepos } from "../src/project.js";
+import { chooseProject, isContextAddress, parseAddresses, parseScopes, projectRepos } from "../src/project.js";
 
 test("context addresses have exactly three non-empty segments", () => {
   assert.equal(isContextAddress("palekiwi-labs/cue-platform/projects"), true);
@@ -34,11 +34,4 @@ test("the flag wins; otherwise the session must be a listed project", () => {
   assert.equal(chooseProject(undefined, "main", projects), null);
   assert.equal(chooseProject(undefined, null, projects), null);
   assert.equal(listed, 2);
-});
-
-test("context labels abbreviate subtree contexts and mark unlinked branches", () => {
-  const subtree = new Set(["a/b/proj", "a/c/sub"]);
-  assert.equal(contextLabel("a/c/sub", subtree), "sub");
-  assert.equal(contextLabel("a/b/elsewhere", subtree), "a/b/elsewhere");
-  assert.equal(contextLabel(null, subtree), "-");
 });

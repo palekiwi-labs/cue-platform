@@ -51,13 +51,6 @@ export function chooseProject(flag: string | undefined, session: string | null, 
   return projects().includes(session) ? session : null;
 }
 
-/** Label of a branch's cue-context: the context slug inside the project subtree, else the full address. */
-export function contextLabel(context: string | null, subtree: ReadonlySet<string>): string {
-  if (context === null) return "-";
-  if (subtree.has(context)) return context.split("/").pop() ?? context;
-  return context;
-}
-
 function capture(cmd: string, args: string[]): string {
   const res = spawnSync(cmd, args, { encoding: "utf8" });
   if (res.status !== 0) throw new Error((res.stderr || res.error?.message || `${cmd} failed`).trim());

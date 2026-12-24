@@ -4,7 +4,6 @@ import { type Commit, listCommits } from "./commits.js";
 import { run } from "./git.js";
 import { age } from "./prs.js";
 import { type BranchBase, branchBase, defaultBase } from "./source.js";
-import { contextLabel } from "./project.js";
 import type { WorktreeEntry } from "./worktrees-source.js";
 
 const NORMAL = "\x1b[22m";
@@ -86,6 +85,25 @@ export function sortByLastCommit(rows: WorktreeRow[]): WorktreeRow[] {
   return [...rows].sort((a, b) => time(b) - time(a));
 }
 
+/** Rows of one repository in project mode, headed by its short name. */
+export interface RepoGroup {
+  name: string;
+  rows: WorktreeRow[];
+}
+
+/** Groups rows by repository: root checkout first, then by last commit; groups by their newest commit. */
+export function groupByRepo(rows: readonly WorktreeRow[]): RepoGroup[] {
+  const time = (r: WorktreeRow): number => Date.parse(r.lastCommit) || 0;
+  const bySlug = new Map<string, WorktreeRow[]>();
+  for (const row of rows) bySlug.set(row.repoSlug, [...(bySlug.get(row.repoSlug) ?? []), row]);
+  const groups = [...bySlug].map(([slug, members]) => ({
+    name: slug.split("/").pop() ?? slug,
+    rows: [...members.filter((r) => r.root), ...sortByLastCommit(members.filter((r) => !r.root))],
+    newest: Math.max(...members.map(time)),
+  }));
+  return groups.sort((a, b) => b.newest - a.newest).map(({ name, rows }) => ({ name, rows }));
+}
+
 export function rowBase(row: WorktreeRow): string {
   switch (row.base.source) {
     case "config":
@@ -107,8 +125,6 @@ export function dirtyCell(row: WorktreeRow): string {
 }
 
 interface ColumnWidths {
-  repo: number;
-  context: number;
   name: number;
   tag: number;
   dirty: number;
@@ -117,11 +133,9 @@ interface ColumnWidths {
   behind: number;
 }
 
-function columnWidths(rows: readonly WorktreeRow[], project: WorktreesProject | undefined): ColumnWidths {
+function columnWidths(rows: readonly WorktreeRow[]): ColumnWidths {
   const max = (f: (r: WorktreeRow) => string): number => Math.max(0, ...rows.map((r) => f(r).length));
   return {
-    repo: project === undefined ? 0 : Math.min(32, max((r) => r.repoSlug)),
-    context: project === undefined ? 0 : Math.min(40, max((r) => contextLabel(r.context, project.subtree))),
     name: Math.min(48, max(rowLabel)),
     tag: max(rowTag),
     dirty: max(dirtyCell),
@@ -153,7 +167,6 @@ export function rowTag(row: WorktreeRow): string {
 /** Project mode of the worktrees view: rows span the project's repositories. */
 export interface WorktreesProject {
   address: string;
-  repos: readonly string[];
   subtree: ReadonlySet<string>;
 }
 
@@ -180,7 +193,8 @@ export class WorktreesView implements Component {
   private readonly opts: WorktreesOptions;
   private all: WorktreeRow[] = [];
   private rows: WorktreeRow[] = [];
-  private onlyProject = false;
+  private onlyProject = true;
+  private groups: RepoGroup[] | null = null;
   private cursor = 0;
   private offset = 0;
   private lastHeight = 20;
@@ -209,7 +223,13 @@ export class WorktreesView implements Component {
 
   private applyFilter(): void {
     const project = this.opts.project;
-    const rows = project !== undefined && this.onlyProject ? this.all.filter((r) => inProject(r, project)) : this.all;
+    let rows = this.all;
+    this.groups = null;
+    if (project !== undefined) {
+      const shown = this.onlyProject ? this.all.filter((r) => r.root || inProject(r, project)) : this.all;
+      this.groups = groupByRepo(shown);
+      rows = this.groups.flatMap((g) => g.rows);
+    }
     const selected = this.selected()?.path;
     const index = selected === undefined ? -1 : rows.findIndex((r) => r.path === selected);
     this.rows = rows;
@@ -413,19 +433,19 @@ export class WorktreesView implements Component {
     const marker = selected ? `${C.accent}▌` : " ";
     const bg = selected ? C.selBg : "";
     const project = this.opts.project;
+    const faded = project !== undefined && !row.root && !inProject(row, project);
+    const style = (s: string): string => (faded ? C.faint : s);
     const nameStyle = row.branch === null ? C.dim : row.root ? C.ren : C.text;
     const line =
       marker +
       bg +
-      cell(C.dim, row.repoSlug, w.repo) +
-      cell(nameStyle, rowLabel(row), w.name) +
-      cell(row.context === null ? C.faint : project !== undefined && inProject(row, project) ? C.accent : C.dim, contextLabel(row.context, project?.subtree ?? new Set()), w.context) +
-      cell(C.mod, rowTag(row), w.tag) +
-      cell(C.mod, dirtyCell(row), w.dirty, "right") +
-      cell(row.base.source === "broken" ? C.del : C.dim, rowBase(row), w.base) +
-      cell(C.dim, countCell("↑", row.ahead), w.ahead, "right") +
-      cell(C.dim, countCell("↓", row.behind), w.behind, "right") +
-      `${C.dim}${age(row.lastCommit, now).padStart(4)}`;
+      cell(style(nameStyle), rowLabel(row), w.name) +
+      cell(style(C.mod), rowTag(row), w.tag) +
+      cell(style(C.mod), dirtyCell(row), w.dirty, "right") +
+      cell(style(row.base.source === "broken" ? C.del : C.dim), rowBase(row), w.base) +
+      cell(style(C.dim), countCell("↑", row.ahead), w.ahead, "right") +
+      cell(style(C.dim), countCell("↓", row.behind), w.behind, "right") +
+      `${style(C.dim)}${age(row.lastCommit, now).padStart(4)}`;
     return `${bg}${fit(line, width)}${RESET}`;
   }
 
@@ -458,20 +478,27 @@ export class WorktreesView implements Component {
     const now = Date.now();
     const out: string[] = [];
     out.push(C.titleBg + fit(` ${C.text}${BOLD}Worktrees`, width) + RESET);
-    const linked = this.rows.length - this.rows.filter((r) => r.root).length;
     const project = this.opts.project;
     const scope = project === undefined
-      ? `${C.dim}${this.opts.repo}`
-      : `${C.text}${project.address}  ${C.dim}${project.repos.join(" ")}   ${C.accent}${this.onlyProject ? "project" : "all"}`;
-    const meta = ` ${scope}   ${C.text}${linked} linked${this.note === "" ? "" : `  ${C.dim}${this.note}`}`;
+      ? `${C.dim}${this.opts.repo}   ${C.text}${this.rows.length - this.rows.filter((r) => r.root).length} linked`
+      : `${C.text}${project.address}   ${C.accent}${this.onlyProject ? "project" : "all"}   ${C.text}${this.all.filter((r) => !r.root && inProject(r, project)).length} in project`;
+    const meta = ` ${scope}${this.note === "" ? "" : `  ${C.dim}${this.note}`}`;
     out.push(C.barBg + fit(meta, width) + RESET);
 
-    if (this.cursor < this.offset) this.offset = this.cursor;
-    if (this.cursor >= this.offset + bodyH) this.offset = this.cursor - bodyH + 1;
-    const widths = columnWidths(this.rows, this.opts.project);
+    const lines: (string | number)[] = this.groups === null
+      ? this.rows.map((_, i) => i)
+      : this.groups.flatMap((g) => [g.name, ...g.rows.map((r) => this.rows.indexOf(r))]);
+    const cursorLine = Math.max(0, lines.indexOf(this.cursor));
+    const top = this.groups === null ? cursorLine : Math.max(0, cursorLine - 1);
+    if (top < this.offset) this.offset = top;
+    if (cursorLine >= this.offset + bodyH) this.offset = cursorLine - bodyH + 1;
+    const widths = columnWidths(this.rows);
     const body: string[] = [];
-    for (let i = this.offset; i < this.rows.length && body.length < bodyH; i++) {
-      body.push(this.renderRow(this.rows[i] as WorktreeRow, i === this.cursor, width, now, widths));
+    for (let i = this.offset; i < lines.length && body.length < bodyH; i++) {
+      const line = lines[i] as string | number;
+      body.push(typeof line === "string"
+        ? fit(` ${C.accent}${BOLD}${line}`, width) + RESET
+        : this.renderRow(this.rows[line] as WorktreeRow, line === this.cursor, width, now, widths));
     }
     while (body.length < bodyH) body.push("");
     out.push(...body);
