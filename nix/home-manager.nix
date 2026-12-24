@@ -115,6 +115,9 @@ let
     inherit (sup) timeoutSec;
     models = lib.mapAttrs (_: m: { inherit (m) id; } // withValue "thinking" m.thinking) sup.models;
     agents = lib.mapAttrs rosterAgent sup.agents;
+  }
+  // lib.optionalAttrs (sup.isolatedSystemPromptFiles != [ ]) {
+    isolatedSystemPromptFiles = map storePath sup.isolatedSystemPromptFiles;
   };
 
   agentAssertions = lib.flatten (
@@ -143,7 +146,11 @@ let
         message = "programs.cue-platform.supervisor.agents.${name}.extensions: ${toString ext} is not a store path";
       }) a.extensions
     ) sup.agents
-  );
+  )
+  ++ map (file: {
+    assertion = inStore (storePath file);
+    message = "programs.cue-platform.supervisor.isolatedSystemPromptFiles: ${toString file} must be a path literal or store path";
+  }) sup.isolatedSystemPromptFiles;
 
   natsExtension = "${flakePackages.pi-nats-extension}/index.js";
 
@@ -464,6 +471,11 @@ in
         type = types.attrsOf (types.submodule agent);
         default = { };
         description = "Agents by name.";
+      };
+      isolatedSystemPromptFiles = mkOption {
+        type = types.listOf types.path;
+        default = [ ];
+        description = "System prompt files appended, in order, to every isolated agent run.";
       };
       rosterFile = mkOption {
         type = types.path;
