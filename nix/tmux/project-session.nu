@@ -67,7 +67,7 @@ def main [address?: string] {
   }
 
   let session = (^tmux new-session -d -P -F '#{session_id}' -s $address -n station -c $dir | str trim)
-  let coordinator = (^tmux new-window -d -P -F '#{pane_id}' -t $"($session):" -n coordinator -c $dir | str trim)
+  let coordinator = (^tmux new-window -d -P -F '#{pane_id}' -t $"($session):" -c $dir | str trim)
   ^tmux send-keys -t $"($session):^" station Enter
   ^tmux send-keys -t $coordinator $"pi '/cue:context:inject ($address)'" Enter
   enter $address
