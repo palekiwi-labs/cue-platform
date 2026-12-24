@@ -16,6 +16,15 @@ let
     text = builtins.readFile ./window-picker.sh;
   };
 
+  cue-project-session = pkgs.writeShellApplication {
+    name = "cue-project-session";
+    runtimeInputs = [
+      pkgs.fzf
+      pkgs.tmux
+    ];
+    text = builtins.readFile ./project-session.sh;
+  };
+
   conf = pkgs.replaceVars ./tmux.conf {
     windowPicker = "${tmux-window-picker}/bin/tmux-window-picker";
     inherit (formats) windowStateStyle;
@@ -31,5 +40,5 @@ let
   };
 in
 {
-  inherit tmux tmux-window-picker;
+  inherit tmux tmux-window-picker cue-project-session;
 }
