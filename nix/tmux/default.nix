@@ -16,17 +16,21 @@ let
     text = builtins.readFile ./window-picker.sh;
   };
 
-  cue-project-session = pkgs.writeShellApplication {
-    name = "cue-project-session";
-    runtimeInputs = [
-      pkgs.fzf
-      pkgs.tmux
+  cue-project-session = pkgs.writers.writeNuBin "cue-project-session" {
+    makeWrapperArgs = [
+      "--prefix"
+      "PATH"
+      ":"
+      (pkgs.lib.makeBinPath [
+        pkgs.fzf
+        pkgs.tmux
+      ])
     ];
-    text = builtins.readFile ./project-session.sh;
-  };
+  } (builtins.readFile ./project-session.nu);
 
   conf = pkgs.replaceVars ./tmux.conf {
     windowPicker = "${tmux-window-picker}/bin/tmux-window-picker";
+    projectSession = "${cue-project-session}/bin/cue-project-session";
     inherit (formats) windowStateStyle;
   };
 
