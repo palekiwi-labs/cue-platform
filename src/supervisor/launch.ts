@@ -77,6 +77,7 @@ function agentArgs(agent: ResolvedAgent): string[] {
     if (agent.tools.length === 0) args.push("--no-tools");
     else args.push("--tools", agent.tools.join(","));
   }
+  for (const prompt of agent.isolatedSystemPrompts ?? []) args.push("--append-system-prompt", prompt.file);
   if (agent.systemPromptFile !== undefined) args.push("--append-system-prompt", agent.systemPromptFile);
   return args;
 }
