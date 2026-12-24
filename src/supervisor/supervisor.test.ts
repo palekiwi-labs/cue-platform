@@ -50,11 +50,13 @@ describe("piArgv agent", () => {
         agent: {
           name: "c", isolated: true, extensions: ["/ext.ts"], thinking: "off", tools: ["read", "bash"],
           systemPromptFile: "/nix/store/x-prompt.md", systemPromptSha256: "abc",
+          isolatedSystemPrompts: [{ file: "/nix/store/x-a.md", sha256: "a" }, { file: "/nix/store/x-b.md", sha256: "b" }],
         },
       },
     });
     expect(argv.slice(argv.indexOf("sid") + 1)).toEqual([
       ...PI_ISOLATION_FLAGS, "-e", "/ext.ts", "--thinking", "off", "--tools", "read,bash",
+      "--append-system-prompt", "/nix/store/x-a.md", "--append-system-prompt", "/nix/store/x-b.md",
       "--append-system-prompt", "/nix/store/x-prompt.md", "hi",
     ]);
   });

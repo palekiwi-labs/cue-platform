@@ -42,6 +42,8 @@ describe("parseRoster", () => {
     expect(roster.timeoutSec).toBe(900);
     expect(roster.models.lite).toEqual({ id: "google/gemini-3.5-flash-lite", thinking: "medium" });
     expect(roster.agents.compactor).toEqual(document.agents.compactor);
+    expect(roster).not.toHaveProperty("isolatedSystemPromptFiles");
+    expect(parseRoster({ ...document, isolatedSystemPromptFiles: ["/a.md"] }).isolatedSystemPromptFiles).toEqual(["/a.md"]);
   });
 
   test("rejects malformed rosters with the offending path", () => {
@@ -49,6 +51,8 @@ describe("parseRoster", () => {
     const agent = (fields: object) => bad({ agents: { explore: { ...document.agents.explore, ...fields } } });
     expect(bad({ timeoutSec: undefined })).toThrow("roster.timeoutSec");
     expect(bad({ extra: 1 })).toThrow("unknown field extra");
+    expect(bad({ isolatedSystemPromptFiles: "/a.md" })).toThrow("roster.isolatedSystemPromptFiles: must be an array");
+    expect(bad({ isolatedSystemPromptFiles: ["a.md"] })).toThrow("roster.isolatedSystemPromptFiles[0]: must be an absolute path");
     expect(bad({ models: { "a b": { id: "x" } } })).toThrow("roster.models.a b");
     expect(bad({ models: { haiku: { id: "" } } })).toThrow("roster.models.haiku.id");
     expect(bad({ models: { haiku: { id: "x", provider: "p" } } })).toThrow("unknown field provider");
@@ -103,6 +107,26 @@ describe("resolveRun", () => {
   test("a missing system prompt file is a roster error", () => {
     const broken = parseRoster({ ...document, agents: { explore: { ...document.agents.explore, systemPromptFile: join(dir, "gone.md") } } });
     expect(() => resolveRun(run, broken)).toThrow(RosterError);
+  });
+
+  test("isolated agents get the roster's isolated system prompts, hashed in order", () => {
+    const scopeA = join(dir, "scope-a.md");
+    const scopeB = join(dir, "scope-b.md");
+    writeFileSync(scopeA, "scope a\n");
+    writeFileSync(scopeB, "scope b\n");
+    const withScope = parseRoster({ ...document, isolatedSystemPromptFiles: [scopeA, scopeB] });
+    expect(resolveRun({ ...run, agent: "compactor" }, withScope).agent.isolatedSystemPrompts).toEqual([
+      { file: scopeA, sha256: createHash("sha256").update("scope a\n").digest("hex") },
+      { file: scopeB, sha256: createHash("sha256").update("scope b\n").digest("hex") },
+    ]);
+    expect(resolveRun(run, withScope).agent).not.toHaveProperty("isolatedSystemPrompts");
+    const empty = parseRoster({ ...document, isolatedSystemPromptFiles: [] });
+    expect(resolveRun({ ...run, agent: "compactor" }, empty).agent).not.toHaveProperty("isolatedSystemPrompts");
+  });
+
+  test("a missing isolated system prompt file is a roster error", () => {
+    const broken = parseRoster({ ...document, isolatedSystemPromptFiles: [join(dir, "gone-scope.md")] });
+    expect(() => resolveRun({ ...run, agent: "compactor" }, broken)).toThrow(RosterError);
   });
 
   test("a batch names the run that did not resolve", () => {
