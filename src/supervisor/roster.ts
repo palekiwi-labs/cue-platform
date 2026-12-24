@@ -25,6 +25,7 @@ export interface Roster {
   timeoutSec: number;
   models: Record<string, ModelAlias>;
   agents: Record<string, RosterAgent>;
+  isolatedSystemPromptFiles?: string[];
 }
 
 export interface ResolvedAgent {
@@ -35,6 +36,7 @@ export interface ResolvedAgent {
   thinking?: Thinking;
   extensions?: string[];
   isolated?: boolean;
+  isolatedSystemPrompts?: { file: string; sha256: string }[];
 }
 
 /** What a run resolved to at submit; recorded with the run. */
@@ -134,7 +136,7 @@ function names(value: Record<string, unknown>, path: string): string[] {
 /** Validates a roster document; throws RosterError on the first problem. */
 export function parseRoster(value: unknown): Roster {
   const roster = record(value, "roster");
-  only(roster, ["timeoutSec", "models", "agents"], "roster");
+  only(roster, ["timeoutSec", "models", "agents", "isolatedSystemPromptFiles"], "roster");
   const timeoutSec = positiveInteger(roster.timeoutSec, "roster.timeoutSec");
   const rawModels = record(roster.models, "roster.models");
   const models: Record<string, ModelAlias> = {};
@@ -144,7 +146,11 @@ export function parseRoster(value: unknown): Roster {
   for (const name of names(rawAgents, "roster.agents")) {
     agents[name] = parseAgent(rawAgents[name], `roster.agents.${name}`, models);
   }
-  return { timeoutSec, models, agents };
+  const isolatedSystemPromptFiles = roster.isolatedSystemPromptFiles === undefined
+    ? undefined
+    : list(roster.isolatedSystemPromptFiles, "roster.isolatedSystemPromptFiles")
+      .map((file, i) => absolute(file, `roster.isolatedSystemPromptFiles[${i}]`));
+  return { timeoutSec, models, agents, ...(isolatedSystemPromptFiles !== undefined ? { isolatedSystemPromptFiles } : {}) };
 }
 
 /** `$CUE_SUPERVISOR_ROSTER`, else `cue-platform/agents.json` under the XDG config home. */
@@ -193,6 +199,7 @@ export function resolveRun(run: RunSpec, roster: Roster): Resolution {
   }
   const model = roster.models[alias]!;
   const level = agent.thinking ?? model.thinking;
+  const isolatedFiles = agent.isolated ? roster.isolatedSystemPromptFiles ?? [] : [];
   return {
     agent: {
       name: run.agent,
@@ -203,6 +210,9 @@ export function resolveRun(run: RunSpec, roster: Roster): Resolution {
       ...(level !== undefined ? { thinking: level } : {}),
       ...(agent.extensions !== undefined && agent.extensions.length > 0 ? { extensions: agent.extensions } : {}),
       ...(agent.isolated ? { isolated: true } : {}),
+      ...(isolatedFiles.length > 0
+        ? { isolatedSystemPrompts: isolatedFiles.map((file) => ({ file, sha256: promptHash(run.agent, file) })) }
+        : {}),
     },
     model: { alias, id: model.id },
     timeoutSec: run.timeoutSec ?? agent.timeoutSec ?? roster.timeoutSec,
