@@ -68,6 +68,9 @@ never cached, so edits apply to the next submit without a daemon restart.
   allowed aliases; the first is the default. `systemPromptFile` and
   `extensions` must be absolute paths. An agent's `thinking` overrides the
   alias's. `tools: []` disables every tool.
+- `isolatedSystemPromptFiles` (optional): absolute paths of system prompt
+  files appended, in order, to every `isolated` agent run (which skips the
+  user's context files). Each is hashed at submit and recorded with the run.
 
 Unknown fields, unknown aliases and malformed values are rejected with the
 offending path. Names and aliases are 1-64 ASCII letters, digits,
