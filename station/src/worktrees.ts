@@ -4,11 +4,15 @@ import { type Commit, listCommits } from "./commits.js";
 import { run } from "./git.js";
 import { age } from "./prs.js";
 import { type BranchBase, branchBase, defaultBase } from "./source.js";
+import { contextLabel } from "./project.js";
 import type { WorktreeEntry } from "./worktrees-source.js";
 
 const NORMAL = "\x1b[22m";
 
 export interface WorktreeRow extends WorktreeEntry {
+  repo: string;
+  repoSlug: string;
+  context: string | null;
   base: BranchBase;
   ahead: number | null;
   behind: number | null;
@@ -26,7 +30,17 @@ function attempt<T>(f: () => T, fallback: T, failed: () => void): T {
   }
 }
 
-export function worktreeRow(repo: string, entry: WorktreeEntry, fallback?: BranchBase): WorktreeRow {
+function branchContext(repo: string, branch: string | null): string | null {
+  if (branch === null) return null;
+  try {
+    const value = run(repo, ["config", `branch.${branch}.cue-context`]).trim();
+    return value === "" ? null : value;
+  } catch {
+    return null;
+  }
+}
+
+export function worktreeRow(repo: string, entry: WorktreeEntry, fallback?: BranchBase, slug: string = repo): WorktreeRow {
   let error = false;
   const fail = (): void => {
     error = true;
@@ -50,7 +64,7 @@ export function worktreeRow(repo: string, entry: WorktreeEntry, fallback?: Branc
     ? 0
     : attempt(() => run(entry.path, ["status", "--porcelain"]).split("\n").filter((l) => l !== "").length, 0, fail);
   const lastCommit = attempt(() => run(repo, ["log", "-1", "--format=%cI", entry.head]).trim(), "", fail);
-  return { ...entry, base, ahead, behind, dirty, lastCommit, error };
+  return { ...entry, repo, repoSlug: slug, context: branchContext(repo, entry.branch), base, ahead, behind, dirty, lastCommit, error };
 }
 
 /** Commits of the row's branch ahead of its base, newest first; empty when nothing is ahead. */
@@ -62,9 +76,9 @@ export function worktreeCommits(row: WorktreeRow): Commit[] {
   return listCommits(row.path, base, row.head, false);
 }
 
-export function worktreeRows(repo: string, entries: readonly WorktreeEntry[]): WorktreeRow[] {
+export function worktreeRows(repo: string, entries: readonly WorktreeEntry[], slug: string = repo): WorktreeRow[] {
   const fallback = defaultBase(repo);
-  return sortByLastCommit(entries.map((e) => worktreeRow(repo, e, fallback)));
+  return sortByLastCommit(entries.map((e) => worktreeRow(repo, e, fallback, slug)));
 }
 
 export function sortByLastCommit(rows: WorktreeRow[]): WorktreeRow[] {
@@ -93,6 +107,8 @@ export function dirtyCell(row: WorktreeRow): string {
 }
 
 interface ColumnWidths {
+  repo: number;
+  context: number;
   name: number;
   tag: number;
   dirty: number;
@@ -101,9 +117,11 @@ interface ColumnWidths {
   behind: number;
 }
 
-function columnWidths(rows: readonly WorktreeRow[]): ColumnWidths {
+function columnWidths(rows: readonly WorktreeRow[], project: WorktreesProject | undefined): ColumnWidths {
   const max = (f: (r: WorktreeRow) => string): number => Math.max(0, ...rows.map((r) => f(r).length));
   return {
+    repo: project === undefined ? 0 : Math.min(32, max((r) => r.repoSlug)),
+    context: project === undefined ? 0 : Math.min(40, max((r) => contextLabel(r.context, project.subtree))),
     name: Math.min(48, max(rowLabel)),
     tag: max(rowTag),
     dirty: max(dirtyCell),
@@ -132,8 +150,21 @@ export function rowTag(row: WorktreeRow): string {
   return "";
 }
 
+/** Project mode of the worktrees view: rows span the project's repositories. */
+export interface WorktreesProject {
+  address: string;
+  repos: readonly string[];
+  subtree: ReadonlySet<string>;
+}
+
+/** True when the row's branch is linked to a context in the project subtree. */
+export function inProject(row: WorktreeRow, project: WorktreesProject): boolean {
+  return row.context !== null && project.subtree.has(row.context);
+}
+
 export interface WorktreesOptions {
   repo: string;
+  project?: WorktreesProject;
   onQuit: () => void;
   onOpen: (row: WorktreeRow) => void;
   onRefresh: () => WorktreeRow[];
@@ -147,7 +178,9 @@ const MIN_PANE_TOTAL = 20;
 
 export class WorktreesView implements Component {
   private readonly opts: WorktreesOptions;
+  private all: WorktreeRow[] = [];
   private rows: WorktreeRow[] = [];
+  private onlyProject = false;
   private cursor = 0;
   private offset = 0;
   private lastHeight = 20;
@@ -170,6 +203,13 @@ export class WorktreesView implements Component {
   }
 
   setRows(rows: WorktreeRow[]): void {
+    this.all = rows;
+    this.applyFilter();
+  }
+
+  private applyFilter(): void {
+    const project = this.opts.project;
+    const rows = project !== undefined && this.onlyProject ? this.all.filter((r) => inProject(r, project)) : this.all;
     const selected = this.selected()?.path;
     const index = selected === undefined ? -1 : rows.findIndex((r) => r.path === selected);
     this.rows = rows;
@@ -339,6 +379,13 @@ export class WorktreesView implements Component {
       case "r":
         this.refresh();
         return;
+      case "f":
+        if (this.opts.project === undefined) return;
+        this.onlyProject = !this.onlyProject;
+        this.commitCursor = 0;
+        this.paneOffset = 0;
+        this.applyFilter();
+        return;
       case "y":
         this.copy((row) => row.branch ?? row.head);
         return;
@@ -365,11 +412,14 @@ export class WorktreesView implements Component {
   private renderRow(row: WorktreeRow, selected: boolean, width: number, now: number, w: ColumnWidths): string {
     const marker = selected ? `${C.accent}▌` : " ";
     const bg = selected ? C.selBg : "";
+    const project = this.opts.project;
     const nameStyle = row.branch === null ? C.dim : row.root ? C.ren : C.text;
     const line =
       marker +
       bg +
+      cell(C.dim, row.repoSlug, w.repo) +
       cell(nameStyle, rowLabel(row), w.name) +
+      cell(row.context === null ? C.faint : project !== undefined && inProject(row, project) ? C.accent : C.dim, contextLabel(row.context, project?.subtree ?? new Set()), w.context) +
       cell(C.mod, rowTag(row), w.tag) +
       cell(C.mod, dirtyCell(row), w.dirty, "right") +
       cell(row.base.source === "broken" ? C.del : C.dim, rowBase(row), w.base) +
@@ -409,12 +459,16 @@ export class WorktreesView implements Component {
     const out: string[] = [];
     out.push(C.titleBg + fit(` ${C.text}${BOLD}Worktrees`, width) + RESET);
     const linked = this.rows.length - this.rows.filter((r) => r.root).length;
-    const meta = ` ${C.dim}${this.opts.repo}   ${C.text}${linked} linked${this.note === "" ? "" : `  ${C.dim}${this.note}`}`;
+    const project = this.opts.project;
+    const scope = project === undefined
+      ? `${C.dim}${this.opts.repo}`
+      : `${C.text}${project.address}  ${C.dim}${project.repos.join(" ")}   ${C.accent}${this.onlyProject ? "project" : "all"}`;
+    const meta = ` ${scope}   ${C.text}${linked} linked${this.note === "" ? "" : `  ${C.dim}${this.note}`}`;
     out.push(C.barBg + fit(meta, width) + RESET);
 
     if (this.cursor < this.offset) this.offset = this.cursor;
     if (this.cursor >= this.offset + bodyH) this.offset = this.cursor - bodyH + 1;
-    const widths = columnWidths(this.rows);
+    const widths = columnWidths(this.rows, this.opts.project);
     const body: string[] = [];
     for (let i = this.offset; i < this.rows.length && body.length < bodyH; i++) {
       body.push(this.renderRow(this.rows[i] as WorktreeRow, i === this.cursor, width, now, widths));
@@ -427,7 +481,7 @@ export class WorktreesView implements Component {
     const pane = this.opts.commits === undefined ? "" : k("C", this.commitsPane ? "hide commits" : "commits");
     const keys = this.paneFocus && this.paneShown()
       ? ` ${k("j/k", "commit")}${k("enter", "show")}${k("y", "copy hash")}${pane}${k("tab/esc", "back")}`
-      : ` ${k("j/k", "move")}${k("enter", "open")}${this.paneShown() ? k("tab", "commits") : ""}${k("y", "copy branch")}${k("p", "copy path")}${k("t", "tmux window")}${k("R", "refresh")}${pane}${k("q", "quit")}`;
+      : ` ${k("j/k", "move")}${k("enter", "open")}${this.paneShown() ? k("tab", "commits") : ""}${k("y", "copy branch")}${k("p", "copy path")}${k("t", "tmux window")}${this.opts.project === undefined ? "" : k("f", this.onlyProject ? "all" : "project only")}${k("R", "refresh")}${pane}${k("q", "quit")}`;
     const pos = this.rows.length > 0 ? `${this.cursor + 1}/${this.rows.length} ` : "";
     const room = Math.max(1, width - pos.length - 2);
     const left = this.notice === null ? keys : ` ${this.notice.error ? C.del : C.add}${this.notice.text}`;

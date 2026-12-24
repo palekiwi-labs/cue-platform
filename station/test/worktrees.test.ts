@@ -5,7 +5,7 @@ import { mkdtempSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { test } from "node:test";
-import { rowLabel, rowTag, sortByLastCommit, type WorktreeRow, WorktreesView, worktreeCommits, worktreeRows } from "../src/worktrees.js";
+import { inProject, rowLabel, rowTag, sortByLastCommit, type WorktreeRow, WorktreesView, worktreeCommits, worktreeRows } from "../src/worktrees.js";
 import { listWorktrees, openTmuxWindow, parseWorktrees } from "../src/worktrees-source.js";
 
 const PORCELAIN = `worktree /home/pl/code/acme/widgets
@@ -156,6 +156,9 @@ test("a failing row keeps its place with an error tag", () => {
 function row(path: string, branch: string | null, root = false): WorktreeRow {
   return {
     path,
+    repo: "/home/pl/code/acme/widgets",
+    repoSlug: "acme/widgets",
+    context: null,
     branch,
     head: "2222222222222222222222222222222222222222",
     root,
@@ -366,4 +369,59 @@ test("commits pane: on by default, C toggles, tab focuses, enter opens the commi
   assert.doesNotMatch(screen(), /Commits/);
   view.handleInput("C");
   assert.match(screen(), /Commits 2/);
+});
+
+const PROJECT = {
+  address: "acme/widgets/proj",
+  repos: ["acme/widgets", "acme/gears"],
+  subtree: new Set(["acme/widgets/proj", "acme/gears/sub"]),
+};
+
+test("project mode shows repo and context columns and f toggles project-linked rows", () => {
+  const rows = [
+    { ...row("/w/a", "feat/a"), context: "acme/gears/sub", repoSlug: "acme/gears" },
+    { ...row("/w/b", "feat/b"), context: "acme/other/x" },
+    row("/w/c", "feat/c"),
+  ];
+  assert.deepEqual(rows.map((r) => inProject(r, PROJECT)), [true, false, false]);
+  const view = new WorktreesView({
+    repo: "acme/widgets", project: PROJECT, onQuit: () => {}, onOpen: () => {}, onRefresh: () => rows, onCopy: () => {}, onShell: () => {},
+  });
+  view.setRows(rows);
+  let out = view.render(200).map(stripTerminalSequences);
+  assert.match(out[1] ?? "", /acme\/widgets\/proj\s+acme\/widgets acme\/gears\s+all/);
+  assert.match(out.join("\n"), /acme\/gears\s+feat\/a\s+sub/);
+  assert.match(out.join("\n"), /feat\/b\s+acme\/other\/x/);
+  assert.match(out.join("\n"), /feat\/c\s+-/);
+  assert.match(out.at(-1) ?? "", /f project only/);
+  view.handleInput("f");
+  out = view.render(200).map(stripTerminalSequences);
+  assert.match(out[1] ?? "", /project/);
+  assert.equal(view.selected()?.path, "/w/a");
+  assert.doesNotMatch(out.join("\n"), /feat\/b/);
+  assert.match(out.at(-1) ?? "", /f all/);
+  view.setRows(rows);
+  assert.doesNotMatch(view.render(200).map(stripTerminalSequences).join("\n"), /feat\/c/);
+  view.handleInput("f");
+  assert.match(view.render(200).map(stripTerminalSequences).join("\n"), /feat\/c/);
+});
+
+test("without a project f does nothing and no repo or context column is shown", () => {
+  const rows = [row("/w/a", "feat/a"), { ...row("/w/b", "feat/b"), context: "acme/other/x" }];
+  const view = new WorktreesView({ repo: "acme/widgets", onQuit: () => {}, onOpen: () => {}, onRefresh: () => rows, onCopy: () => {}, onShell: () => {} });
+  view.setRows(rows);
+  view.handleInput("f");
+  const out = view.render(200).map(stripTerminalSequences).join("\n");
+  assert.match(out, /feat\/b/);
+  assert.doesNotMatch(out, /acme\/other/);
+  assert.doesNotMatch(out, /project only/);
+});
+
+test("rows read the branch cue-context and carry repo path and slug", () => {
+  const { dir, git } = fixture();
+  git("config", "branch.master.cue-context", "acme/widgets/proj");
+  const [master] = worktreeRows(dir, listWorktrees(dir), "acme/widgets");
+  assert.equal(master?.context, "acme/widgets/proj");
+  assert.equal(master?.repo, dir);
+  assert.equal(master?.repoSlug, "acme/widgets");
 });
