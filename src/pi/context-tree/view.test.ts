@@ -1,6 +1,6 @@
 import { describe, expect, test } from "bun:test"
 import type { Theme } from "@earendil-works/pi-coding-agent"
-import { gapLevel, headerLine } from "./view"
+import { ContextTreeView, gapLevel, headerLine } from "./view"
 
 const theme = { fg: (c: string, s: string) => `[${c}:${s}]`, bold: (s: string) => s } as unknown as Theme
 
@@ -16,5 +16,25 @@ describe("headerLine", () => {
 
   test("colours the gap by its share", () => {
     expect([0.02, -0.05, 0.08, 0.09].map(gapLevel)).toEqual(["dim", "warning", "warning", "error"])
+  })
+})
+
+describe("ContextTreeView folding", () => {
+  const plain = { fg: (_: string, s: string) => s, bg: (_: string, s: string) => `>${s}`, bold: (s: string) => s } as unknown as Theme
+  const roots = [
+    { kind: "group" as const, label: "a", tokens: 1, children: [{ kind: "section" as const, label: "a1", tokens: 1, children: [{ kind: "text" as const, label: "a1x", tokens: 1 }] }] },
+    { kind: "group" as const, label: "b", tokens: 1, children: [{ kind: "text" as const, label: "b1", tokens: 1 }] },
+  ]
+  const labels = (v: ContextTreeView) => v.render(60).slice(2, -2).filter((l) => l.trim() !== "").map((l) => l.replace(/^>/, "").replace(/[▾▸]/g, "").replace(/\b(section|text)\b/, "").trim().split(/\s+/)[0])
+
+  test("z opens everything, then closes everything", () => {
+    const v = new ContextTreeView(plain, () => 20, roots, () => "h")
+    expect(labels(v)).toEqual(["a", "a1", "b", "b1"])
+    v.toggleAll()
+    expect(labels(v)).toEqual(["a", "a1", "a1x", "b", "b1"])
+    v.bottom()
+    v.toggleAll()
+    expect(labels(v)).toEqual(["a", "b"])
+    expect(v.render(60)[3]!.startsWith(">")).toBe(true)
   })
 })

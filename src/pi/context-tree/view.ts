@@ -10,12 +10,12 @@ const TOKEN_WIDTH = 6
 
 const KIND_COLOR: Record<Kind, Color> = {
   group: "accent",
-  section: "accent",
+  section: "mdLink",
   tag: "muted",
   text: "muted",
   tool: "warning",
-  file: "success",
-  skill: "success",
+  file: "syntaxString",
+  skill: "syntaxVariable",
   user: "accent",
   assistant: "success",
   result: "muted",
@@ -61,7 +61,7 @@ const MARK_COLOR: Record<Mark, "accent" | "warning" | "success" | "muted"> = {
 export class ContextTreeView {
   private open = new Set<string>()
   private cursor = 0
-  private top = 0
+  private scroll = 0
   private reading?: { node: TreeNode; lines: string[]; top: number; width: number }
 
   constructor(
@@ -119,6 +119,36 @@ export class ContextTreeView {
     const parent = row.path.split(".").slice(0, -1).join(".")
     const idx = rows.findIndex((r) => r.path === parent)
     if (idx >= 0) this.cursor = idx
+  }
+
+  top(): void {
+    if (this.reading) this.reading.top = 0
+    else this.cursor = 0
+  }
+
+  bottom(): void {
+    if (this.reading) this.reading.top = Math.max(0, this.reading.lines.length - this.body())
+    else this.cursor = this.visible().length - 1
+  }
+
+  /** Open every node, or close every node when all are already open. */
+  toggleAll(): void {
+    const all: string[] = []
+    const walk = (nodes: TreeNode[], prefix: string) =>
+      nodes.forEach((n, i) => {
+        const path = prefix === "" ? String(i) : `${prefix}.${i}`
+        if (n.children?.length) {
+          all.push(path)
+          walk(n.children, path)
+        }
+      })
+    walk(this.roots, "")
+    const current = this.visible()[this.cursor]?.path ?? "0"
+    if (all.every((p) => this.open.has(p))) this.open.clear()
+    else all.forEach((p) => this.open.add(p))
+    const rows = this.visible()
+    const keep = rows.findIndex((r) => r.path === current)
+    this.cursor = keep >= 0 ? keep : Math.max(0, rows.findIndex((r) => r.path === current.split(".")[0]))
   }
 
   toggle(): void {
@@ -185,13 +215,13 @@ export class ContextTreeView {
         ...shown.map((l) => truncateToWidth(l, width)),
         ...pad,
         t.fg("border", "─".repeat(width)),
-        t.fg("dim", truncateToWidth(`lines ${r.top + 1}-${r.top + shown.length}/${r.lines.length}  j/k scroll  space/b page  q back`, width)),
+        t.fg("dim", truncateToWidth(`lines ${r.top + 1}-${r.top + shown.length}/${r.lines.length}  j/k scroll  space/b page  g/G top/bottom  q back`, width)),
       ]
     }
     const rows = this.visible()
-    if (this.cursor < this.top) this.top = this.cursor
-    if (this.cursor >= this.top + body) this.top = this.cursor - body + 1
-    const shown = rows.slice(this.top, this.top + body).map((r, i) => this.line(r, this.top + i === this.cursor, width))
+    if (this.cursor < this.scroll) this.scroll = this.cursor
+    if (this.cursor >= this.scroll + body) this.scroll = this.cursor - body + 1
+    const shown = rows.slice(this.scroll, this.scroll + body).map((r, i) => this.line(r, this.scroll + i === this.cursor, width))
     const pad = Array(Math.max(0, body - shown.length)).fill("")
     return [
       truncateToWidth(this.header(t), width),
@@ -199,7 +229,7 @@ export class ContextTreeView {
       ...shown,
       ...pad,
       t.fg("border", "─".repeat(width)),
-      t.fg("dim", truncateToWidth("j/k move  l/h open/close  enter read  space fold  q close", width)),
+      t.fg("dim", truncateToWidth("j/k move  g/G top/bottom  l/h open/close  space fold  z fold all  enter read  q close", width)),
     ]
   }
 }

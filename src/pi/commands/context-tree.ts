@@ -63,6 +63,9 @@ export function registerContextTree(pi: ExtensionAPI): void {
               else if (matchesKey(data, "pageUp") || (view.isReading() && data === "b")) view.page(-1)
               else if (matchesKey(data, "right") || data === "l") view.expand()
               else if (matchesKey(data, "left") || data === "h") view.collapse()
+              else if (matchesKey(data, "home") || data === "g") view.top()
+              else if (matchesKey(data, "end") || data === "G") view.bottom()
+              else if (data === "z" && !view.isReading()) view.toggleAll()
               else if (data === " ") view.toggle()
               else if (kb.matches(data, "tui.select.confirm")) view.read()
               else if (kb.matches(data, "tui.select.cancel") || data === "q") {
