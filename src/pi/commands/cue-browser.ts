@@ -24,6 +24,7 @@ import { fallbackDescription, parseSession, type SessionRow, scopeOfRemote } fro
 import { loadSessionRows, sessionFiles, type SessionRowsProgress } from "../lib/session-files"
 import { currentContext, slugOf } from "../lib/current-context"
 import { currentProject } from "../lib/session-project"
+import { isProjectContext } from "../lib/context-kind"
 import { storeRoot } from "../lib/store-root"
 import { currentWorkdir } from "../lib/session-workdir"
 
@@ -74,6 +75,29 @@ export function tmuxSessionPath(name: string): string | undefined {
   })
   const path = r.status === 0 ? r.stdout.trim() : ""
   return path || undefined
+}
+
+/** Name of the tmux session this pi runs in, if any. */
+export function currentTmuxSession(): string | undefined {
+  if (!process.env.TMUX) return undefined
+  const pane = process.env.TMUX_PANE
+  const r = spawnSync("tmux", ["display-message", "-p", ...(pane ? ["-t", pane] : []), "#{session_name}"], {
+    encoding: "utf8",
+  })
+  const name = r.status === 0 ? r.stdout.trim() : ""
+  return name || undefined
+}
+
+/**
+ * The browser's project: the tmux session's name when it is a project
+ * context, else the project the pi session recorded.
+ */
+export function browserProject(
+  tmuxSession: string | undefined,
+  recorded: string | undefined,
+  isProject: (address: string) => boolean = isProjectContext,
+): string | undefined {
+  return tmuxSession && isProject(tmuxSession) ? tmuxSession : recorded
 }
 
 /** Run a shell command in a new tmux window; error text on failure. */
@@ -322,7 +346,8 @@ export async function openBrowser(
 ): Promise<void> {
   if (!ctx.hasUI) return
   const sessionAddress = () => currentContext(ctx.sessionManager.getBranch())
-  const project = () => currentProject(ctx.sessionManager.getBranch())
+  const tmuxSession = currentTmuxSession()
+  const project = () => browserProject(tmuxSession, currentProject(ctx.sessionManager.getBranch()))
   await ctx.ui.custom<void>(
     (tui, theme, kb, done) => {
       const deps: BrowserDeps = {

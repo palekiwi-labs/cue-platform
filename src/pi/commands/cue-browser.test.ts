@@ -1,6 +1,6 @@
 import { describe, expect, test } from "bun:test"
 import type { ExtensionAPI, ExtensionContext } from "@earendil-works/pi-coding-agent"
-import { contextTreeArgs, newSession, tmuxWindowArgs } from "./cue-browser"
+import { browserProject, contextTreeArgs, newSession, tmuxWindowArgs } from "./cue-browser"
 
 describe("newSession here", () => {
   const run = (note?: string, task?: string) => {
@@ -54,5 +54,16 @@ describe("contextTreeArgs", () => {
   })
   test("store scope ignores CUE_ROOT and the project", () => {
     expect(contextTreeArgs(false, "store", "o/r/proj", "o/r/top")).toEqual([...base, "--no-root", "--scope", "store"])
+  })
+})
+
+describe("browserProject", () => {
+  const isProject = (a: string) => a === "o/r/proj"
+  test("prefers the tmux session when it names a project", () => {
+    expect(browserProject("o/r/proj", "o/r/other", isProject)).toBe("o/r/proj")
+  })
+  test("falls back to the recorded project", () => {
+    expect(browserProject("main", "o/r/other", isProject)).toBe("o/r/other")
+    expect(browserProject(undefined, undefined, isProject)).toBeUndefined()
   })
 })
