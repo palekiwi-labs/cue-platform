@@ -10,7 +10,6 @@ import {
 import { setViewSwitcher, type ViewSwitcher } from "../lib/view-switch"
 import { openAgentMonitor } from "../../nats/monitor-command"
 import { openArtifacts, openBrowser } from "./cue-browser"
-import { openPrBrowser } from "./prs"
 import { openTaskReader } from "./task-reader"
 
 /** Open the views launcher. */
@@ -34,7 +33,6 @@ export const VIEWS: readonly LauncherView[] = [
     label: "sessions",
     open: (pi, ctx) => openBrowser(pi, ctx, { view: "sessions" }),
   },
-  { label: "GitHub PRs", open: openPrBrowser },
   { label: "agent monitor", open: (_pi, ctx) => openAgentMonitor(ctx) },
 ]
 

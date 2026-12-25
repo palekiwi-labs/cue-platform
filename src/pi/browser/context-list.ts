@@ -3,10 +3,15 @@
  * which rows show for a query and recency window, and how a row reads.
  */
 
-import type { Theme } from "../prs/ui"
 import { fuzzyFilter, sliceByColumn, truncateToWidth, visibleWidth } from "@earendil-works/pi-tui"
 import { collapseTree, type ContextRow, filterProjects, filterRecent, isProject, recency, relativeAge, sortFlatContexts, treePrefix } from "./model"
 import type { TaskCounts } from "../lib/task-counts"
+
+interface Theme {
+  fg(color: string, text: string): string
+  bg(color: string, text: string): string
+  bold(text: string): string
+}
 
 const pad = (s: string, w: number): string => truncateToWidth(s, w, "…", true)
 
