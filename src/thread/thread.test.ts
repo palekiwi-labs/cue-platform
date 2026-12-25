@@ -118,6 +118,23 @@ describe("start", () => {
     expect(listThreads(h.deps.env)[0].runs.map((r) => r.runId)).toEqual(["r1", "r2"]);
   });
 
+  test("refuses thread options when the thread already exists", async () => {
+    const h = harness();
+    await start(h.deps, { task: TASK, wait: false });
+    expect(await start(h.deps, { task: TASK, branch: "other", wait: false })).toBe(2);
+    expect(h.submits).toHaveLength(1);
+  });
+
+  test("--wait keeps polling while the supervisor returns no run state", async () => {
+    let polls = 0;
+    const result = { outcome: "succeeded", text: "hi", report: { status: "done", note: "ok" } };
+    const h = harness({
+      status: () => (polls++ < 2 ? { runs: [] } : { runs: [{ runId: "r1", state: "finished", result }] }),
+    });
+    expect(await start(h.deps, { task: TASK, wait: true })).toBe(0);
+    expect(JSON.parse(h.out[h.out.length - 1])).toMatchObject({ outcome: "succeeded" });
+  });
+
   test("supervisor unreachable exits 3", async () => {
     const h = harness();
     h.deps.connect = async () => {

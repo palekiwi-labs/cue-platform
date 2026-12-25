@@ -91,7 +91,7 @@ async function submitTurn(deps: ThreadDeps, record: ThreadRecord, prompt: string
     deps.out(JSON.stringify({ thread: record.task, runId, batchId: accepted.batchId }));
     if (!wait) return 0;
     let states = await fetchRuns(client, accepted.batchId, [runId]);
-    while (!states.every(isTerminal)) {
+    while (states.length === 0 || !states.every(isTerminal)) {
       await new Promise((resolve) => setTimeout(resolve, deps.pollMs ?? 2_000));
       states = await fetchRuns(client, accepted.batchId, [runId]);
     }
@@ -118,6 +118,10 @@ export async function start(deps: ThreadDeps, options: StartOptions): Promise<nu
     }
     const existing = readThread(task.address, deps.env);
     if (existing !== null) {
+      const fixed = (["repo", "branch", "agent", "model"] as const).filter((key) => options[key] !== undefined);
+      if (fixed.length > 0) {
+        throw new ThreadError(`thread ${existing.task} exists; --${fixed.join(", --")} apply only to a new thread`);
+      }
       record = existing;
       prompt = options.prompt ?? "Continue working on the task.";
     } else {
