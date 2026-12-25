@@ -32,6 +32,11 @@ describe("session spec", () => {
     expect(parseBatchSpec({ runs: [run] }).runs[0]).toEqual(run);
   });
 
+  test("normalizes the session path", () => {
+    expect(parseBatchSpec({ runs: [{ ...run, session: "/threads/./x/../t1.jsonl" }] }).runs[0]!.session)
+      .toBe("/threads/t1.jsonl");
+  });
+
   test("rejects a relative session and session with worktree", () => {
     expect(() => parseBatchSpec({ runs: [{ ...run, session: "t1.jsonl" }] })).toThrow("session");
     expect(() => parseBatchSpec({ runs: [{ ...run, worktree: true }] })).toThrow("session");
@@ -45,7 +50,17 @@ describe("session argv", () => {
       "--session", "/threads/t1.jsonl", "hi"]);
   });
 
-  test("every unit gets its run id and report path", () => {
+  test("runs without a session get no report path", () => {
+    const { session: _, ...plain } = run;
+    const argv = systemdRunArgv({
+      runId: "r1", batchId: "b1", runDir: "/state/runs/r1", spec: plain, resolved, sessionId: "sid",
+      piPath: "/bin/pi", shPath: "/bin/sh", finalizeCommand: ["/bin/true"], env: {},
+    });
+    expect(argv).toContain("--setenv=CUE_RUN_ID=r1");
+    expect(argv.some((arg) => arg.startsWith("--setenv=CUE_REPORT_PATH"))).toBe(false);
+  });
+
+  test("session units get their run id and report path", () => {
     const argv = systemdRunArgv({
       runId: "r1", batchId: "b1", runDir: "/state/runs/r1", spec: run, resolved, sessionId: "sid",
       piPath: "/bin/pi", shPath: "/bin/sh", finalizeCommand: ["/bin/true"], env: {},
@@ -122,6 +137,17 @@ describe("session busy", () => {
       live = false;
       writeJsonAtomic(join(env.root, "runs", first.runIds[0]!, "result.json"), { outcome: "succeeded" });
       expect(apiReply("submit", submit("d", [sessionRun]), env)).toMatchObject({ ok: true });
+    } finally { spawn.mockRestore(); }
+  });
+
+  test("a session run that fails to launch reports blocked", () => {
+    const env = environment(() => false);
+    const spawn = spyOn(Bun, "spawnSync").mockImplementation((() =>
+      ({ exitCode: 1, stdout: Buffer.alloc(0), stderr: Buffer.from("boom") })) as any);
+    try {
+      const { runIds } = handleRequest("submit", submit("a", [sessionRun]), env) as { runIds: string[] };
+      expect(JSON.parse(readFileSync(join(env.root, "runs", runIds[0]!, "result.json"), "utf8")).report)
+        .toEqual({ status: "blocked", note: "no report" });
     } finally { spawn.mockRestore(); }
   });
 

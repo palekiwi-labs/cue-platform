@@ -2,6 +2,7 @@ import { existsSync } from "node:fs";
 import { reconcile, systemctlIsLive, type UnitIsLive } from "./reconcile";
 import { cleanupWorktree, createWorktree, planWorktree, type WorktreeRecord } from "./worktree";
 import { join } from "node:path";
+import { readReport } from "./finalize";
 import { deriveResult, type RunResult } from "./result";
 import { systemdRunArgv, sliceName, unitName } from "./launch";
 import { loadRoster, resolveBatch, rosterPath, type Resolution } from "./roster";
@@ -59,6 +60,7 @@ function recordLaunchFailure(runDir: string, message: string): void {
     ...deriveResult({ termination: null, cancel: null, events: "" }),
     outcome: "launch_failed",
     error: message,
+    report: readReport(runDir),
   };
   writeJsonAtomic(join(runDir, "result.json"), result);
 }

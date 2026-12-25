@@ -1,4 +1,4 @@
-import { isAbsolute } from "node:path";
+import { isAbsolute, resolve } from "node:path";
 
 export interface RunSpec {
   cwd: string;
@@ -71,7 +71,7 @@ function parseRun(value: unknown, path: string): RunSpec {
     prompt: run.prompt,
     agent: run.agent,
     ...(worktree !== undefined ? { worktree } : {}),
-    ...(run.session !== undefined ? { session: run.session as string } : {}),
+    ...(run.session !== undefined ? { session: resolve(run.session as string) } : {}),
     ...(run.model !== undefined ? { model: run.model as string } : {}),
     ...(run.timeoutSec !== undefined ? { timeoutSec: run.timeoutSec as number } : {}),
   };
