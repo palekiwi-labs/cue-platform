@@ -77,6 +77,19 @@ function defaultBase(root: string): string {
   throw new AddError("cannot determine the base branch; pass --base")
 }
 
+function startPoint(root: string, base: string): string {
+  const local = `refs/heads/${base}`
+  const remote = `refs/remotes/${REMOTE}/${base}`
+  const hasLocal = hasRef(root, local)
+  const hasRemote = hasRef(root, remote)
+  if (!hasLocal && !hasRemote) throw new AddError(`base ${base} exists neither locally nor on ${REMOTE}`)
+  if (!hasRemote) return local
+  if (!hasLocal) return remote
+  if (git(root, "merge-base", "--is-ancestor", remote, local).ok) return local
+  if (git(root, "merge-base", "--is-ancestor", local, remote).ok) return remote
+  throw new AddError(`${base} and ${REMOTE}/${base} have diverged; reconcile them or pass --base`)
+}
+
 function nestedIn(path: string, top: string): string | null {
   for (let dir = dirname(path); dir.startsWith(top) && dir !== top; dir = dirname(dir)) {
     if (existsSync(join(dir, ".git"))) return dir
@@ -131,8 +144,7 @@ export function addWorktree(options: AddOptions, env: NodeJS.ProcessEnv = proces
   } else if (hasRef(root, `refs/remotes/${REMOTE}/${branch}`)) {
     must(root, "worktree", "add", "--track", "-b", branch, path, `${REMOTE}/${branch}`)
   } else {
-    const start = [`refs/remotes/${REMOTE}/${base}`, `refs/heads/${base}`].find((ref) => hasRef(root, ref))
-    if (start === undefined) throw new AddError(`base ${base} exists neither on ${REMOTE} nor locally`)
+    const start = startPoint(root, base)
     must(root, "worktree", "add", "--no-track", "-b", branch, path, start)
   }
   writeConfig(root, branch, context, newBase)
