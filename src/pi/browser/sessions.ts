@@ -7,6 +7,7 @@
 import { calculateContextTokens, type Theme } from "@earendil-works/pi-coding-agent"
 import { truncateToWidth, visibleWidth } from "@earendil-works/pi-tui"
 import type { SaturationLevel, Thresholds } from "../lib/context-usage"
+import { SESSION_PROJECT_TYPE } from "../lib/session-project"
 import { SESSION_TASK_TYPE, taskContextOf, taskSlug } from "../lib/session-task"
 import { ownThresholds } from "../lib/session-thresholds"
 import { clip } from "./context-list"
@@ -28,6 +29,8 @@ export interface SessionRow {
   label?: string
   /** Active task address, valid only while its context is `address`. */
   task?: string
+  /** Newest project recorded on the mainline. */
+  project?: string
   /** Context size from the last valid assistant usage. */
   tokens: number | null
   /** Saturation level of `tokens` against the session's own thresholds. */
@@ -41,6 +44,7 @@ export interface SessionMeta {
   description?: string
   label?: string
   task?: string
+  project?: string
   tokens: number | null
   /** Thresholds set in the session with /thresholds, if any. */
   thresholds?: Thresholds
@@ -103,6 +107,10 @@ export function sessionMeta(content: string | Entry[]): SessionMeta {
     if (task === undefined && e.type === "custom" && e.customType === SESSION_TASK_TYPE) {
       const address = e.data?.address
       task = typeof address === "string" && address !== "" ? address : null
+    }
+    if (meta.project === undefined && e.type === "custom" && e.customType === SESSION_PROJECT_TYPE) {
+      const project = e.data?.project
+      if (typeof project === "string" && project !== "") meta.project = project
     }
     // For each target the newest label entry wins; one without a label clears it.
     if (e.type === "label" && !labeled.has(e.targetId)) {

@@ -23,6 +23,7 @@ async function setup(view: BrowserStart["view"] = "contexts", days = 30, taskCou
     saveRecencyDays: (d: number) => saved.push(d),
     loadContexts: async () => contexts,
     root: () => undefined,
+    project: () => "o/r/proj",
     loadTaskCounts: async () => taskCounts,
     sessionAddress: () => undefined,
     loadLog: async () => [{ title: "old-log", timestamp: 0 }],
@@ -306,18 +307,18 @@ describe("CueBrowser normal and insert mode", () => {
   for (const view of ["contexts", "sessions"] as const) {
     test(`${view}: s cycles the scope in normal mode, types in insert mode`, async () => {
       const s = await setup(view, 0)
-      expect(s.text()).toContain("scope:repo")
+      expect(s.text()).toContain("project:o/r/proj")
       s.browser.handleInput("i")
       s.browser.handleInput("s")
-      expect(s.text()).toContain("scope:repo")
+      expect(s.text()).toContain("project:o/r/proj")
       s.browser.handleInput("\x7f")
       s.browser.handleInput("\x1b")
       s.browser.handleInput("s")
       await tick()
-      expect(s.text()).not.toContain("scope:repo")
+      expect(s.text()).not.toContain("project:o/r/proj")
       s.browser.handleInput("s")
       await tick()
-      expect(s.text()).toContain("scope:repo")
+      expect(s.text()).toContain("project:o/r/proj")
     })
   }
 })
@@ -469,13 +470,14 @@ describe("CueBrowser task counts", () => {
 })
 
 describe("CueBrowser scope", () => {
-  async function open(root: string | undefined, view: "contexts" | "sessions" = "contexts") {
+  async function open(root: string | undefined, view: "contexts" | "sessions" = "contexts", project?: string) {
     const scopes: string[] = []
     const deps = {
       recencyDays: () => 30,
       saveRecencyDays: () => {},
       loadContexts: async (_: boolean, scope: string) => { scopes.push(scope); return [] },
       root: () => root,
+      project: () => project,
       loadSessions: async () => [],
       currentSession: () => undefined,
       loadTaskCounts: async () => new Map(),
@@ -495,19 +497,26 @@ describe("CueBrowser scope", () => {
   }
 
   for (const view of ["contexts", "sessions"] as const) {
-    test(`${view}: starts in the repo scope under a root; s toggles repo and root`, async () => {
-      const { browser, scopes, text } = await open("o/r/top", view)
-      expect(text()).toContain("scope:repo")
-      for (let i = 0; i < 3; i++) { browser.handleInput("s"); await tick() }
+    test(`${view}: starts in the project scope; s cycles project, root and store`, async () => {
+      const { browser, scopes, text } = await open("o/r/top", view, "o/r/proj")
+      expect(text()).toContain("project:o/r/proj")
+      browser.handleInput("s"); await tick()
       expect(text()).toContain("root:o/r/top")
-      expect(scopes).toEqual(["repo", "root", "repo", "root"])
+      for (let i = 0; i < 2; i++) { browser.handleInput("s"); await tick() }
+      expect(scopes).toEqual(["project", "root", "store", "project"])
     })
   }
 
-  test("without a root s toggles repo and store", async () => {
-    const { browser, scopes, text } = await open(undefined)
-    expect(text()).toContain("scope:repo")
+  test("without a project starts in the root scope", async () => {
+    const { browser, scopes } = await open("o/r/top")
     for (let i = 0; i < 2; i++) { browser.handleInput("s"); await tick() }
-    expect(scopes).toEqual(["repo", "store", "repo"])
+    expect(scopes).toEqual(["root", "store", "root"])
+  })
+
+  test("without a project or root stays in the store", async () => {
+    const { browser, scopes, text } = await open(undefined)
+    expect(text()).not.toContain("scope:")
+    browser.handleInput("s"); await tick()
+    expect(scopes).toEqual(["store"])
   })
 })

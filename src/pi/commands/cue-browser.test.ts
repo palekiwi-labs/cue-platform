@@ -43,13 +43,16 @@ describe("tmuxWindowArgs", () => {
 describe("contextTreeArgs", () => {
   const base = ["context", "tree", "--sort", "recency", "--json"]
   test("root scope narrows to the root's subtree across the store", () => {
-    expect(contextTreeArgs(false, "root", "o/r/top")).toEqual([...base, "--root", "o/r/top", "--scope", "store"])
+    expect(contextTreeArgs(false, "root", undefined, "o/r/top")).toEqual([...base, "--root", "o/r/top", "--scope", "store"])
   })
   test("root scope without a root falls back to the store", () => {
-    expect(contextTreeArgs(true, "root", undefined)).toEqual([...base, "--archived", "--no-root", "--scope", "store"])
+    expect(contextTreeArgs(true, "root", undefined, undefined)).toEqual([...base, "--archived", "--no-root", "--scope", "store"])
   })
-  test("repo and store scopes ignore CUE_ROOT", () => {
-    expect(contextTreeArgs(false, "repo")).toEqual([...base, "--no-root", "--scope", "repo"])
-    expect(contextTreeArgs(false, "store")).toEqual([...base, "--no-root", "--scope", "store"])
+  test("project scope narrows to the project's subtree", () => {
+    expect(contextTreeArgs(false, "project", "o/r/proj", "o/r/top"))
+      .toEqual([...base, "--root", "o/r/proj", "--scope", "store"])
+  })
+  test("store scope ignores CUE_ROOT and the project", () => {
+    expect(contextTreeArgs(false, "store", "o/r/proj", "o/r/top")).toEqual([...base, "--no-root", "--scope", "store"])
   })
 })

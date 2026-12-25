@@ -79,17 +79,18 @@ export interface ContextRef {
 export interface BrowserDeps {
   /**
    * The whole context tree, in subtree recency order; archived ones on
-   * request; narrowed to the root's subtree or the repository's own
-   * scope by `scope`.
+   * request; narrowed to the root's or the project's subtree by `scope`.
    */
   loadContexts(archived: boolean, scope: BrowserScope): Promise<ContextRow[]>
   /** The virtual store root (`CUE_ROOT`), when one is set. */
   root(): string | undefined
+  /** The current session's project, when it has one. */
+  project(): string | undefined
   /** Outstanding task counts of the given context addresses. */
   loadTaskCounts(addresses: string[]): Promise<Map<string, TaskCounts>>
-  /** Stored recency window in days for this repository, if any. */
+  /** Stored recency window in days for this project or repository, if any. */
   recencyDays(): number | undefined
-  /** Remember the recency window for this repository. */
+  /** Remember the recency window for this project or repository. */
   saveRecencyDays(days: number): void
   /**
    * Artifacts to arrange the context's artifacts from: its own and,
@@ -160,8 +161,8 @@ export interface BrowserDeps {
 
 export type { Target } from "../lib/default-target"
 
-/** What the contexts and sessions views list: the whole store, a root's subtree, or the repository. */
-export type BrowserScope = "store" | "root" | "repo"
+/** What the contexts and sessions views list: the whole store, a root's subtree, or the project's subtree. */
+export type BrowserScope = "store" | "root" | "project"
 
 /** Creation wizard: pick a type, then name the file. */
 interface Wizard {
@@ -314,7 +315,7 @@ export class CueBrowser implements Component {
   /** Contexts view lists projects only (kind: project). */
   private projectsOnly = false
   /** What the contexts and sessions views list; S toggles repo and root. */
-  private scope: BrowserScope = "repo"
+  private scope: BrowserScope = "store"
 
   constructor(
     private tui: TUI,
@@ -329,6 +330,7 @@ export class CueBrowser implements Component {
       this.restoreCursor()
       close()
     }
+    this.scope = this.scopes()[0]!
     this.recencyStep = recencyIndex(deps.recencyDays())
     if (start.view === "contexts") this.pushContexts()
     else if (start.view === "sessions") this.pushSessions()
@@ -875,8 +877,9 @@ export class CueBrowser implements Component {
     }
     key("y", "copy address", "copy", () => this.onCopy("address"), { ...m("copy") })
     key("shift+y", "copy path", "copy", () => this.onCopy("path"), { display: "Y", ...m("copy") })
-    key("s", "scope repo/root", "view", () => {
-      this.scope = this.scope === "repo" ? (this.deps.root() ? "root" : "store") : "repo"
+    key("s", "cycle scope", "view", () => {
+      const scopes = this.scopes()
+      this.scope = scopes[(scopes.indexOf(this.scope) + 1) % scopes.length]!
       this.reloadIfScopeChanged()
     }, m("view"))
     add("ctrl+up", "recency wider/narrower", "view", () => this.stepRecency(1), { display: "ctrl+up/down" })
@@ -1950,15 +1953,19 @@ export class CueBrowser implements Component {
     return out.slice(0, height)
   }
 
-  /** Scopes the settings form offers: root only when one is set. */
+  /** Scopes on offer, default first: project and root only when set. */
   private scopes(): BrowserScope[] {
-    return this.deps.root() ? ["root", "repo", "store"] : ["repo", "store"]
+    const out: BrowserScope[] = []
+    if (this.deps.project()) out.push("project")
+    if (this.deps.root()) out.push("root")
+    out.push("store")
+    return out
   }
 
   private scopeTag(): string {
     const k = this.view.kind
     if (this.scope === "store" || (k !== "contexts" && k !== "sessions")) return ""
-    const tag = this.scope === "root" ? `root:${this.deps.root()}` : "scope:repo"
+    const tag = this.scope === "root" ? `root:${this.deps.root()}` : `project:${this.deps.project()}`
     return this.theme.fg("warning", ` ${tag}`)
   }
 

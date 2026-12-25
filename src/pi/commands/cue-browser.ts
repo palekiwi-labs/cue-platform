@@ -23,6 +23,7 @@ import { loadTaskCounts } from "../lib/task-counts"
 import { fallbackDescription, parseSession, type SessionRow, scopeOfRemote } from "../browser/sessions"
 import { loadSessionRows, sessionFiles, type SessionRowsProgress } from "../lib/session-files"
 import { currentContext, slugOf } from "../lib/current-context"
+import { currentProject } from "../lib/session-project"
 import { storeRoot } from "../lib/store-root"
 import { currentWorkdir } from "../lib/session-workdir"
 
@@ -147,15 +148,25 @@ export function cueRoot(): string | undefined {
 }
 
 /** `cue context tree` arguments for a browser scope. */
-export function contextTreeArgs(archived: boolean, scope: BrowserScope, root = cueRoot()): string[] {
-  const narrow = scope === "root" && root
-    ? ["--root", root, "--scope", "store"]
-    : ["--no-root", "--scope", scope === "repo" ? "repo" : "store"]
+export function contextTreeArgs(
+  archived: boolean,
+  scope: BrowserScope,
+  project?: string,
+  root = cueRoot(),
+): string[] {
+  const top = scope === "root" ? root : scope === "project" ? project : undefined
+  const narrow = top ? ["--root", top, "--scope", "store"] : ["--no-root", "--scope", "store"]
   return ["context", "tree", "--sort", "recency", "--json", ...(archived ? ["--archived"] : []), ...narrow]
 }
 
-async function loadContextTree(pi: ExtensionAPI, cwd: string, archived: boolean, scope: BrowserScope) {
-  return parseContextTree(await cueBestEffort(pi, cwd, contextTreeArgs(archived, scope)))
+async function loadContextTree(
+  pi: ExtensionAPI,
+  cwd: string,
+  archived: boolean,
+  scope: BrowserScope,
+  project?: string,
+) {
+  return parseContextTree(await cueBestEffort(pi, cwd, contextTreeArgs(archived, scope, project)))
 }
 
 function rootMembers(rows: ContextRow[]): Set<string> {
@@ -176,7 +187,7 @@ function cwdScope(cwd: string): string | undefined {
   return cwdScopes.get(cwd)
 }
 
-/** Browser state across runs: per repository scope, e.g. the recency window. */
+/** Browser state across runs: per project or repository scope, e.g. the recency window. */
 const STATE_FILE = join(
   process.env.XDG_STATE_HOME || join(homedir(), ".local", "state"),
   "cue-platform",
@@ -194,14 +205,14 @@ function readState(): BrowserState {
   }
 }
 
-export function storedRecencyDays(cwd: string): number | undefined {
-  const scope = cwdScope(cwd)
+export function storedRecencyDays(cwd: string, project?: string): number | undefined {
+  const scope = project ?? cwdScope(cwd)
   const days = scope ? readState()[scope]?.recencyDays : undefined
   return typeof days === "number" ? days : undefined
 }
 
-export function saveRecencyDays(cwd: string, days: number): void {
-  const scope = cwdScope(cwd)
+export function saveRecencyDays(cwd: string, days: number, project?: string): void {
+  const scope = project ?? cwdScope(cwd)
   if (!scope) return
   const state = readState()
   state[scope] = { ...state[scope], recencyDays: days }
@@ -214,25 +225,26 @@ export function saveRecencyDays(cwd: string, days: number): void {
 }
 
 /**
- * Every pi session in the scopes of this repository's context tree,
- * newest first. Each session file is parsed once, in pi's order and
+ * Every pi session in the browser's scope, newest first. In the project
+ * scope a session belongs when its context is in the project's subtree or
+ * it recorded the project as its own. Each session file is parsed once, in pi's order and
  * concurrency; `onProgress` receives the in-scope rows loaded so far.
  */
 export async function loadSessions(
   pi: ExtensionAPI,
   cwd: string,
   scope: BrowserScope = "store",
+  project?: string,
   onProgress?: SessionRowsProgress,
 ): Promise<SessionRow[]> {
   const paths = await sessionFiles(join(getAgentDir(), "sessions"))
-  const here = cwdScope(cwd)
-  const root = scope === "root" ? rootMembers(await loadContextTree(pi, cwd, false, scope)) : undefined
+  const narrowed = scope === "root" || (scope === "project" && project !== undefined)
+  const members = narrowed ? rootMembers(await loadContextTree(pi, cwd, false, scope, project)) : undefined
   const keep = (rows: SessionRow[]) =>
-    scope === "repo"
-      ? rows.filter((s) => s.address !== undefined && scopeOf(s.address) === here)
-      : root
-        ? rows.filter((s) => s.address !== undefined && root.has(s.address))
-        : rows
+    members
+      ? rows.filter((s) =>
+        (s.address !== undefined && members.has(s.address)) || (scope === "project" && s.project === project))
+      : rows
   return loadSessionRows(paths, sessionRow, keep, onProgress)
 }
 
@@ -246,6 +258,7 @@ async function sessionRow(path: string): Promise<SessionRow | null> {
     cwd,
     cwdScope: cwd ? cwdScope(cwd) : undefined,
     address: meta.address,
+    project: meta.project,
     description: meta.description ?? fallbackDescription(parsed.name, parsed.firstMessage),
     label: meta.label,
     task: meta.task,
@@ -309,14 +322,16 @@ export async function openBrowser(
 ): Promise<void> {
   if (!ctx.hasUI) return
   const sessionAddress = () => currentContext(ctx.sessionManager.getBranch())
+  const project = () => currentProject(ctx.sessionManager.getBranch())
   await ctx.ui.custom<void>(
     (tui, theme, kb, done) => {
       const deps: BrowserDeps = {
-        loadContexts: (archived, scope) => loadContextTree(pi, currentWorkdir(ctx), archived, scope),
+        loadContexts: (archived, scope) => loadContextTree(pi, currentWorkdir(ctx), archived, scope, project()),
         root: cueRoot,
+        project,
         loadTaskCounts: (addresses) => loadTaskCounts(currentWorkdir(ctx), addresses),
-        recencyDays: () => storedRecencyDays(currentWorkdir(ctx)),
-        saveRecencyDays: (days) => saveRecencyDays(currentWorkdir(ctx), days),
+        recencyDays: () => storedRecencyDays(currentWorkdir(ctx), project()),
+        saveRecencyDays: (days) => saveRecencyDays(currentWorkdir(ctx), days, project()),
         loadArtifacts: (address) => loadArtifacts(currentWorkdir(ctx), storeRoot(currentWorkdir(ctx)), address),
         setStatus: (address, status) => updateStatus(currentWorkdir(ctx), address, status),
         setPriority: (address, priority) => updatePriority(currentWorkdir(ctx), address, priority),
@@ -360,7 +375,7 @@ export async function openBrowser(
           createArtifact(pi, currentWorkdir(ctx), address, type, filename),
         newSession: (address, target, task) =>
           newSession(pi, ctx, address, target, undefined, task),
-        loadSessions: (scope, onProgress) => loadSessions(pi, currentWorkdir(ctx), scope, onProgress),
+        loadSessions: (scope, onProgress) => loadSessions(pi, currentWorkdir(ctx), scope, project(), onProgress),
         currentSession: () => ctx.sessionManager.getSessionFile(),
         currentCwd: () => {
           const cwd = ctx.sessionManager.getCwd()
