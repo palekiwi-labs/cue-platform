@@ -1,7 +1,8 @@
 import { describe, expect, test } from "bun:test"
 import { type AutocompleteProvider, stripTerminalSequences as stripAnsi, visibleWidth } from "@earendil-works/pi-tui"
 import { mainViewKeys, registerMainViewKey } from "./lib/main-view-keys"
-import { BAR_CURSOR, BLOCK_CURSOR, DEFAULT_CURSOR, ModalMainEditor, isTextInput, mainViewBindings, quit } from "./modal-editor"
+import { BAR_CURSOR, BLOCK_CURSOR, DEFAULT_CURSOR } from "../lib/tui/cursor-shape"
+import { ModalMainEditor, isTextInput, mainViewBindings, quit } from "./modal-editor"
 
 const id = (s: string) => s
 const keybindings = { matches: () => false } as never
