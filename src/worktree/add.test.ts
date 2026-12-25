@@ -125,6 +125,27 @@ describe("cue-worktree add", () => {
     expect(git(result.path, "log", "-1", "--format=%s")).toBe("newer")
   })
 
+  test("new branches start from local base when it is ahead of origin", () => {
+    const { env, repo } = setup()
+    for (const [k, v] of [["user.name", "T"], ["user.email", "t@example.invalid"]]) git(repo, "config", k, v)
+    writeFileSync(join(repo, "file"), "local")
+    git(repo, "commit", "-qam", "local merge")
+    const result = addWorktree({ repo, branch: "feat/ahead", context: CONTEXT }, env)
+    expect(git(result.path, "log", "-1", "--format=%s")).toBe("local merge")
+  })
+
+  test("refuses when local and origin base have diverged", () => {
+    const { env, seed, repo, path } = setup()
+    for (const [k, v] of [["user.name", "T"], ["user.email", "t@example.invalid"]]) git(repo, "config", k, v)
+    writeFileSync(join(repo, "file"), "local")
+    git(repo, "commit", "-qam", "local")
+    writeFileSync(join(seed, "file"), "remote")
+    git(seed, "commit", "-qam", "remote")
+    git(seed, "push", "-q", "origin", "master")
+    expect(() => addWorktree({ repo, branch: "feat/div", context: CONTEXT }, env)).toThrow("diverged")
+    expect(existsSync(path("feat/div"))).toBe(false)
+  })
+
   test("a worktree whose directory was deleted is recreated, not reused", () => {
     const { env, repo, path } = setup()
     addWorktree({ repo, branch: "feat/gone", context: CONTEXT }, env)
