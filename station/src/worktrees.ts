@@ -1,6 +1,7 @@
 import { type Component, visibleWidth } from "@earendil-works/pi-tui";
-import { BOLD, C, commitAuthorWidth, commitCells, fit, RESET } from "./changes.js";
+import { BOLD, C, commitAuthorWidth, commitCells, fit, RESET, treeDirLine } from "./changes.js";
 import { type Commit, listCommits } from "./commits.js";
+import { parentRow, type TreeRow, visibleRows } from "./file-tree.js";
 import { run } from "./git.js";
 import { age } from "./prs.js";
 import { type BranchBase, branchBase, defaultBase } from "./source.js";
@@ -87,6 +88,7 @@ export function sortByLastCommit(rows: WorktreeRow[]): WorktreeRow[] {
 
 /** Rows of one repository in project mode, headed by its short name. */
 export interface RepoGroup {
+  slug: string;
   name: string;
   rows: WorktreeRow[];
 }
@@ -97,11 +99,12 @@ export function groupByRepo(rows: readonly WorktreeRow[]): RepoGroup[] {
   const bySlug = new Map<string, WorktreeRow[]>();
   for (const row of rows) bySlug.set(row.repoSlug, [...(bySlug.get(row.repoSlug) ?? []), row]);
   const groups = [...bySlug].map(([slug, members]) => ({
+    slug,
     name: slug.split("/").pop() ?? slug,
     rows: [...members.filter((r) => r.root), ...sortByLastCommit(members.filter((r) => !r.root))],
     newest: Math.max(...members.map(time)),
   }));
-  return groups.sort((a, b) => b.newest - a.newest).map(({ name, rows }) => ({ name, rows }));
+  return groups.sort((a, b) => b.newest - a.newest).map(({ slug, name, rows }) => ({ slug, name, rows }));
 }
 
 export function rowBase(row: WorktreeRow): string {
@@ -194,7 +197,8 @@ export class WorktreesView implements Component {
   private all: WorktreeRow[] = [];
   private rows: WorktreeRow[] = [];
   private onlyProject = true;
-  private groups: RepoGroup[] | null = null;
+  private tree: TreeRow[] = [];
+  private readonly collapsed = new Set<string>();
   private cursor = 0;
   private offset = 0;
   private lastHeight = 20;
@@ -223,21 +227,69 @@ export class WorktreesView implements Component {
 
   private applyFilter(): void {
     const project = this.opts.project;
-    let rows = this.all;
-    this.groups = null;
-    if (project !== undefined) {
+    const before = this.lines();
+    const key = before.length === 0 ? null : this.lineKey(before[this.cursor]);
+    if (project === undefined) {
+      this.rows = this.all;
+      this.tree = this.all.map((r, index) => ({ kind: "file", depth: 0, name: r.path, index }));
+    } else {
       const shown = this.onlyProject ? this.all.filter((r) => r.root || inProject(r, project)) : this.all;
-      this.groups = groupByRepo(shown);
-      rows = this.groups.flatMap((g) => g.rows);
+      const groups = groupByRepo(shown);
+      this.rows = groups.flatMap((g) => g.rows);
+      let index = 0;
+      this.tree = groups.flatMap((g): TreeRow[] => [
+        { kind: "dir", depth: 0, name: g.name, path: g.slug },
+        ...g.rows.map((r): TreeRow => ({ kind: "file", depth: 1, name: r.path, index: index++ })),
+      ]);
     }
-    const selected = this.selected()?.path;
-    const index = selected === undefined ? -1 : rows.findIndex((r) => r.path === selected);
-    this.rows = rows;
-    this.cursor = index >= 0 ? index : Math.min(this.cursor, Math.max(0, rows.length - 1));
+    const lines = this.lines();
+    const found = key === null ? -1 : lines.findIndex((l) => this.lineKey(l) === key);
+    if (found >= 0) this.cursor = found;
+    else if (key === null) this.cursor = Math.max(0, lines.findIndex((l) => l.kind === "file"));
+    else this.cursor = Math.min(this.cursor, Math.max(0, lines.length - 1));
+  }
+
+  private lines(): TreeRow[] {
+    return visibleRows(this.tree, this.collapsed);
+  }
+
+  private lineKey(line: TreeRow | undefined): string {
+    if (line === undefined) return "";
+    return line.kind === "dir" ? `d:${line.path}` : `f:${this.rows[line.index]?.path ?? ""}`;
+  }
+
+  private currentLine(): TreeRow | undefined {
+    return this.lines()[this.cursor];
   }
 
   selected(): WorktreeRow | undefined {
-    return this.rows[this.cursor];
+    const line = this.currentLine();
+    return line?.kind === "file" ? this.rows[line.index] : undefined;
+  }
+
+  private fold(): void {
+    const lines = this.lines();
+    const line = lines[this.cursor];
+    if (line?.kind === "dir" && !this.collapsed.has(line.path)) {
+      this.collapsed.add(line.path);
+      return;
+    }
+    const p = parentRow(lines, this.cursor);
+    if (p >= 0) this.move(p);
+  }
+
+  private unfold(): void {
+    const line = this.currentLine();
+    if (line?.kind !== "dir") return;
+    if (this.collapsed.has(line.path)) this.collapsed.delete(line.path);
+    else this.move(this.cursor + 1);
+  }
+
+  private toggle(): void {
+    const line = this.currentLine();
+    if (line?.kind !== "dir") return;
+    if (this.collapsed.has(line.path)) this.collapsed.delete(line.path);
+    else this.collapsed.add(line.path);
   }
 
   handleEscape(): boolean {
@@ -308,7 +360,7 @@ export class WorktreesView implements Component {
   }
 
   private move(to: number): void {
-    const next = Math.max(0, Math.min(to, this.rows.length - 1));
+    const next = Math.max(0, Math.min(to, this.lines().length - 1));
     if (next !== this.cursor) {
       this.commitCursor = 0;
       this.paneOffset = 0;
@@ -317,7 +369,7 @@ export class WorktreesView implements Component {
   }
 
   private step(delta: 1 | -1): void {
-    const n = this.rows.length;
+    const n = this.lines().length;
     if (n === 0) return;
     this.move((this.cursor + delta + n) % n);
   }
@@ -335,6 +387,7 @@ export class WorktreesView implements Component {
   private act(verb: string, run: (row: WorktreeRow) => string): void {
     const row = this.selected();
     if (row === undefined) {
+      if (this.currentLine()?.kind === "dir") return;
       this.notice = { text: `${verb} failed: no worktree selected`, error: true };
       return;
     }
@@ -385,7 +438,7 @@ export class WorktreesView implements Component {
         this.move(0);
         return;
       case "G":
-        this.move(this.rows.length - 1);
+        this.move(this.lines().length - 1);
         return;
       case "\x04":
       case "\x1b[6~":
@@ -418,10 +471,25 @@ export class WorktreesView implements Component {
           return `opened tmux window ${rowLabel(row)}`;
         });
         return;
+      case "h":
+      case "\x1b[D":
+        if (this.opts.project !== undefined) this.fold();
+        return;
+      case "\x1b[C":
+        if (this.opts.project !== undefined) this.unfold();
+        return;
+      case "l": {
+        if (this.opts.project === undefined) return;
+        const row = this.selected();
+        if (row === undefined) this.unfold();
+        else this.opts.onOpen(row);
+        return;
+      }
       case "\r":
       case "o": {
         const row = this.selected();
-        if (row !== undefined) this.opts.onOpen(row);
+        if (row === undefined) this.toggle();
+        else this.opts.onOpen(row);
         return;
       }
       default:
@@ -429,7 +497,7 @@ export class WorktreesView implements Component {
     }
   }
 
-  private renderRow(row: WorktreeRow, selected: boolean, width: number, now: number, w: ColumnWidths): string {
+  private renderRow(row: WorktreeRow, selected: boolean, width: number, now: number, w: ColumnWidths, indent: string): string {
     const marker = selected ? `${C.accent}▌` : " ";
     const bg = selected ? C.selBg : "";
     const project = this.opts.project;
@@ -439,6 +507,7 @@ export class WorktreesView implements Component {
     const line =
       marker +
       bg +
+      indent +
       cell(style(nameStyle), rowLabel(row), w.name) +
       cell(style(C.mod), rowTag(row), w.tag) +
       cell(style(C.mod), dirtyCell(row), w.dirty, "right") +
@@ -481,24 +550,23 @@ export class WorktreesView implements Component {
     const project = this.opts.project;
     const scope = project === undefined
       ? `${C.dim}${this.opts.repo}   ${C.text}${this.rows.length - this.rows.filter((r) => r.root).length} linked`
-      : `${C.text}${project.address}   ${C.accent}${this.onlyProject ? "project" : "all"}   ${C.text}${this.all.filter((r) => !r.root && inProject(r, project)).length} in project`;
+      : `${C.text}${project.address}   ${this.all.filter((r) => !r.root && inProject(r, project)).length} in project   ${C.accent}${this.onlyProject ? "project" : "all"}`;
     const meta = ` ${scope}${this.note === "" ? "" : `  ${C.dim}${this.note}`}`;
     out.push(C.barBg + fit(meta, width) + RESET);
 
-    const lines: (string | number)[] = this.groups === null
-      ? this.rows.map((_, i) => i)
-      : this.groups.flatMap((g) => [g.name, ...g.rows.map((r) => this.rows.indexOf(r))]);
-    const cursorLine = Math.max(0, lines.indexOf(this.cursor));
-    const top = this.groups === null ? cursorLine : Math.max(0, cursorLine - 1);
+    const lines = this.lines();
+    let top = this.cursor;
+    if (lines[top]?.kind === "file") while (top > 0 && lines[top - 1]?.kind === "dir") top--;
     if (top < this.offset) this.offset = top;
-    if (cursorLine >= this.offset + bodyH) this.offset = cursorLine - bodyH + 1;
+    if (this.cursor >= this.offset + bodyH) this.offset = this.cursor - bodyH + 1;
     const widths = columnWidths(this.rows);
     const body: string[] = [];
     for (let i = this.offset; i < lines.length && body.length < bodyH; i++) {
-      const line = lines[i] as string | number;
-      body.push(typeof line === "string"
-        ? fit(` ${C.accent}${BOLD}${line}`, width) + RESET
-        : this.renderRow(this.rows[line] as WorktreeRow, line === this.cursor, width, now, widths));
+      const line = lines[i] as TreeRow;
+      const on = i === this.cursor;
+      body.push(line.kind === "dir"
+        ? treeDirLine(line, this.collapsed.has(line.path), on, on ? `${C.accent}▌` : " ", width)
+        : this.renderRow(this.rows[line.index] as WorktreeRow, on, width, now, widths, "  ".repeat(line.depth)));
     }
     while (body.length < bodyH) body.push("");
     out.push(...body);
@@ -508,8 +576,8 @@ export class WorktreesView implements Component {
     const pane = this.opts.commits === undefined ? "" : k("C", this.commitsPane ? "hide commits" : "commits");
     const keys = this.paneFocus && this.paneShown()
       ? ` ${k("j/k", "commit")}${k("enter", "show")}${k("y", "copy hash")}${pane}${k("tab/esc", "back")}`
-      : ` ${k("j/k", "move")}${k("enter", "open")}${this.paneShown() ? k("tab", "commits") : ""}${k("y", "copy branch")}${k("p", "copy path")}${k("t", "tmux window")}${this.opts.project === undefined ? "" : k("f", this.onlyProject ? "all" : "project only")}${k("R", "refresh")}${pane}${k("q", "quit")}`;
-    const pos = this.rows.length > 0 ? `${this.cursor + 1}/${this.rows.length} ` : "";
+      : ` ${k("j/k", "move")}${k("enter", "open")}${this.opts.project === undefined ? "" : k("h/l", "fold")}${this.paneShown() ? k("tab", "commits") : ""}${k("y", "copy branch")}${k("p", "copy path")}${k("t", "tmux window")}${this.opts.project === undefined ? "" : k("f", this.onlyProject ? "all" : "project only")}${k("R", "refresh")}${pane}${k("q", "quit")}`;
+    const pos = lines.length > 0 ? `${this.cursor + 1}/${lines.length} ` : "";
     const room = Math.max(1, width - pos.length - 2);
     const left = this.notice === null ? keys : ` ${this.notice.error ? C.del : C.add}${this.notice.text}`;
     const gap = Math.max(1, width - visibleWidth(left) - pos.length);
