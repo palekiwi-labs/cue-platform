@@ -69,9 +69,7 @@ export class ContextTreeView {
     private rows: () => number,
     private roots: TreeNode[],
     private header: (t: Theme) => string,
-  ) {
-    roots.forEach((_, i) => this.open.add(String(i)))
-  }
+  ) {}
 
   private visible(): Row[] {
     const out: Row[] = []
