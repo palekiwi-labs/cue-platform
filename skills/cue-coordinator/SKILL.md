@@ -33,6 +33,14 @@ does not obviously fit what you know, read the project before acting:
 - Recent logs of the project and of the children the message touches:
   `cue log list --context <address> --format md --limit 5`.
 
+- Open inbox notes, findings filed by other projects:
+  `cue list --context <project> --type note --filter "status=open"`
+  under `note/inbox/`.
+
+Triage each inbox note: fold it into a task (new or existing) and
+close the note naming that task, or close it as rejected with the
+reason. The finder does not decide placement; you do.
+
 Read on demand; do not dump the whole project into the conversation.
 Tell the operator briefly what you found when it shapes your answer.
 
@@ -51,6 +59,10 @@ For each message, decide where it belongs before working on it:
   not pull it into the project.
 
 When unsure between two places, ask with both options named.
+
+When work here uncovers something that belongs to another project,
+file it in that project's inbox (see cue-platform, Stay in scope)
+instead of creating tasks there.
 
 ## Keep the graph
 
