@@ -32,9 +32,9 @@ Waiting is by polling `status`; there is no completion event.
 
 Connection settings match the pi NATS extension: `CUE_NATS_URL` defaults to
 `nats://127.0.0.1:4222`; `CUE_NATS_JS_DOMAIN` defaults to `pale` (empty means
-no domain). NATS/JetStream must be reachable at daemon startup. Connection
-or heartbeat publication failure terminates the daemon; systemd restarts
-it. There is no direct-spawn fallback.
+no domain). The daemon waits for NATS at startup and reconnects without
+limit when the connection drops; a failed heartbeat is logged and retried
+on the next beat. There is no direct-spawn fallback.
 
 ## Agent roster
 
@@ -161,8 +161,9 @@ The JetStream KV bucket `supervisors`, key `supervisor`, mirrors a heartbeat
 `{ "v": 1, "updatedAt": 123, "api": "agent.supervisor.v1" }`, refreshed
 every 5 seconds with a 15-second bucket TTL. Callers should bound connection
 and KV reads, reject a missing or older-than-15-second heartbeat, then use
-a bounded request timeout. NATS no-responders is an immediate availability
-failure even if a recently stopped daemon's heartbeat has not expired.
+a bounded request timeout. The bundled client treats an unreachable NATS, a
+missing heartbeat and no-responders as unavailable and retries them for
+`CUE_SUPERVISOR_WAIT_MS` (default 30000; 0 fails at once) before giving up.
 Heartbeat is advisory, never proof of acceptance. Files are authoritative;
 no KV records are used for deduplication or run outcomes.
 
