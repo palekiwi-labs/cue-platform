@@ -483,6 +483,8 @@ test("project mode navigates repo groups like a file tree", () => {
   assert.deepEqual(opened, []);
   assert.match(screen(), /feat\/a/);
   view.handleInput("o");
+  assert.match(screen(), /feat\/a/);
+  view.handleInput("\r");
   assert.doesNotMatch(screen(), /feat\/a/);
   view.handleInput("\x1b[C");
   assert.match(screen(), /feat\/a/);
@@ -490,10 +492,14 @@ test("project mode navigates repo groups like a file tree", () => {
   assert.equal(view.selected()?.path, "/w/gears");
   view.handleInput("j");
   view.handleInput("l");
+  assert.deepEqual(opened, []);
+  view.handleInput("\r");
   assert.deepEqual(opened, ["/w/a"]);
   view.handleInput("h");
+  assert.equal(view.selected()?.path, "/w/a");
+  view.handleInput("\x1b[D");
   assert.equal(view.selected(), undefined);
-  view.handleInput("l");
+  view.handleInput("\x1b[C");
   assert.equal(view.selected()?.path, "/w/gears");
   const lines = view.render(200).map(stripTerminalSequences);
   const col = (name: string): number => {

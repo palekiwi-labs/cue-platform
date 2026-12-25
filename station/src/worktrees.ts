@@ -344,8 +344,7 @@ export class WorktreesView implements Component {
         this.notice = { text: `copied ${c.sha}`, error: false };
         return;
       }
-      case "\r":
-      case "o": {
+      case "\r": {
         const row = this.selected();
         const c = commits[this.commitCursor];
         if (row !== undefined && c !== undefined) this.opts.onOpenCommit?.(row, c.sha);
@@ -471,22 +470,13 @@ export class WorktreesView implements Component {
           return `opened tmux window ${rowLabel(row)}`;
         });
         return;
-      case "h":
       case "\x1b[D":
         if (this.opts.project !== undefined) this.fold();
         return;
       case "\x1b[C":
         if (this.opts.project !== undefined) this.unfold();
         return;
-      case "l": {
-        if (this.opts.project === undefined) return;
-        const row = this.selected();
-        if (row === undefined) this.unfold();
-        else this.opts.onOpen(row);
-        return;
-      }
-      case "\r":
-      case "o": {
+      case "\r": {
         const row = this.selected();
         if (row === undefined) this.toggle();
         else this.opts.onOpen(row);
@@ -576,7 +566,7 @@ export class WorktreesView implements Component {
     const pane = this.opts.commits === undefined ? "" : k("C", this.commitsPane ? "hide commits" : "commits");
     const keys = this.paneFocus && this.paneShown()
       ? ` ${k("j/k", "commit")}${k("enter", "show")}${k("y", "copy hash")}${pane}${k("tab/esc", "back")}`
-      : ` ${k("j/k", "move")}${k("enter", "open")}${this.opts.project === undefined ? "" : k("h/l", "fold")}${this.paneShown() ? k("tab", "commits") : ""}${k("y", "copy branch")}${k("p", "copy path")}${k("t", "tmux window")}${this.opts.project === undefined ? "" : k("f", this.onlyProject ? "all" : "project only")}${k("R", "refresh")}${pane}${k("q", "quit")}`;
+      : ` ${k("j/k", "move")}${k("enter", "open")}${this.opts.project === undefined ? "" : k("←/→", "fold")}${this.paneShown() ? k("tab", "commits") : ""}${k("y", "copy branch")}${k("p", "copy path")}${k("t", "tmux window")}${this.opts.project === undefined ? "" : k("f", this.onlyProject ? "all" : "project only")}${k("R", "refresh")}${pane}${k("q", "quit")}`;
     const pos = lines.length > 0 ? `${this.cursor + 1}/${lines.length} ` : "";
     const room = Math.max(1, width - pos.length - 2);
     const left = this.notice === null ? keys : ` ${this.notice.error ? C.del : C.add}${this.notice.text}`;
