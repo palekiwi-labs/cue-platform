@@ -36,6 +36,7 @@ import { ContextPicker, type PickerResult } from "./context-picker"
 import { type PrDetail, PreviewCache, prKey } from "./preview"
 import type { Kb, SessionLike, Target, Theme } from "./ui"
 import type { ContextRow } from "../browser/model"
+import { CursorShape } from "../../lib/tui/cursor-shape"
 
 export interface Loaded {
   prs: Pr[]
@@ -218,6 +219,7 @@ export class PrBrowser implements Component {
   private unwatch?: () => void
   private checking = false
   private outdated = new Set<View>()
+  private cursor: CursorShape
   private previewChanged = () => {
     if (!this.closed) this.tui.requestRender()
   }
@@ -229,6 +231,7 @@ export class PrBrowser implements Component {
     protected deps: PrDeps,
     protected done: () => void,
   ) {
+    this.cursor = new CursorShape(tui)
     this.view = deps.view
     this.target = deps.sessions?.target
     this.input.focused = true
@@ -243,6 +246,7 @@ export class PrBrowser implements Component {
   }
 
   dispose(): void {
+    this.cursor.release()
     this.closed = true
     this.unwatch?.()
     this.unwatch = undefined
@@ -808,6 +812,7 @@ export class PrBrowser implements Component {
   }
 
   render(width: number): string[] {
+    if (!this.closed) this.cursor.set(!this.confirming)
     if (this.picker) return this.picker.render(width)
     this.width = width
     const t = this.theme
