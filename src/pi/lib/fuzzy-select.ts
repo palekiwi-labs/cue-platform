@@ -1,5 +1,6 @@
 import type { ExtensionUIContext } from "@earendil-works/pi-coding-agent"
 import { DynamicBorder } from "@earendil-works/pi-coding-agent"
+import { CursorShape } from "../../lib/tui/cursor-shape"
 import {
   Container,
   fuzzyFilter,
@@ -78,7 +79,12 @@ export async function fuzzySelect(
     ...picks.map((p) => (p.label ?? p.text ?? p.value).length),
   )
 
-  const picked = await ui.custom<Picked | null>((tui, theme, kb, done) => {
+  const picked = await ui.custom<Picked | null>((tui, theme, kb, close) => {
+    const cursor = new CursorShape(tui)
+    const done = (result: Picked | null) => {
+      cursor.release()
+      close(result)
+    }
     const listTheme = {
       selectedPrefix: (t: string) => theme.fg("accent", t),
       selectedText: (t: string) => theme.fg("accent", t),
@@ -141,7 +147,10 @@ export async function fuzzySelect(
     ] as const
 
     return {
-      render: (width: number) => container.render(width),
+      render: (width: number) => {
+        cursor.set(true)
+        return container.render(width)
+      },
       invalidate: () => container.invalidate(),
       handleInput(data: string) {
         if (opts.altHint && matchesKey(data, ALT_SUBMIT_KEY)) {
