@@ -753,6 +753,11 @@ export class TurnReader implements Component {
     return this.prompt !== undefined
   }
 
+  /** Whether text is being typed: a comment, the note or an artifact filename. */
+  typing(): boolean {
+    return this.composer !== undefined || this.prompt?.step === "name"
+  }
+
   /**
    * Open the artifact prompt on the focused chunk, turning focus on first if
    * needed: pick a type, then enter a filename in `input`.

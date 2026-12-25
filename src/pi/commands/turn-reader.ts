@@ -46,6 +46,7 @@ import type { SpeakResult, Speech } from "../speech"
 import { dropBackdrop, releaseBackdrop, showBackdrop } from "../lib/backdrop"
 import { currentWorkdir } from "../lib/session-workdir"
 import { registerMainViewKey } from "../lib/main-view-keys"
+import { CursorShape } from "../../lib/tui/cursor-shape"
 
 /** Reader key that speaks the focused chunk in focus mode, else the displayed text. */
 export const READER_SPEAK_KEY = "s"
@@ -216,6 +217,7 @@ export async function openTurnReader(
   await ctx.ui.custom<void>(
     (tui, theme, kb, done) => {
       const backdrop = showBackdrop(tui)
+      const cursor = new CursorShape(tui)
       const reader = new TurnReader(
         theme, getMarkdownTheme(), messages(), () => tui.terminal.rows, running, !!speaker, comments(),
         position(),
@@ -244,6 +246,7 @@ export async function openTurnReader(
       }
       const editorTheme = { borderColor: (s: string) => theme.fg("border", s), selectList: getSelectListTheme() }
       const close = () => {
+        cursor.release()
         remember()
         releaseBackdrop(backdrop, false)
         done()
@@ -251,6 +254,7 @@ export async function openTurnReader(
       let editing = false
       const openInEditor = async () => {
         editing = true
+        cursor.release()
         tui.stop()
         let outcome: EditOutcome
         try {
@@ -273,6 +277,7 @@ export async function openTurnReader(
       }
       const createArtifact = async (request: ArtifactRequest, context: string) => {
         editing = true
+        cursor.release()
         tui.stop()
         let outcome: EditOutcome
         try {
@@ -299,9 +304,13 @@ export async function openTurnReader(
         tui.requestRender(true)
       }
       return {
-        render: (width) => reader.render(width),
+        render: (width) => {
+          if (!editing) cursor.set(reader.typing())
+          return reader.render(width)
+        },
         invalidate: () => reader.invalidate(),
         dispose: () => {
+          cursor.release()
           reader.cancelComment()
           reader.closePrompt()
         },
