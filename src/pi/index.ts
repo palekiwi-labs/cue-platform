@@ -23,6 +23,7 @@ import { registerConfig } from "./lib/config"
 import { thresholdsOf } from "./lib/session-thresholds"
 import { registerTmuxLevel } from "./tmux-level"
 import { registerFooter } from "./footer"
+import { registerModalEditor } from "./modal-editor"
 import { registerWelcomeHeader } from "./header"
 import { registerSessionLabel } from "./session-label"
 import { registerSessionEnv } from "./session-env"
@@ -83,6 +84,7 @@ export default function cuePlatform(pi: ExtensionAPI): void {
   registerFooter(pi, thresholdsOf)
   registerTmuxLevel(pi, thresholdsOf)
   registerWelcomeHeader(pi)
+  registerModalEditor(pi)
   registerCueSkillInjection(pi)
   registerInjectionRenderer(pi)
   registerResponseStyle(pi)
