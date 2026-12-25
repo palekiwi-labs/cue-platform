@@ -1,6 +1,26 @@
 import type { Theme } from "@earendil-works/pi-coding-agent"
 import { truncateToWidth, visibleWidth, wrapTextWithAnsi } from "@earendil-works/pi-tui"
-import type { Mark, TreeNode } from "./model"
+import type { Kind, Mark, TreeNode } from "./model"
+
+type Color = Parameters<Theme["fg"]>[0]
+
+const KIND_WIDTH = 10
+
+const KIND_COLOR: Record<Kind, Color> = {
+  group: "accent",
+  section: "accent",
+  tag: "muted",
+  text: "muted",
+  tool: "warning",
+  file: "success",
+  skill: "success",
+  user: "accent",
+  assistant: "success",
+  result: "muted",
+  patch: "warning",
+  thinking: "dim",
+  call: "warning",
+}
 
 type Row = { node: TreeNode; depth: number; path: string }
 
@@ -110,13 +130,18 @@ export class ContextTreeView {
   private line(row: Row, selected: boolean, width: number): string {
     const t = this.theme
     const { node, depth, path } = row
-    const icon = node.children?.length ? (this.open.has(path) ? "v " : "> ") : "  "
+    const hasKids = !!node.children?.length
+    const fold = hasKids ? t.fg("dim", this.open.has(path) ? "▾ " : "▸ ") : "  "
     const marks = (node.marks ?? []).map((m) => t.fg(MARK_COLOR[m], `[${m}]`)).join(" ")
-    const left = `${"  ".repeat(depth)}${icon}${node.label}${marks ? " " + marks : ""}`
-    const right = t.fg("dim", fmt(node.tokens).padStart(7))
-    const room = width - visibleWidth(right) - 1
-    const text = truncateToWidth(left, room, "...", true)
-    const out = `${text} ${right}`
+    const count = hasKids ? " " + t.fg("dim", String(node.children!.length)) : ""
+    const name = depth === 0
+      ? t.fg("accent", t.bold(node.label)) + count
+      : t.fg(KIND_COLOR[node.kind], node.kind.padEnd(KIND_WIDTH)) + node.label + count
+    const left = `${"  ".repeat(depth)}${fold}${name}${marks ? " " + marks : ""}`
+    const tok = fmt(node.tokens) + (node.counted === false ? " in prompt" : "")
+    const right = t.fg(node.counted === false ? "dim" : "muted", tok)
+    const cut = truncateToWidth(left, Math.max(1, width - visibleWidth(right) - 1), "…")
+    const out = cut + " ".repeat(Math.max(1, width - visibleWidth(cut) - visibleWidth(right))) + right
     return selected ? t.bg("selectedBg", out) : out
   }
 
@@ -133,10 +158,10 @@ export class ContextTreeView {
       const pad = Array(Math.max(0, body - shown.length)).fill("")
       return [
         truncateToWidth(t.fg("accent", t.bold(`${r.node.label}  ${fmt(r.node.tokens)} tok`)), width),
-        t.fg("dim", "-".repeat(width)),
+        t.fg("border", "─".repeat(width)),
         ...shown.map((l) => truncateToWidth(l, width)),
         ...pad,
-        t.fg("dim", "-".repeat(width)),
+        t.fg("border", "─".repeat(width)),
         t.fg("dim", truncateToWidth(`lines ${r.top + 1}-${r.top + shown.length}/${r.lines.length}  j/k scroll  space/b page  q back`, width)),
       ]
     }
@@ -147,10 +172,10 @@ export class ContextTreeView {
     const pad = Array(Math.max(0, body - shown.length)).fill("")
     return [
       truncateToWidth(t.fg("accent", t.bold(this.header)), width),
-      t.fg("dim", "-".repeat(width)),
+      t.fg("border", "─".repeat(width)),
       ...shown,
       ...pad,
-      t.fg("dim", "-".repeat(width)),
+      t.fg("border", "─".repeat(width)),
       t.fg("dim", truncateToWidth("j/k move  l/h open/close  enter read  space fold  q close", width)),
     ]
   }

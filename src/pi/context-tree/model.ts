@@ -2,8 +2,12 @@ import { countTokens } from "gpt-tokenizer"
 
 export type Mark = "injected" | "patched" | "changed" | "new"
 
+export type Kind = "group" | "section" | "tag" | "text" | "tool" | "file" | "skill" | "user" | "assistant" | "result" | "patch" | "thinking" | "call"
+
 export interface TreeNode {
+  kind: Kind
   label: string
+  counted?: false
   tokens: number
   content?: string
   marks?: Mark[]
@@ -28,6 +32,8 @@ export interface Capture {
 }
 
 export interface Extras {
+  /** Rendered prompt replayed from the transcript, and the prompt the turn actually used. */
+  prompt?: { rendered: string; effective: string }
   skills?: { name: string; filePath?: string; description?: string }[]
   contextFiles?: { path: string; content?: string }[]
 }
@@ -36,13 +42,13 @@ export function tokens(text: string): number {
   return text === "" ? 0 : countTokens(text)
 }
 
-function leaf(label: string, content: string, marks?: Mark[]): TreeNode {
-  return { label, tokens: tokens(content), content, ...(marks?.length ? { marks } : {}) }
+function leaf(kind: Kind, label: string, content: string, marks?: Mark[]): TreeNode {
+  return { kind, label, tokens: tokens(content), content, ...(marks?.length ? { marks } : {}) }
 }
 
-function branch(label: string, children: TreeNode[], marks?: Mark[]): TreeNode {
-  const total = children.reduce((n, c) => n + c.tokens, 0)
-  return { label, tokens: total, children, ...(marks?.length ? { marks } : {}) }
+function branch(kind: Kind, label: string, children: TreeNode[], marks?: Mark[]): TreeNode {
+  const total = children.reduce((n, c) => n + (c.counted === false ? 0 : c.tokens), 0)
+  return { kind, label, tokens: total, children, ...(marks?.length ? { marks } : {}) }
 }
 
 function textOf(content: unknown): string {
@@ -81,16 +87,17 @@ export function splitTagged(text: string): { name: string; text: string }[] {
   return out
 }
 
-function taggedNode(label: string, text: string, marks?: Mark[]): TreeNode {
+function taggedNode(kind: Kind, label: string, text: string, marks?: Mark[]): TreeNode {
   const parts = splitTagged(text)
-  if (parts.length <= 1) return leaf(label, text, marks)
-  const node = branch(label, parts.map((p) => leaf(p.name === "text" ? "text" : `<${p.name}>`, p.text)), marks)
+  if (parts.length <= 1) return leaf(kind, label, text, marks)
+  const kids = parts.map((p) => (p.name === "text" ? leaf("text", "text", p.text) : leaf("tag", `<${p.name}>`, p.text)))
+  const node = branch(kind, label, kids, marks)
   return { ...node, tokens: tokens(text), content: text }
 }
 
 function toolNode(t: { name: string; description?: string; parameters?: unknown }): TreeNode {
   const body = `${t.description ?? ""}\n\n${JSON.stringify(t.parameters ?? {}, null, 2)}`
-  return leaf(t.name, body)
+  return leaf("tool", t.name, body)
 }
 
 function isInjected(m: WireMessage, text: string): boolean {
@@ -100,31 +107,31 @@ function isInjected(m: WireMessage, text: string): boolean {
 
 function messageNode(m: WireMessage, index: number, fresh: boolean): TreeNode {
   const marks: Mark[] = fresh ? ["new"] : []
-  const head = `#${index} ${m.role}`
+  const head = `#${index}`
   if (m.role === "system") {
     const kids: TreeNode[] = []
     const base = textOf(m.content)
-    if (base) kids.push(leaf("content", base))
+    if (base) kids.push(leaf("text", "content", base))
     for (const [name, value] of Object.entries(m.sections ?? {})) {
-      kids.push(value === null ? leaf(`${name} (removed)`, "") : leaf(name, value))
+      kids.push(value === null ? leaf("section", `${name} (removed)`, "") : leaf("section", name, value))
     }
-    for (const t of m.toolsAdded ?? []) kids.push({ ...toolNode(t), label: `+tool ${t.name}` })
-    for (const t of m.toolsRemoved ?? []) kids.push(leaf(`-tool ${t.name}`, ""))
-    return branch(`${head} patch`, kids, marks)
+    for (const t of m.toolsAdded ?? []) kids.push({ ...toolNode(t), label: `+${t.name}` })
+    for (const t of m.toolsRemoved ?? []) kids.push(leaf("tool", `-${t.name}`, ""))
+    return branch("patch", head, kids, marks)
   }
   if (m.role === "assistant" && Array.isArray(m.content)) {
     const kids = (m.content as Block[]).map((b) => {
-      if (b.type === "text") return leaf("text", String(b.text ?? ""))
-      if (b.type === "thinking") return leaf("thinking", String(b.thinking ?? ""))
-      if (b.type === "toolCall") return leaf(`call ${String(b.name)}`, JSON.stringify(b.arguments ?? {}, null, 2))
-      return leaf(b.type, JSON.stringify(b, null, 2))
+      if (b.type === "text") return leaf("text", "text", String(b.text ?? ""))
+      if (b.type === "thinking") return leaf("thinking", "thinking", String(b.thinking ?? ""))
+      if (b.type === "toolCall") return leaf("call", String(b.name), JSON.stringify(b.arguments ?? {}, null, 2))
+      return leaf("text", b.type, JSON.stringify(b, null, 2))
     })
-    return branch(head, kids, marks)
+    return branch("assistant", head, kids, marks)
   }
   const text = textOf(m.content)
-  if (m.role === "toolResult") return leaf(`${head} ${m.toolName ?? ""}`.trim(), text, marks)
+  if (m.role === "toolResult") return leaf("result", `${head} ${m.toolName ?? ""}`.trim(), text, marks)
   if (isInjected(m, text)) marks.push("injected")
-  return taggedNode(head, text, marks)
+  return taggedNode("user", head, text, marks)
 }
 
 /** Final value of every section after replaying later system patches, with the patching indices. */
@@ -154,6 +161,13 @@ function currentTools(messages: WireMessage[]): NonNullable<WireMessage["toolsAd
   return [...tools.values()]
 }
 
+/** The prompt text replayed from the transcript's system messages, before per-turn additions. */
+export function renderedPrompt(messages: WireMessage[]): string {
+  const base = messages.filter((m) => m.role === "system").map((m) => textOf(m.content))
+  const sections = [...replaySections(messages).values()].map((s) => s.text)
+  return [...base, ...sections].filter((p) => p.length > 0).join("\n\n")
+}
+
 /** Build the tree of one request; `previous` marks what changed since the last captured request. */
 export function buildTree(capture: Capture, previous?: Capture, extras: Extras = {}): TreeNode[] {
   const msgs = capture.messages
@@ -162,31 +176,37 @@ export function buildTree(capture: Capture, previous?: Capture, extras: Extras =
 
   const systemKids: TreeNode[] = []
   const base = lead ? textOf(lead.content) : ""
-  if (base) systemKids.push(taggedNode("base prompt", base))
+  if (base) systemKids.push(taggedNode("section", "base prompt", base))
   for (const [name, s] of replaySections(msgs)) {
     const marks: Mark[] = []
     if (s.patchedAt.length) marks.push("patched")
     if (prevSections && prevSections.get(name)?.text !== s.text) marks.push("changed")
     const label = s.patchedAt.length ? `${name} (patched at #${s.patchedAt.join(", #")})` : name
-    systemKids.push(taggedNode(label, s.text, marks))
+    systemKids.push(taggedNode("section", label, s.text, marks))
   }
-  const tree: TreeNode[] = [branch("system prompt", systemKids)]
+  const p = extras.prompt
+  if (p && p.effective !== p.rendered) {
+    if (p.effective.startsWith(p.rendered)) {
+      systemKids.push(taggedNode("section", "turn additions", p.effective.slice(p.rendered.length).replace(/^\n+/, ""), ["injected"]))
+    } else {
+      systemKids.push(taggedNode("section", "effective prompt (rewritten)", p.effective, ["changed"]))
+    }
+  }
+  const tree: TreeNode[] = [branch("group", "system prompt", systemKids)]
 
-  tree.push(branch(`tools (${currentTools(msgs).length})`, currentTools(msgs).map(toolNode)))
+  tree.push(branch("group", "tools", currentTools(msgs).map(toolNode)))
 
   if (extras.contextFiles?.length) {
-    tree.push({
-      ...branch("context files (in system prompt)", extras.contextFiles.map((f) => leaf(f.path, f.content ?? ""))),
-      tokens: 0,
-    })
+    const files = extras.contextFiles.map((f) => leaf("file", f.path, f.content ?? ""))
+    tree.push({ ...branch("group", "context files", files), tokens: files.reduce((n, f) => n + f.tokens, 0), counted: false })
   }
   if (extras.skills?.length) {
-    const skills = extras.skills.map((s) => leaf(s.name, `${s.description ?? ""}\n\n${s.filePath ?? ""}`.trim()))
-    tree.push({ ...branch(`skills (${skills.length}, in system prompt)`, skills), tokens: 0 })
+    const skills = extras.skills.map((s) => leaf("skill", s.name, `${s.description ?? ""}\n\n${s.filePath ?? ""}`.trim()))
+    tree.push({ ...branch("group", "skills", skills), tokens: skills.reduce((n, f) => n + f.tokens, 0), counted: false })
   }
 
   const prevCount = previous?.messages.length ?? msgs.length
   const rest = msgs.map((m, i) => ({ m, i })).filter(({ i }) => !(i === 0 && lead))
-  tree.push(branch(`messages (${rest.length})`, rest.map(({ m, i }) => messageNode(m, i, !!previous && i >= prevCount))))
+  tree.push(branch("group", "messages", rest.map(({ m, i }) => messageNode(m, i, !!previous && i >= prevCount))))
   return tree
 }

@@ -1,5 +1,5 @@
 import { describe, expect, test } from "bun:test"
-import { buildTree, splitTagged, type WireMessage } from "./model"
+import { buildTree, renderedPrompt, splitTagged, type WireMessage } from "./model"
 
 const lead: WireMessage = {
   role: "system",
@@ -28,12 +28,13 @@ describe("buildTree", () => {
     expect(system!.children!.map((c) => c.label)).toEqual(["base prompt", "skills", "cwd (patched at #3)"])
     expect(system!.children![2]!.content).toBe("<cwd>\n/y\n</cwd>")
     expect(system!.children![2]!.marks).toEqual(["patched"])
-    expect(tools!.label).toBe("tools (1)")
+    expect(tools!.children!.map((c) => c.label)).toEqual(["read"])
     const kids = messagesNode!.children!
-    expect(kids.map((k) => k.label)).toEqual(["#1 user", "#2 user", "#3 system patch", "#4 assistant"])
+    expect(kids.map((k) => k.label)).toEqual(["#1", "#2", "#3", "#4"])
     expect(kids[0]!.marks).toEqual(["injected"])
     expect(kids[1]!.marks).toBeUndefined()
-    expect(kids[3]!.children!.map((c) => c.label)).toEqual(["text", "call read"])
+    expect(kids.map((k) => k.kind)).toEqual(["user", "user", "patch", "assistant"])
+    expect(kids[3]!.children!.map((c) => c.label)).toEqual(["text", "read"])
   })
 
   test("marks changed sections and new messages against the previous request", () => {
@@ -43,5 +44,18 @@ describe("buildTree", () => {
     const [system, , messagesNode] = buildTree(now, prev)
     expect(system!.children!.find((c) => c.label === "cwd")!.marks).toEqual(["changed"])
     expect(messagesNode!.children!.map((c) => c.marks)).toEqual([undefined, ["new"]])
+  })
+})
+
+describe("turn additions", () => {
+  test("shows prompt text appended for the turn as an injected section", () => {
+    const messages = [lead]
+    const rendered = renderedPrompt(messages)
+    const effective = `${rendered}\n\n<cue-session-state>\nactive task: none\n</cue-session-state>`
+    const [system] = buildTree({ at: 0, messages }, undefined, { prompt: { rendered, effective } })
+    const added = system!.children!.at(-1)!
+    expect(added.label).toBe("turn additions")
+    expect(added.marks).toEqual(["injected"])
+    expect(added.content).toBe("<cue-session-state>\nactive task: none\n</cue-session-state>")
   })
 })

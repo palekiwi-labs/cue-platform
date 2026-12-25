@@ -1,18 +1,28 @@
-import type { ExtensionAPI, ExtensionCommandContext } from "@earendil-works/pi-coding-agent"
+import { buildSessionContext, convertToLlm, type ExtensionAPI, type ExtensionCommandContext } from "@earendil-works/pi-coding-agent"
 import { matchesKey } from "@earendil-works/pi-tui"
-import { buildTree, type Capture, type Extras, type WireMessage } from "../context-tree/model"
+import { buildTree, renderedPrompt, type Capture, type Extras, type WireMessage } from "../context-tree/model"
 import { ContextTreeView } from "../context-tree/view"
 
 let last: Capture | undefined
 let previous: Capture | undefined
+let turnPrompt: string | undefined
 
 function snapshot(messages: readonly unknown[]): WireMessage[] {
   return JSON.parse(JSON.stringify(messages)) as WireMessage[]
 }
 
-function extrasOf(ctx: ExtensionCommandContext): Extras {
+function fromSession(ctx: ExtensionCommandContext): Capture {
+  const session = buildSessionContext(ctx.sessionManager.getEntries(), ctx.sessionManager.getLeafId())
+  const messages = snapshot(convertToLlm(session.messages))
+  if (messages[0]?.role !== "system") messages.unshift({ role: "system", content: ctx.getSystemPrompt() })
+  return { at: Date.now(), messages }
+}
+
+function extrasOf(ctx: ExtensionCommandContext, capture: Capture): Extras {
   const options = ctx.getSystemPromptOptions() as Extras
-  return { skills: options.skills, contextFiles: options.contextFiles }
+  const effective = turnPrompt ?? ctx.getSystemPrompt()
+  const prompt = { rendered: renderedPrompt(capture.messages), effective }
+  return { skills: options.skills, contextFiles: options.contextFiles, prompt }
 }
 
 /** Register `/context-tree` and the hook capturing every request sent to the model. */
@@ -20,6 +30,10 @@ export function registerContextTree(pi: ExtensionAPI): void {
   pi.on("session_start", () => {
     last = undefined
     previous = undefined
+    turnPrompt = undefined
+  })
+  pi.on("before_agent_start", (event) => {
+    turnPrompt = event.systemPrompt
   })
   pi.on("context_with_system", (event) => {
     previous = last
@@ -29,10 +43,10 @@ export function registerContextTree(pi: ExtensionAPI): void {
     description: "Show the context of the last model request as a tree",
     handler: async (_args, ctx) => {
       if (!ctx.hasUI) return
-      const capture: Capture = last ?? { at: Date.now(), messages: [{ role: "system", content: ctx.getSystemPrompt() }] }
-      const roots = buildTree(capture, last ? previous : undefined, extrasOf(ctx))
-      const total = roots.reduce((n, r) => n + r.tokens, 0)
-      const when = last ? `last request ${new Date(capture.at).toLocaleTimeString()}` : "no request yet: live system prompt only"
+      const capture: Capture = last ?? fromSession(ctx)
+      const roots = buildTree(capture, last ? previous : undefined, extrasOf(ctx, capture))
+      const total = roots.reduce((n, r) => n + (r.counted === false ? 0 : r.tokens), 0)
+      const when = last ? `last request ${new Date(capture.at).toLocaleTimeString()}` : "rebuilt from session (no request captured since load)"
       const header = `context tree  ${when}  ~${total} tok`
       await ctx.ui.custom<void>(
         (tui, theme, kb, done) => {
