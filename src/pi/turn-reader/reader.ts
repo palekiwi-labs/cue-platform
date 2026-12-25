@@ -118,6 +118,11 @@ export const NEXT_HEADING_KEY = "ctrl+down"
 export const PREV_TURN_KEY = "left"
 /** Reader key that shows the next turn of the session branch. */
 export const NEXT_TURN_KEY = "right"
+/** Reader key that switches between the agent's messages and the user's message of the turn. */
+export const VIEW_KEY = "tab"
+
+/** What the reader shows of a turn: the agent's messages, or the read-only user message. */
+export type ReaderView = "agent" | "user"
 
 /** Where the displayed turn sits among the turns the reader can show. */
 export interface TurnPosition {
@@ -236,6 +241,7 @@ export class TurnReader implements Component {
   private flash = ""
   private questions?: ViewSpot
   private followed?: { spot: ViewSpot; links: string[]; at: number }
+  private view: ReaderView = "agent"
 
   constructor(
     private theme: ReaderTheme,
@@ -255,10 +261,18 @@ export class TurnReader implements Component {
   /**
    * Show another turn with its own comments, keeping the last or all
    * messages mode and whether focus is on. The view starts over at the top,
-   * on the first chunk. Ignored while composing.
+   * on the first chunk. `view` says whose messages they are; the user view
+   * is read-only. Ignored while composing.
    */
-  showTurn(messages: readonly string[], comments: TurnComments, position: TurnPosition, running = false): boolean {
+  showTurn(
+    messages: readonly string[],
+    comments: TurnComments,
+    position: TurnPosition,
+    running = false,
+    view: ReaderView = "agent",
+  ): boolean {
     if (this.composer) return false
+    this.view = view
     this.messages = messages
     this.comments = comments
     this.position = position
@@ -288,6 +302,11 @@ export class TurnReader implements Component {
     this.cache = undefined
   }
 
+  /** Whether the read-only user message is shown instead of the agent's messages. */
+  userView(): boolean {
+    return this.view === "user"
+  }
+
   /** Whether the displayed turn is the latest turn of the session branch. */
   latest(): boolean {
     return this.position?.latest ?? true
@@ -304,7 +323,7 @@ export class TurnReader implements Component {
 
   /** Switch between the last message and all messages, if there is more than one; not in the questions view. */
   toggle(): void {
-    if (this.messages.length < 2 || this.questions) return
+    if (this.messages.length < 2 || this.questions || this.userView()) return
     this.all = !this.all
     this.pin = 0
     this.offset = 0
@@ -318,6 +337,7 @@ export class TurnReader implements Component {
 
   /** The number of questions in the last message's questions section, or 0 without one. */
   questionCount(): number {
+    if (this.userView()) return 0
     const last = this.messages.at(-1)
     return last === undefined ? 0 : (questionsSection(sourceChunks(last))?.count ?? 0)
   }
@@ -337,7 +357,7 @@ export class TurnReader implements Component {
    * composing.
    */
   toggleQuestions(): boolean {
-    if (this.composer) return false
+    if (this.composer || this.userView()) return false
     if (this.questions) {
       ;({ offset: this.offset, pin: this.pin, current: this.current } = this.questions)
       this.questions = undefined
@@ -404,7 +424,7 @@ export class TurnReader implements Component {
    * links. Reports the outcome in the footer; returns whether it moved.
    */
   follow(): boolean {
-    if (!this.cache || this.composer) return false
+    if (!this.cache || this.composer || this.userView()) return false
     if (!this.questions) {
       const f = this.followed
       if (!f || f.links.length < 2) {
@@ -548,6 +568,10 @@ export class TurnReader implements Component {
       push(noteLabel, -1, noteLabel)
       pushText(note.text)
     }
+    if (body.lines.length === 0) {
+      const empty = this.theme.fg("dim", this.userView() ? "empty message" : "no reply text")
+      push(empty, -1, empty)
+    }
     this.current = Math.min(this.current, Math.max(0, body.chunks.length - 1))
     this.cache = body
     return body
@@ -607,7 +631,7 @@ export class TurnReader implements Component {
    * outcome in the footer; returns whether a chunk was focused.
    */
   jumpComment(direction: 1 | -1): boolean {
-    if (!this.cache || this.composer) return false
+    if (!this.cache || this.composer || this.userView()) return false
     const { chunks } = this.body(this.cache.width)
     const marked = chunks.flatMap((c, i) => (c.note >= 0 ? [i] : []))
     const hidden = this.all && !this.questions ? 0 : this.comments.size - marked.length
@@ -703,7 +727,7 @@ export class TurnReader implements Component {
    * empty text deletes. Focus is left as it is.
    */
   note(editor: CommentEditor): boolean {
-    if (this.composer) return false
+    if (this.composer || this.userView()) return false
     editor.setText(this.comments.draft(TURN_NOTE))
     editor.focused = true
     editor.onSubmit = (text) => {
@@ -733,7 +757,7 @@ export class TurnReader implements Component {
    * needed: pick a type, then enter a filename in `input`.
    */
   artifact(input: PromptInput): boolean {
-    if (this.composer || this.prompt) return false
+    if (this.composer || this.prompt || this.userView()) return false
     if (!this.focus) this.toggleFocus()
     const chunk = this.cache?.chunks[this.current]
     if (!chunk) return false
@@ -800,6 +824,7 @@ export class TurnReader implements Component {
    * chunk, else its saved comment. Submitting saves; empty text deletes.
    */
   comment(editor: CommentEditor): boolean {
+    if (this.userView()) return false
     if (!this.focus) this.toggleFocus()
     const chunk = this.cache?.chunks[this.current]
     if (!chunk) return false
@@ -839,6 +864,7 @@ export class TurnReader implements Component {
 
   /** Delete the comment on the focused chunk. */
   deleteComment(): void {
+    if (this.userView()) return
     const chunk = this.focus ? this.cache?.chunks[this.current] : undefined
     if (chunk) this.comments.remove(chunk.key)
   }
@@ -894,9 +920,11 @@ export class TurnReader implements Component {
     while (shown.length < height) shown.push("")
 
     const n = this.messages.length
-    const mode = this.questions
+    const mode = this.userView()
+      ? "your message"
+      : this.questions
       ? "QUESTIONS"
-      : n === 1 ? "1 message" : this.all ? `all ${n} messages` : `last of ${n} messages`
+      : n === 0 ? "no reply text" : n === 1 ? "1 message" : this.all ? `all ${n} messages` : `last of ${n} messages`
     const chunk = this.focus && chunks.length > 0 ? ` · chunk ${this.current + 1}/${chunks.length}` : ""
     const count = this.comments.size
     const notes = (count > 0 ? ` · ${count} comment${count === 1 ? "" : "s"}` : "") +
@@ -960,6 +988,8 @@ export class TurnReader implements Component {
     const scrolls = position !== ""
     if (this.flash !== "" && !this.composer && !this.prompt) return ` ${truncateToWidth(this.flash, Math.max(1, width - 6), "…")} `
     const chunk = this.focus && (this.cache?.chunks.length ?? 0) > 0
+    const agent = !this.userView()
+    const commentable = chunk && agent
     const hints: [string, number][] = this.prompt
       ? this.prompt.step === "type"
         ? [["←→ type", 9], ["enter next", 9], ["esc cancel", 9]]
@@ -969,17 +999,18 @@ export class TurnReader implements Component {
       : [
           [position, 2],
           [turns ? "←→ turn" : "", 7],
-          [n > 1 && !this.questions ? `${MODE_KEY} ${this.all ? "last" : "all"}` : "", 4],
+          [`${VIEW_KEY} ${agent ? "you" : "agent"}`, 0.9],
+          [n > 1 && agent && !this.questions ? `${MODE_KEY} ${this.all ? "last" : "all"}` : "", 4],
           [this.questions ? `${QUESTIONS_KEY} full` : this.followed ? `${QUESTIONS_KEY} back` : this.questionCount() > 0 ? `${QUESTIONS_KEY} questions` : "", 7],
           [this.linkable() ? `${LINK_KEY} ${this.questions ? "link" : "next link"}` : "", 7],
-          [this.speakable ? (this.focus ? "s speak chunk" : "s speak") : "", 3],
+          [this.speakable && agent ? (this.focus ? "s speak chunk" : "s speak") : "", 3],
           [`${FOCUS_KEY} ${this.focus ? "unfocus" : "focus"}`, 9],
           [chunk ? `${COPY_KEY} copy` : "", 1],
-          [chunk ? `${COMMENT_KEY} comment` : "", 9],
-          [chunk ? `${ARTIFACT_KEY} artifact` : "", 0.9],
-          [this.focusedComment() ? `${DELETE_KEY} delete` : "", 9],
-          [`${NOTE_KEY} note`, 0.75],
-          [this.comments.size > 0 || this.comments.note() ? `${REPLY_KEY} reply` : "", 9],
+          [commentable ? `${COMMENT_KEY} comment` : "", 9],
+          [commentable ? `${ARTIFACT_KEY} artifact` : "", 0.9],
+          [agent && this.focusedComment() ? `${DELETE_KEY} delete` : "", 9],
+          [agent ? `${NOTE_KEY} note` : "", 0.75],
+          [agent && (this.comments.size > 0 || this.comments.note()) ? `${REPLY_KEY} reply` : "", 9],
           [chunk ? "↑↓ chunk" : scrolls ? "↑↓" : "", 5],
           [chunk ? `${TOP_KEY} top` : "", 1],
           [this.headingsInView() ? "ctrl+↑↓ heading" : "", 3],

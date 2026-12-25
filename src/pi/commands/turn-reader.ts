@@ -35,10 +35,12 @@ import {
   PREV_TURN_KEY,
   QUESTIONS_KEY,
   type ReaderSpot,
+  type ReaderView,
   readerWidth,
   REPLY_KEY,
   TOP_KEY,
   TurnReader,
+  VIEW_KEY,
 } from "../turn-reader/reader"
 import type { SpeakResult, Speech } from "../speech"
 import { dropBackdrop, releaseBackdrop, showBackdrop } from "../lib/backdrop"
@@ -198,28 +200,30 @@ export async function openTurnReader(
 ): Promise<void> {
   if (!ctx.hasUI) return
   const branch = ctx.sessionManager.getBranch() as Parameters<typeof branchTurns>[0]
-  const all = branchTurns(branch, live)
-  const turns = all.filter((t) => t.texts.length > 0)
+  const turns = branchTurns(branch, live)
   if (turns.length === 0) {
     dropBackdrop()
-    ctx.ui.notify("No assistant text in the session yet", "info")
+    ctx.ui.notify("No messages in the session yet", "info")
     return
   }
   const running = !ctx.isIdle()
-  let at = nearestTurn(turns, all, turnKey)
+  let at = nearestTurn(turns, turns, turnKey)
+  let view: ReaderView = "agent"
   const position = () => ({ index: at, total: turns.length, latest: turns[at]!.latest })
   const shown = () => turns[at]!
-  const comments = () => turnComments(shown().key)
+  const messages = () => (view === "agent" ? shown().texts : shown().prompt === "" ? [] : [shown().prompt])
+  const comments = () => (view === "agent" ? turnComments(shown().key) : new TurnComments())
+  const spotKey = () => (view === "agent" ? shown().key : `${shown().key}#user`)
   await ctx.ui.custom<void>(
     (tui, theme, kb, done) => {
       const backdrop = showBackdrop(tui)
       const reader = new TurnReader(
-        theme, getMarkdownTheme(), shown().texts, () => tui.terminal.rows, running, !!speaker, comments(),
+        theme, getMarkdownTheme(), messages(), () => tui.terminal.rows, running, !!speaker, comments(),
         position(),
       )
-      const remember = () => spots.set(shown().key, reader.spot())
+      const remember = () => spots.set(spotKey(), reader.spot())
       const recall = () => {
-        const spot = spots.get(shown().key)
+        const spot = spots.get(spotKey())
         if (spot) reader.restore(spot)
       }
       recall()
@@ -229,7 +233,14 @@ export async function openTurnReader(
         if (next >= turns.length) return reader.showFlash("already at the latest turn")
         remember()
         at = next
-        reader.showTurn(shown().texts, comments(), position(), running && shown().latest)
+        reader.showTurn(messages(), comments(), position(), running && shown().latest, view)
+        recall()
+      }
+      const switchView = () => {
+        if (reader.composing()) return
+        remember()
+        view = view === "agent" ? "user" : "agent"
+        reader.showTurn(messages(), comments(), position(), running && shown().latest, view)
         recall()
       }
       const editorTheme = { borderColor: (s: string) => theme.fg("border", s), selectList: getSelectListTheme() }
@@ -307,8 +318,9 @@ export async function openTurnReader(
             if (kb.matches(data, "tui.select.cancel")) reader.cancelComment()
             else reader.composeInput(data)
           }
+          else if (matchesKey(data, VIEW_KEY)) switchView()
           else if (matchesKey(data, EDITOR_KEY)) return void openInEditor()
-          else if (data === ARTIFACT_KEY) {
+          else if (data === ARTIFACT_KEY && !reader.userView()) {
             if (!currentContext(ctx.sessionManager.getBranch())) reader.showFlash("no linked cue context")
             else reader.artifact(new Input())
           }
@@ -344,7 +356,7 @@ export async function openTurnReader(
               })
             }
           }
-          else if (speaker && data === READER_SPEAK_KEY) {
+          else if (speaker && !reader.userView() && data === READER_SPEAK_KEY) {
             const notes = reader.focused() ? SPEAK_CHUNK_NOTES : reader.latest() ? SPEAK_NOTES : SPEAK_TURN_NOTES
             const [note, level] = notes[speaker.request(reader.spoken(), ctx)]
             ctx.ui.notify(note, level)

@@ -74,11 +74,19 @@ const turn = [
 ]
 
 describe("openTurnReader", () => {
-  test("notifies instead of opening when the session has no assistant text", async () => {
-    const { ctx, notes, events } = fakeCtx([turn[0]])
+  test("notifies instead of opening when the session has no messages", async () => {
+    const { ctx, notes, events } = fakeCtx([])
     await openTurnReader(ctx)
-    expect(notes).toEqual(["No assistant text in the session yet"])
+    expect(notes).toEqual(["No messages in the session yet"])
     expect(events).toEqual([])
+  })
+
+  test("opens on a user message without a reply", async () => {
+    const { ctx, notes, rendered } = fakeCtx([turn[0]])
+    await openTurnReader(ctx)
+    expect(notes).toEqual([])
+    expect(rendered()[0]).toContain(" latest turn · no reply text ")
+    expect(rendered().some((l) => l.includes("no reply text") && !l.includes("╭"))).toBe(true)
   })
 
   for (const [name, key] of [["q", "q"], ["escape", ESC]] as const) {
@@ -698,55 +706,56 @@ describe("turn navigation in the reader", () => {
   const foot = (f: string[] | undefined) => f?.at(-1) ?? ""
   const hasLine = (f: string[] | undefined, s: string) => f?.some((l) => l.includes(s)) ?? false
 
-  test("opens on the latest turn; left and right step through turns with text, stopping at either end", async () => {
+  test("opens on the latest turn; left and right step through every turn, stopping at either end", async () => {
     const { ctx, keys, frames, rendered, events } = fakeCtx(branch())
-    keys.push(LEFT, LEFT, RIGHT, RIGHT, "q")
+    keys.push(LEFT, LEFT, LEFT, RIGHT, RIGHT, RIGHT, "q")
     await openTurnReader(ctx)
-    expect(head(rendered())).toContain(" latest turn 2/2 · last of 2 messages ")
+    expect(head(rendered())).toContain(" latest turn 3/3 · last of 2 messages ")
     expect(hasLine(rendered(), "third b")).toBe(true)
     expect(foot(rendered())).toContain("←→ turn")
-    expect(head(frames[0])).toContain(" turn 1/2 · 1 message · chunk 1/2 ")
-    expect(hasLine(frames[0], "first one")).toBe(true)
-    expect(head(frames[1])).toContain(" turn 1/2 ")
-    expect(foot(frames[1])).toContain(" already at the first turn ")
-    expect(head(frames[2])).toContain(" latest turn 2/2 ")
-    expect(foot(frames[3])).toContain(" already at the latest turn ")
+    expect(head(frames[0])).toContain(" turn 2/3 · no reply text ")
+    expect(head(frames[1])).toContain(" turn 1/3 · 1 message · chunk 1/2 ")
+    expect(hasLine(frames[1], "first one")).toBe(true)
+    expect(foot(frames[2])).toContain(" already at the first turn ")
+    expect(head(frames[3])).toContain(" turn 2/3 ")
+    expect(head(frames[4])).toContain(" latest turn 3/3 ")
+    expect(foot(frames[5])).toContain(" already at the latest turn ")
     expect(events.filter((e) => e === "done")).toHaveLength(1)
   })
 
   test("the last or all messages mode is kept across turns", async () => {
     const { ctx, keys, frames } = fakeCtx(branch())
-    keys.push("A", LEFT, RIGHT, "q")
+    keys.push("A", LEFT, LEFT, RIGHT, RIGHT, "q")
     await openTurnReader(ctx)
     expect(head(frames[0])).toContain("all 2 messages")
-    expect(head(frames[1])).toContain("1 message")
-    expect(head(frames[2])).toContain("all 2 messages")
+    expect(head(frames[2])).toContain("1 message")
+    expect(head(frames[4])).toContain("all 2 messages")
   })
 
   test("comments stay with their turn across navigation and reopening", async () => {
     const b = branch()
     const { ctx, keys, frames } = fakeCtx(b)
-    keys.push("c", "n", ENTER, LEFT, "c", "o", ENTER, RIGHT, "q")
+    keys.push("c", "n", ENTER, LEFT, LEFT, "c", "o", ENTER, RIGHT, RIGHT, "q")
     await openTurnReader(ctx)
-    expect(head(frames[3])).toContain(" turn 1/2 ")
-    expect(head(frames[3])).not.toContain("comment")
-    expect(hasLine(frames[3], "┃ n")).toBe(false)
-    expect(hasLine(frames[6], "┃ o")).toBe(true)
-    expect(head(frames[7])).toContain(" latest turn 2/2 · last of 2 messages · chunk 1/1 · 1 c")
-    expect(hasLine(frames[7], "┃ n")).toBe(true)
-    expect(hasLine(frames[7], "┃ o")).toBe(false)
+    expect(head(frames[4])).toContain(" turn 1/3 ")
+    expect(head(frames[4])).not.toContain("comment")
+    expect(hasLine(frames[4], "┃ n")).toBe(false)
+    expect(hasLine(frames[7], "┃ o")).toBe(true)
+    expect(head(frames[9])).toContain(" latest turn 3/3 · last of 2 messages · chunk 1/1 · 1 c")
+    expect(hasLine(frames[9], "┃ n")).toBe(true)
+    expect(hasLine(frames[9], "┃ o")).toBe(false)
 
     const again = fakeCtx(b)
-    again.keys.push(LEFT, "q")
+    again.keys.push(LEFT, LEFT, "q")
     await openTurnReader(again.ctx)
     expect(hasLine(again.rendered(), "┃ n")).toBe(true)
-    expect(hasLine(again.frames[0], "┃ o")).toBe(true)
+    expect(hasLine(again.frames[1], "┃ o")).toBe(true)
   })
 
   test("enter inserts only the displayed turn's comments, keeping the other turn's drafts", async () => {
     const b = branch()
     const first = fakeCtx(b, true, "draft")
-    first.keys.push("c", "n", ENTER, LEFT, "c", "o", ENTER, ENTER)
+    first.keys.push("c", "n", ENTER, LEFT, LEFT, "c", "o", ENTER, ENTER)
     await openTurnReader(first.ctx)
     expect(first.editor.text).toBe("draft\n\n> first one\n\no")
     expect(first.events.at(-1)).toBe("done")
@@ -762,7 +771,7 @@ describe("turn navigation in the reader", () => {
     keys.push("c", "b", LEFT, "a", RIGHT, "c", ENTER, "q")
     await openTurnReader(ctx)
     const saved = frames.at(-2)!
-    expect(head(saved)).toContain(" latest turn 2/2 ")
+    expect(head(saved)).toContain(" latest turn 3/3 ")
     expect(hasLine(saved, "┃ abc")).toBe(true)
   })
 
@@ -782,27 +791,80 @@ describe("turn navigation in the reader", () => {
     const b = branch().slice(0, 5)
     handlers.message_start!({ message: { ...say("streaming"), timestamp: 42 } })
     const { ctx, keys, frames, rendered } = fakeCtx(b, false)
-    keys.push(LEFT, "q")
+    keys.push(LEFT, LEFT, "q")
     await openTurnReader(ctx)
     handlers.agent_end!()
-    expect(head(rendered())).toContain(" latest turn 2/2 · 1 message · chunk 1/1 · snapshot ")
+    expect(head(rendered())).toContain(" latest turn 3/3 · 1 message · chunk 1/1 · snapshot ")
     expect(hasLine(rendered(), "streaming")).toBe(true)
-    expect(hasLine(frames[0], "first one")).toBe(true)
+    expect(hasLine(frames[1], "first one")).toBe(true)
   })
 
-  test("without text in the latest turn the reader opens on the last turn with text", async () => {
+  test("without text in the latest turn the reader still opens on it", async () => {
     const { ctx, notes, rendered } = fakeCtx(branch().slice(0, 5))
     await openTurnReader(ctx)
     expect(notes).toEqual([])
-    expect(head(rendered())).toContain(" turn ")
-    expect(head(rendered())).not.toContain("latest turn")
-    expect(hasLine(rendered(), "first one")).toBe(true)
+    expect(head(rendered())).toContain(" latest turn 3/3 · no reply text ")
+    expect(hasLine(rendered(), "first one")).toBe(false)
+  })
+
+  test("tab switches to the user message and back, keeping each view's place", async () => {
+    const { ctx, keys, frames } = fakeCtx(branch())
+    keys.push("f", "\t", "\t", "q")
+    await openTurnReader(ctx)
+    expect(foot(frames[0])).toContain("tab you")
+    expect(head(frames[1])).toContain(" latest turn 3/3 · your message ")
+    expect(hasLine(frames[1], "q3")).toBe(true)
+    expect(hasLine(frames[1], "third b")).toBe(false)
+    expect(foot(frames[1])).toContain("tab agent")
+    expect(head(frames[2])).toContain(" latest turn 3/3 · last of 2 messages ")
+    expect(head(frames[2])).not.toContain("chunk")
+  })
+
+  test("the user view is kept across turns and shows a turn without a reply", async () => {
+    const { ctx, keys, frames } = fakeCtx(branch())
+    keys.push("\t", LEFT, LEFT, "\t", "q")
+    await openTurnReader(ctx)
+    expect(head(frames[1])).toContain(" turn 2/3 · your message ")
+    expect(hasLine(frames[1], "q2")).toBe(true)
+    expect(hasLine(frames[2], "q1")).toBe(true)
+    expect(hasLine(frames[3], "first one")).toBe(true)
+  })
+
+  test("the user view is read-only: no comments, note, reply, artifact, A, n or speech", async () => {
+    const { ctx, keys, frames, editor, events } = fakeCtx(branch(), true, "draft")
+    const requests: (readonly string[])[] = []
+    keys.push("\t", "c", "x", "i", "a", "A", "n", "d", READER_SPEAK_KEY, "\r", "q")
+    await openTurnReader(ctx, { request: (t: readonly string[]) => (requests.push(t), "sent" as SpeakResult) })
+    const user = frames.slice(1, -1)
+    expect(user.every((f) => head(f).includes("your message"))).toBe(true)
+    expect(user.some((f) => hasLine(f, "┃") || hasLine(f, "artifact type"))).toBe(false)
+    for (const hint of ["c comment", "i note", "a artifact", "A all", "s speak", "enter reply"]) {
+      expect(foot(frames[0])).not.toContain(hint)
+    }
+    expect(requests).toEqual([])
+    expect(editor.text).toBe("draft")
+    expect(events.filter((e) => e === "done")).toHaveLength(1)
+  })
+
+  test("comments on the agent view survive a trip through the user view", async () => {
+    const { ctx, keys, frames } = fakeCtx(branch())
+    keys.push("c", "n", ENTER, "\t", "\t", "q")
+    await openTurnReader(ctx)
+    expect(head(frames[3])).not.toContain("comment")
+    expect(hasLine(frames[4], "┃ n")).toBe(true)
+  })
+
+  test("tab goes to the comment editor while composing", async () => {
+    const { ctx, keys, frames } = fakeCtx(branch())
+    keys.push("c", "\t", ENTER, "q")
+    await openTurnReader(ctx)
+    expect(head(frames[1])).not.toContain("your message")
   })
 
   test("s on an earlier turn speaks it with focus off", async () => {
     const { ctx, keys, notes } = fakeCtx(branch())
     const requests: (readonly string[])[] = []
-    keys.push(LEFT, "f", READER_SPEAK_KEY, "q")
+    keys.push(LEFT, LEFT, "f", READER_SPEAK_KEY, "q")
     await openTurnReader(ctx, { request: (t: readonly string[]) => (requests.push(t), "sent" as SpeakResult) })
     expect(requests).toEqual([["first one\n\nfirst two"]])
     expect(notes).toEqual(["Speaking the turn"])
