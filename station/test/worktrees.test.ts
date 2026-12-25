@@ -7,7 +7,7 @@ import { join } from "node:path";
 import { test } from "node:test";
 import { groupByRepo, inProject, rowLabel, rowTag, sortByLastCommit, type WorktreeRow, WorktreesView, worktreeCommits, worktreeRows } from "../src/worktrees.js";
 import { C } from "../src/changes.js";
-import { listWorktrees, openTmuxWindow, parseWorktrees } from "../src/worktrees-source.js";
+import { listWorktrees, openTmuxWindow, parseWorktrees, pullWorktree } from "../src/worktrees-source.js";
 
 const PORCELAIN = `worktree /home/pl/code/acme/widgets
 HEAD 1111111111111111111111111111111111111111
@@ -202,7 +202,7 @@ test("the view keeps the selected worktree across a refresh and opens it on ente
   });
   view.setRows(rows);
   view.handleInput("j");
-  view.handleInput("R");
+  view.handleInput("r");
   assert.equal(refreshes, 1);
   assert.equal(view.selected()?.path, "/w");
   view.handleInput("\r");
@@ -250,7 +250,7 @@ test("render aligns columns, colours the root branch green and omits paths and z
   assert.equal(featX.trimEnd().length, longer.trimEnd().length);
   assert.equal(featX.indexOf("↑1") + 2, longer.indexOf("↑12") + 3);
   assert.equal(root.indexOf("dev"), featX.indexOf("master"));
-  assert.match(text, /j\/k move\s+enter open\s+y copy branch\s+p copy path\s+t tmux window\s+R refresh\s+q quit/);
+  assert.match(text, /j\/k move\s+enter open\s+y copy branch\s+p copy path\s+t tmux window\s+r refresh\s+q quit/);
   assert.match(text, /1\/3/);
 });
 
@@ -332,7 +332,7 @@ test("worktreeCommits lists commits ahead of base, nothing when none are ahead",
   assert.throws(() => worktreeCommits({ ...feat, base: { ref: "gone", source: "broken", rev: null } }), /does not resolve/);
 });
 
-test("commits pane: on by default, C toggles, tab focuses, enter opens the commit, R reloads", () => {
+test("commits pane: on by default, C toggles, tab focuses, enter opens the commit, r reloads", () => {
   const rows = [row("/r", "master", true), row("/w", "feat/x")];
   const commit = (sha: string, subject: string) => ({ sha: sha.repeat(40), subject, author: "t", time: 0, unpushed: false });
   const loads: string[] = [];
@@ -363,7 +363,7 @@ test("commits pane: on by default, C toggles, tab focuses, enter opens the commi
   assert.deepEqual(opened, [["/w", "b".repeat(40)]]);
   assert.equal(view.handleEscape(), true);
   assert.equal(view.handleEscape(), false);
-  view.handleInput("R");
+  view.handleInput("r");
   screen();
   assert.deepEqual(loads, ["/r", "/w", "/w"]);
   view.handleInput("C");
@@ -505,4 +505,97 @@ test("project mode navigates repo groups like a file tree", () => {
     return l.indexOf(name);
   };
   assert.equal(col("feat/a"), col("feat/c"));
+});
+
+function pullFixture(): { origin: string; clone: string; push: (msg: string) => void } {
+  const { dir, git } = fixture();
+  const origin = mkdtempSync(join(tmpdir(), "station-worktrees-origin-"));
+  execFileSync("git", ["init", "-q", "--bare", "-b", "master", origin]);
+  git("remote", "set-url", "origin", origin);
+  git("push", "-q", "origin", "master");
+  const clone = mkdtempSync(join(tmpdir(), "station-worktrees-clone-"));
+  execFileSync("git", ["clone", "-q", origin, clone]);
+  const push = (msg: string): void => {
+    writeFileSync(join(dir, `${msg}.txt`), `${msg}\n`);
+    git("add", `${msg}.txt`);
+    git("commit", "-q", "-m", msg);
+    git("push", "-q", "origin", "master");
+  };
+  return { origin, clone, push };
+}
+
+test("pullWorktree fast-forwards from upstream and counts new commits", async () => {
+  const { clone, push } = pullFixture();
+  assert.equal(await pullWorktree(clone, "master"), "master: up to date");
+  push("one");
+  push("two");
+  assert.equal(await pullWorktree(clone, "master"), "master: 2 new commits");
+});
+
+test("pullWorktree refuses without upstream, detached, and when not a fast-forward", async () => {
+  const { clone, push } = pullFixture();
+  const git = (...args: string[]): string => execFileSync("git", ["-C", clone, ...args], { encoding: "utf8" });
+  git("config", "user.name", "t");
+  git("config", "user.email", "t@t");
+  await assert.rejects(pullWorktree(clone, null), /detached HEAD/);
+  git("checkout", "-q", "-b", "local");
+  await assert.rejects(pullWorktree(clone, "local"), /^Error: no upstream for local$/);
+  git("checkout", "-q", "master");
+  writeFileSync(join(clone, "mine.txt"), "mine\n");
+  git("add", "mine.txt");
+  git("commit", "-q", "-m", "mine");
+  push("theirs");
+  await assert.rejects(pullWorktree(clone, "master"), (e: Error) => /^fatal:/.test(e.message) && !e.message.includes("\n"));
+});
+
+test("u pulls the selected worktree in the background, then refreshes and reports", async () => {
+  const rows = [row("/w/a", "feat/a")];
+  let refreshed = 0;
+  let renders = 0;
+  let finish: (v: string) => void = () => {};
+  let fail: (e: Error) => void = () => {};
+  const pulls: string[] = [];
+  const view = new WorktreesView({
+    repo: "acme/widgets", onQuit: () => {}, onOpen: () => {}, onCopy: () => {}, onShell: () => {},
+    onRefresh: () => {
+      refreshed++;
+      return rows;
+    },
+    onPull: (r) => {
+      pulls.push(r.path);
+      return new Promise((res, rej) => {
+        finish = res;
+        fail = rej;
+      });
+    },
+    requestRender: () => renders++,
+  });
+  view.setRows(rows);
+  const footer = (): string => stripTerminalSequences(view.render(200).at(-1) ?? "");
+  assert.match(footer(), /u pull/);
+  view.handleInput("u");
+  assert.match(footer(), /pulling feat\/a\.\.\./);
+  view.handleInput("u");
+  assert.match(footer(), /already pulling feat\/a/);
+  assert.deepEqual(pulls, ["/w/a"]);
+  finish("feat/a: 1 new commit");
+  await new Promise((r) => setImmediate(r));
+  assert.equal(refreshed, 1);
+  assert.equal(renders, 1);
+  assert.match(footer(), /feat\/a: 1 new commit/);
+  view.handleInput("u");
+  fail(new Error("no upstream for feat/a"));
+  await new Promise((r) => setImmediate(r));
+  const last = view.render(200).at(-1) ?? "";
+  assert.ok(last.includes(C.del));
+  assert.match(stripTerminalSequences(last), /pull feat\/a failed: no upstream for feat\/a/);
+});
+
+test("without onPull, u does nothing and the footer omits it", () => {
+  const rows = [row("/w/a", "feat/a")];
+  const view = new WorktreesView({ repo: "acme/widgets", onQuit: () => {}, onOpen: () => {}, onRefresh: () => rows, onCopy: () => {}, onShell: () => {} });
+  view.setRows(rows);
+  view.handleInput("u");
+  const footer = stripTerminalSequences(view.render(200).at(-1) ?? "");
+  assert.doesNotMatch(footer, /pull/);
 });
