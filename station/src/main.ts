@@ -49,7 +49,7 @@ import { ActivityView } from "./activity-view.js";
 import { type ActivityFeed, followActivity } from "./activity-source.js";
 import { repoLabel } from "./activity.js";
 import { loadWalkthrough, loadWalkthroughSources, WalkthroughView } from "./walkthrough.js";
-import { detectProject, type Project } from "./project.js";
+import { detectProject, type Project, projectRepos } from "./project.js";
 import { listWorktrees, openTmuxWindow, pullWorktree } from "./worktrees-source.js";
 import { sortByLastCommit, type WorktreeRow, WorktreesView, worktreeCommits, worktreeRows } from "./worktrees.js";
 
@@ -503,10 +503,12 @@ function showPrs(repo: string, project: Project | null): void {
   const source = new PrsSource(repoSlug(repo).toLowerCase());
   const toList = (): void => router.show(tabs);
   const chosen = new Map<string, string>();
-  const loadWorktrees = (): WorktreeRow[] =>
-    project === null
-      ? worktreeRows(repo, listWorktrees(repo), repoSlug(repo))
-      : sortByLastCommit(project.repos.flatMap((r) => worktreeRows(r.path, listWorktrees(r.path), r.slug)));
+  const loadWorktrees = (): WorktreeRow[] | Promise<WorktreeRow[]> => {
+    if (project === null) return worktreeRows(repo, listWorktrees(repo), repoSlug(repo));
+    return projectRepos(project, { slug: repoSlug(repo), path: repo }).then((repos) =>
+      sortByLastCommit(repos.flatMap((r) => worktreeRows(r.path, listWorktrees(r.path), r.slug, r.links))),
+    );
+  };
   const openWorktree = (row: WorktreeRow, sha?: string): void => {
     try {
       const view = changesView(router, fromRange(row.path, undefined), toList, "back", undefined, undefined,
@@ -630,7 +632,7 @@ function showPrs(repo: string, project: Project | null): void {
     onOpenCommit: openWorktree,
   });
   try {
-    worktrees.setRows(loadWorktrees());
+    worktrees.load(loadWorktrees());
   } catch (e) {
     worktrees.setNote(errText(e));
   }
