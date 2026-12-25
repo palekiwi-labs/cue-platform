@@ -49,8 +49,9 @@ import { ActivityView } from "./activity-view.js";
 import { type ActivityFeed, followActivity } from "./activity-source.js";
 import { repoLabel } from "./activity.js";
 import { loadWalkthrough, loadWalkthroughSources, WalkthroughView } from "./walkthrough.js";
+import { detectProject, type Project } from "./project.js";
 import { listWorktrees, openTmuxWindow } from "./worktrees-source.js";
-import { type WorktreeRow, WorktreesView, worktreeCommits, worktreeRows } from "./worktrees.js";
+import { sortByLastCommit, type WorktreeRow, WorktreesView, worktreeCommits, worktreeRows } from "./worktrees.js";
 
 let contextOverride: string | null = null;
 
@@ -72,6 +73,7 @@ function usage(code: number): never {
   out("");
   out("  --activity         open the git activity view instead of the home screen");
   out("  --all-repos        with --activity, show git activity of all repositories");
+  out("  --project <addr>   project mode: worktrees of every repository in the cue project (default: tmux session name when it is a project)");
   out("  --context <slug>   cue context for submitted comment rounds of non-PR reviews (default review-<branch-slug>; PR reviews always use review-pr-N)");
   process.exit(code);
 }
@@ -495,17 +497,20 @@ function showActivity(cwd: string, allRepos: boolean): void {
   router.tui.start();
 }
 
-function showPrs(repo: string): void {
+function showPrs(repo: string, project: Project | null): void {
   const router = new Router();
   let busy = false;
   const source = new PrsSource(repoSlug(repo).toLowerCase());
   const toList = (): void => router.show(tabs);
   const chosen = new Map<string, string>();
-  const loadWorktrees = (): WorktreeRow[] => worktreeRows(repo, listWorktrees(repo));
+  const loadWorktrees = (): WorktreeRow[] =>
+    project === null
+      ? worktreeRows(repo, listWorktrees(repo), repoSlug(repo))
+      : sortByLastCommit(project.repos.flatMap((r) => worktreeRows(r.path, listWorktrees(r.path), r.slug)));
   const openWorktree = (row: WorktreeRow, sha?: string): void => {
     try {
       const view = changesView(router, fromRange(row.path, undefined), toList, "back", undefined, undefined,
-        () => void startWorktreeChat(router, repoSlug(repo), row));
+        () => void startWorktreeChat(router, row.repoSlug, row));
       if (sha !== undefined) view.openCommit(sha);
       router.show(view);
     } catch (e) {
@@ -613,6 +618,7 @@ function showPrs(repo: string): void {
   });
   const worktrees = new WorktreesView({
     repo: repoSlug(repo),
+    project: project === null ? undefined : { address: project.address, subtree: project.subtree },
     onQuit: () => quit(),
     onOpen: openWorktree,
     onRefresh: loadWorktrees,
@@ -736,9 +742,13 @@ export async function main(): Promise<void> {
     return true;
   };
   const home: HomeOptions = { activity: takeSwitch("--activity"), allRepos: takeSwitch("--all-repos") };
+  const projectFlag = takeFlag(args, "--project");
   let target: Target;
+  let project: Project | null = null;
   try {
     target = await resolve(args, home);
+    if (projectFlag !== undefined && !("prs" in target)) usage(2);
+    if ("prs" in target) project = detectProject(projectFlag);
     if (contextOverride !== null && ("prs" in target || ("pr" in target && target.pr !== null))) {
       throw new Error("--context is not allowed for PR reviews; rounds go to review-pr-N");
     }
@@ -755,6 +765,6 @@ export async function main(): Promise<void> {
     process.exit(1);
   }
   if ("activity" in target) showActivity(target.activity, home.allRepos);
-  else if ("prs" in target) showPrs(target.prs);
+  else if ("prs" in target) showPrs(target.prs, project);
   else showReview(target);
 }

@@ -5,7 +5,8 @@ import { mkdtempSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { test } from "node:test";
-import { rowLabel, rowTag, sortByLastCommit, type WorktreeRow, WorktreesView, worktreeCommits, worktreeRows } from "../src/worktrees.js";
+import { groupByRepo, inProject, rowLabel, rowTag, sortByLastCommit, type WorktreeRow, WorktreesView, worktreeCommits, worktreeRows } from "../src/worktrees.js";
+import { C } from "../src/changes.js";
 import { listWorktrees, openTmuxWindow, parseWorktrees } from "../src/worktrees-source.js";
 
 const PORCELAIN = `worktree /home/pl/code/acme/widgets
@@ -156,6 +157,9 @@ test("a failing row keeps its place with an error tag", () => {
 function row(path: string, branch: string | null, root = false): WorktreeRow {
   return {
     path,
+    repo: "/home/pl/code/acme/widgets",
+    repoSlug: "acme/widgets",
+    context: null,
     branch,
     head: "2222222222222222222222222222222222222222",
     root,
@@ -366,4 +370,141 @@ test("commits pane: on by default, C toggles, tab focuses, enter opens the commi
   assert.doesNotMatch(screen(), /Commits/);
   view.handleInput("C");
   assert.match(screen(), /Commits 2/);
+});
+
+const PROJECT = {
+  address: "acme/widgets/proj",
+  subtree: new Set(["acme/widgets/proj", "acme/gears/sub"]),
+};
+
+function projectRows(): WorktreeRow[] {
+  const at = (r: WorktreeRow, lastCommit: string, extra: Partial<WorktreeRow> = {}): WorktreeRow => ({ ...r, lastCommit, ...extra });
+  return [
+    at(row("/w/gears", "master", true), "2024-01-01T00:00:00Z", { repoSlug: "acme/gears" }),
+    at(row("/w/a", "feat/a"), "2024-01-05T00:00:00Z", { context: "acme/gears/sub", repoSlug: "acme/gears" }),
+    at(row("/w/widgets", "main", true), "2024-01-02T00:00:00Z"),
+    at(row("/w/b", "feat/b"), "2024-01-04T00:00:00Z", { context: "acme/other/x" }),
+    at(row("/w/c", "feat/c"), "2024-01-03T00:00:00Z", { context: "acme/widgets/proj" }),
+  ];
+}
+
+test("groupByRepo puts roots first and orders groups by newest commit", () => {
+  const groups = groupByRepo(projectRows());
+  assert.deepEqual(groups.map((g) => g.name), ["gears", "widgets"]);
+  assert.deepEqual(groups.map((g) => g.rows.map((r) => r.path)), [["/w/gears", "/w/a"], ["/w/widgets", "/w/b", "/w/c"]]);
+});
+
+test("project mode groups by repo, filters to project by default and f shows all", () => {
+  const rows = projectRows();
+  assert.deepEqual(rows.map((r) => inProject(r, PROJECT)), [false, true, false, false, true]);
+  const view = new WorktreesView({
+    repo: "acme/widgets", project: PROJECT, onQuit: () => {}, onOpen: () => {}, onRefresh: () => rows, onCopy: () => {}, onShell: () => {},
+  });
+  view.setRows(rows);
+  let out = view.render(200).map((l) => stripTerminalSequences(l).trimEnd());
+  assert.match(out[1] ?? "", /acme\/widgets\/proj\s+2 in project\s+project$/);
+  assert.doesNotMatch(out[1] ?? "", /linked/);
+  const body = out.join("\n");
+  assert.match(body, /^ ▾ gears\/\n.{3}master.*\n.{3}feat\/a.*\n ▾ widgets\/\n.{3}main.*\n.{3}feat\/c/m);
+  assert.doesNotMatch(body, /feat\/b/);
+  assert.doesNotMatch(body, /acme\/gears|acme\/other|\bsub\b/);
+  assert.match(out.at(-1) ?? "", /f all/);
+  assert.equal(view.selected()?.path, "/w/gears");
+  const seen: string[] = [];
+  for (let i = 0; i < 6; i++) {
+    view.handleInput("j");
+    seen.push(view.selected()?.path ?? "");
+  }
+  assert.deepEqual(seen, ["/w/a", "", "/w/widgets", "/w/c", "", "/w/gears"]);
+  view.handleInput("k");
+  assert.equal(view.selected(), undefined);
+  view.handleInput("k");
+  assert.equal(view.selected()?.path, "/w/c");
+  view.handleInput("f");
+  out = view.render(200).map((l) => stripTerminalSequences(l).trimEnd());
+  assert.match(out[1] ?? "", /2 in project\s+all$/);
+  assert.match(out.join("\n"), /main.*\n.*feat\/b.*\n.*feat\/c/);
+  assert.equal(view.selected()?.path, "/w/c");
+  assert.match(out.at(-1) ?? "", /f project only/);
+});
+
+test("in all, rows neither root nor project-linked are dimmed", () => {
+  const rows = projectRows();
+  const view = new WorktreesView({
+    repo: "acme/widgets", project: PROJECT, onQuit: () => {}, onOpen: () => {}, onRefresh: () => rows, onCopy: () => {}, onShell: () => {},
+  });
+  view.setRows(rows);
+  view.handleInput("f");
+  const lines = view.render(200);
+  const line = (name: string): string => lines.find((l) => stripTerminalSequences(l).includes(name)) ?? "";
+  assert.ok(line("feat/b").includes(C.faint + "feat/b"));
+  assert.ok(!line("feat/c").includes(C.faint + "feat/c"));
+  assert.ok(!line("main").includes(C.faint + "main"));
+});
+
+test("without a project f does nothing and no repo or context column is shown", () => {
+  const rows = [row("/w/a", "feat/a"), { ...row("/w/b", "feat/b"), context: "acme/other/x" }];
+  const view = new WorktreesView({ repo: "acme/widgets", onQuit: () => {}, onOpen: () => {}, onRefresh: () => rows, onCopy: () => {}, onShell: () => {} });
+  view.setRows(rows);
+  view.handleInput("f");
+  const out = view.render(200).map(stripTerminalSequences).join("\n");
+  assert.match(out, /feat\/b/);
+  assert.doesNotMatch(out, /acme\/other/);
+  assert.doesNotMatch(out, /project only/);
+});
+
+test("rows read the branch cue-context and carry repo path and slug", () => {
+  const { dir, git } = fixture();
+  git("config", "branch.master.cue-context", "acme/widgets/proj");
+  const [master] = worktreeRows(dir, listWorktrees(dir), "acme/widgets");
+  assert.equal(master?.context, "acme/widgets/proj");
+  assert.equal(master?.repo, dir);
+  assert.equal(master?.repoSlug, "acme/widgets");
+});
+
+test("project mode navigates repo groups like a file tree", () => {
+  const rows = projectRows();
+  const opened: string[] = [];
+  const copied: string[] = [];
+  const view = new WorktreesView({
+    repo: "acme/widgets", project: PROJECT, onQuit: () => {}, onOpen: (r) => opened.push(r.path), onRefresh: () => rows,
+    onCopy: (t) => copied.push(t), onShell: () => {},
+  });
+  view.setRows(rows);
+  const screen = (): string => view.render(200).map((l) => stripTerminalSequences(l).trimEnd()).join("\n");
+  view.handleInput("\x1b[D");
+  assert.equal(view.selected(), undefined);
+  view.handleInput("\x1b[D");
+  assert.match(screen(), /^▌▸ gears\/\n ▾ widgets\//m);
+  assert.doesNotMatch(screen(), /feat\/a/);
+  view.handleInput("y");
+  view.handleInput("\r");
+  assert.deepEqual(copied, []);
+  assert.deepEqual(opened, []);
+  assert.match(screen(), /feat\/a/);
+  view.handleInput("o");
+  assert.match(screen(), /feat\/a/);
+  view.handleInput("\r");
+  assert.doesNotMatch(screen(), /feat\/a/);
+  view.handleInput("\x1b[C");
+  assert.match(screen(), /feat\/a/);
+  view.handleInput("\x1b[C");
+  assert.equal(view.selected()?.path, "/w/gears");
+  view.handleInput("j");
+  view.handleInput("l");
+  assert.deepEqual(opened, []);
+  view.handleInput("\r");
+  assert.deepEqual(opened, ["/w/a"]);
+  view.handleInput("h");
+  assert.equal(view.selected()?.path, "/w/a");
+  view.handleInput("\x1b[D");
+  assert.equal(view.selected(), undefined);
+  view.handleInput("\x1b[C");
+  assert.equal(view.selected()?.path, "/w/gears");
+  const lines = view.render(200).map(stripTerminalSequences);
+  const col = (name: string): number => {
+    const l = lines.find((x) => x.includes(name)) ?? "";
+    return l.indexOf(name);
+  };
+  assert.equal(col("master"), col("feat/c"));
 });

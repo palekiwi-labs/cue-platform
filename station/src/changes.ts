@@ -133,6 +133,15 @@ export function fit(text: string, width: number): string {
   return truncateToWidth(text, width, "", true);
 }
 
+/** Renders a directory row of a tree sidebar: fold marker, indented name with a trailing slash, highlighted when on. */
+export function treeDirLine(row: { depth: number; name: string }, folded: boolean, on: boolean, marker: string, width: number): string {
+  const indent = "  ".repeat(row.depth);
+  const nameW = Math.max(4, width - 4 - indent.length);
+  const style = on ? `${C.text}${BOLD}` : C.dim;
+  const line = `${marker}${indent}${C.dim}${folded ? "▸" : "▾"} ${style}${middleTruncate(`${row.name}/`, nameW)}`;
+  return (on ? C.selBg : "") + fit(line, width) + RESET;
+}
+
 export function tailPath(path: string, width: number): string {
   if (visibleWidth(path) <= width) return path;
   return "…" + path.slice(path.length - Math.max(1, width - 1));
@@ -1363,11 +1372,7 @@ export class ChangesView implements Component {
       const base = on ? C.selBg : "";
       const marker = on ? `${C.accent}▎` : " ";
       if (row.kind === "dir") {
-        const folded = this.collapsed.has(row.path);
-        const nameW = Math.max(4, w - 4 - indent.length);
-        const style = on ? `${C.text}${BOLD}` : C.dim;
-        const line = `${marker}${indent}${C.dim}${folded ? "▸" : "▾"} ${style}${middleTruncate(`${row.name}/`, nameW)}`;
-        out.push(base + fit(line, w) + RESET);
+        out.push(treeDirLine(row, this.collapsed.has(row.path), on, marker, w));
         continue;
       }
       const f = files[row.index] as PacketFile;
