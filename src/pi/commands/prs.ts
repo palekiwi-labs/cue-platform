@@ -30,8 +30,6 @@ import { fetchDetail, PreviewCache } from "../prs/preview"
 import { PrSource } from "../prs/source"
 import { currentWorkdir } from "../lib/session-workdir"
 
-/** Open the GitHub PR browser. */
-export const PRS_SHORTCUT = "alt+p"
 
 type Exec = ExtensionAPI["exec"]
 
@@ -252,9 +250,5 @@ export function registerPrBrowser(pi: ExtensionAPI): void {
   pi.registerCommand("cue:prs", {
     description: "Browse open GitHub PRs of this repo or its orgs (full screen)",
     handler: async (_args, ctx) => openPrBrowser(pi, ctx),
-  })
-  pi.registerShortcut(PRS_SHORTCUT, {
-    description: "Browse open GitHub PRs (full screen)",
-    handler: async (ctx) => openPrBrowser(pi, ctx),
   })
 }

@@ -1,7 +1,7 @@
 import { describe, expect, test } from "bun:test"
 import type { AutocompleteProvider } from "@earendil-works/pi-tui"
 import { mainViewKeys, registerMainViewKey } from "./lib/main-view-keys"
-import { BAR_CURSOR, BLOCK_CURSOR, DEFAULT_CURSOR, ModalMainEditor, isTextInput } from "./modal-editor"
+import { BAR_CURSOR, BLOCK_CURSOR, DEFAULT_CURSOR, ModalMainEditor, isTextInput, mainViewBindings, quit } from "./modal-editor"
 
 const id = (s: string) => s
 const keybindings = { matches: () => false } as never
@@ -159,15 +159,70 @@ describe("ModalMainEditor", () => {
     mainViewKeys().clear()
   })
 
-  test("e runs pi's external editor action, q shuts down", () => {
+  test("e runs pi's external editor action", () => {
     const { e } = editor()
     let external = 0
-    let shutdown = 0
     e.onAction("app.editor.external", () => external++)
-    e.context = { shutdown: () => shutdown++ } as never
     e.handleInput("e")
-    e.handleInput("q")
-    expect([external, shutdown]).toEqual([1, 1])
+    expect(external).toBe(1)
     expect(e.mode).toBe("normal")
+  })
+
+  test("q shuts down when idle", async () => {
+    const { e } = editor()
+    let shutdown = 0
+    e.context = { isIdle: () => true, shutdown: () => shutdown++ } as never
+    e.handleInput("q")
+    await Promise.resolve()
+    expect(shutdown).toBe(1)
+  })
+
+  test("? opens the help popup", () => {
+    const { e } = editor()
+    let opened = 0
+    e.context = { ui: { custom: async () => { opened++ } } } as never
+    e.handleInput("?")
+    expect(opened).toBe(1)
+    expect(e.getText()).toBe("")
+  })
+})
+
+describe("quit", () => {
+  const ctx = (idle: boolean, answer: boolean) => {
+    const calls: string[] = []
+    return {
+      calls,
+      ctx: {
+        isIdle: () => idle,
+        shutdown: () => calls.push("shutdown"),
+        ui: { confirm: async () => { calls.push("confirm"); return answer } },
+      } as never,
+    }
+  }
+  test("asks while the agent works, quits on yes", async () => {
+    const c = ctx(false, true)
+    await quit(c.ctx)
+    expect(c.calls).toEqual(["confirm", "shutdown"])
+  })
+  test("stays on no", async () => {
+    const c = ctx(false, false)
+    await quit(c.ctx)
+    expect(c.calls).toEqual(["confirm"])
+  })
+  test("quits at once when idle", async () => {
+    const c = ctx(true, false)
+    await quit(c.ctx)
+    expect(c.calls).toEqual(["shutdown"])
+  })
+})
+
+describe("mainViewBindings", () => {
+  test("lists the editor's keys and registered keys, capitals displayed as letters", () => {
+    mainViewKeys().clear()
+    registerMainViewKey({ key: "shift+t", label: "tasks", group: "view", run: () => {} })
+    const bindings = mainViewBindings()
+    expect(bindings.map((b) => b.label)).toEqual(["insert", "external editor", "submit", "quit", "help", "tasks"])
+    expect(bindings.at(-1)?.display).toBe("T")
+    mainViewKeys().clear()
   })
 })

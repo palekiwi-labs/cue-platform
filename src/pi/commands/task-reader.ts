@@ -34,8 +34,6 @@ export const TARGET_KEY = "ctrl+t"
 export const COPY_KEY = "y"
 /** Reader key that folds every status section, or unfolds them all. */
 export const FOLD_ALL_KEY = "z"
-/** Open the task reader. */
-export const TASKS_SHORTCUT = "alt+t"
 
 /** Store-relative path of a link target: a context opens its context.md. */
 export function linkPath(address: string, type: string): string {
@@ -213,10 +211,6 @@ export function registerTaskReader(
   pi.registerCommand("cue:tasks", {
     description: "Read the tasks of the linked context",
     handler: async (_args, ctx) => openTaskReader(ctx),
-  })
-  pi.registerShortcut(TASKS_SHORTCUT, {
-    description: "Read the tasks of the linked context",
-    handler: (ctx) => openTaskReader(ctx),
   })
   registerMainViewKey({ key: "shift+t", label: "tasks", group: "view", run: (ctx) => openTaskReader(ctx) })
 }

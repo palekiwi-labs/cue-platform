@@ -33,13 +33,6 @@ import { linkContext } from "./context-pins"
 import { currentTask, normalizeTaskAddress, setSessionTask, taskContextOf } from "../lib/session-task"
 import { registerMainViewKey } from "../lib/main-view-keys"
 
-/** Open the contexts view. Replaces the old pins picker on this key. */
-export const CONTEXTS_SHORTCUT = "ctrl+t"
-/** Open the artifacts of the session's context. */
-export const ARTIFACTS_SHORTCUT = "alt+a"
-/** Open the sessions view (the resume picker). */
-export const SESSIONS_SHORTCUT = "ctrl+r"
-
 const editorCommand = (): string =>
   process.env.VISUAL || process.env.EDITOR || "nvim"
 
@@ -432,18 +425,10 @@ export function registerCueBrowser(pi: ExtensionAPI): void {
     description: "Browse artifacts of the session context",
     handler: async (_args, ctx) => openArtifacts(pi, ctx),
   })
-  pi.registerShortcut(CONTEXTS_SHORTCUT, {
-    description: "Browse cue contexts (full screen)",
-    handler: async (ctx) => openBrowser(pi, ctx, { view: "contexts" }),
-  })
   registerMainViewKey({ key: "c", label: "contexts", group: "view", run: (ctx) => openBrowser(pi, ctx, { view: "contexts" }) })
   pi.registerCommand("cue:sessions", {
     description: "Browse and resume pi sessions, grouped by cue context",
     handler: async (_args, ctx) => openBrowser(pi, ctx, { view: "sessions" }),
-  })
-  pi.registerShortcut(SESSIONS_SHORTCUT, {
-    description: "Browse and resume pi sessions, grouped by cue context",
-    handler: async (ctx) => openBrowser(pi, ctx, { view: "sessions" }),
   })
   registerMainViewKey({ key: "s", label: "sessions", group: "view", run: (ctx) => openBrowser(pi, ctx, { view: "sessions" }) })
   // Hidden dispatcher: shortcut contexts cannot switch or start sessions,
@@ -465,10 +450,6 @@ export function registerCueBrowser(pi: ExtensionAPI): void {
       const path = args.trim()
       if (path) await ctx.switchSession(path)
     },
-  })
-  pi.registerShortcut(ARTIFACTS_SHORTCUT, {
-    description: "Browse artifacts of the session context",
-    handler: async (ctx) => openArtifacts(pi, ctx),
   })
   registerMainViewKey({ key: "a", label: "artifacts", group: "view", run: (ctx) => openArtifacts(pi, ctx) })
 }

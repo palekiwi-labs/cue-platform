@@ -1,4 +1,5 @@
 import { CustomEditor, type ExtensionAPI, type ExtensionContext } from "@earendil-works/pi-coding-agent"
+import { type Binding, helpWidth, KeyHelp } from "../lib/tui/keytable"
 import { mainViewKeys } from "./lib/main-view-keys"
 import { type KeyId, matchesKey, truncateToWidth, visibleWidth } from "@earendil-works/pi-tui"
 
@@ -7,6 +8,7 @@ export type EditorMode = "normal" | "insert"
 export const INSERT_KEY: KeyId = "i"
 export const EXTERNAL_EDITOR_KEY: KeyId = "e"
 export const QUIT_KEY: KeyId = "q"
+export const HELP_KEY: KeyId = "?"
 
 const PASTE_START = "\x1b[200~"
 const PASTE_END = "\x1b[201~"
@@ -79,7 +81,11 @@ export class ModalMainEditor extends CustomEditor {
       return
     }
     if (matchesKey(data, QUIT_KEY)) {
-      this.context?.shutdown()
+      if (this.context) void quit(this.context)
+      return
+    }
+    if (data === HELP_KEY) {
+      if (this.context) void showHelp(this.context)
       return
     }
     const binding = [...mainViewKeys().values()].find((k) => matchesKey(data, k.key))
@@ -121,6 +127,43 @@ export class ModalMainEditor extends CustomEditor {
     if (width < visibleWidth(label) + 4) return border
     return truncateToWidth(border, width - visibleWidth(label) - 2, "") + label + this.borderColor("──")
   }
+}
+
+const displayKey = (key: string): string => /^shift\+[a-z]$/.test(key) ? key.slice(-1).toUpperCase() : key
+
+/** The main view's normal-mode keys: the editor's own, then those registered by extensions. */
+export function mainViewBindings(): Binding[] {
+  const own: Binding[] = [
+    { keys: [INSERT_KEY], label: "insert", group: "act" },
+    { keys: [EXTERNAL_EDITOR_KEY], label: "external editor", group: "act" },
+    { keys: ["enter"], label: "submit", group: "act" },
+    { keys: [QUIT_KEY], label: "quit", group: "act" },
+    { keys: [HELP_KEY as KeyId], label: "help", group: "view" },
+  ]
+  const registered = [...mainViewKeys().values()].map((k): Binding => ({
+    keys: [k.key],
+    display: displayKey(k.key),
+    label: k.label,
+    group: k.group,
+  }))
+  return [...own, ...registered]
+}
+
+/** Quit pi, asking first while the agent is still working. */
+export async function quit(ctx: ExtensionContext): Promise<void> {
+  if (!ctx.isIdle() && !(await ctx.ui.confirm("Quit pi?", "The agent is still working."))) return
+  ctx.shutdown()
+}
+
+async function showHelp(ctx: ExtensionContext): Promise<void> {
+  const bindings = mainViewBindings()
+  await ctx.ui.custom<void>(
+    (tui, theme, _kb, done) => new KeyHelp(theme, "keys: main view", bindings, () => done(), () => tui.terminal.rows),
+    {
+      overlay: true,
+      overlayOptions: () => ({ anchor: "center", width: helpWidth(bindings, process.stdout.columns || 80) }),
+    },
+  )
 }
 
 export function registerModalEditor(pi: ExtensionAPI): void {
