@@ -74,7 +74,7 @@ export default function cuePlatform(pi: ExtensionAPI): void {
   const speech = registerSpeech(pi)
   registerSessionMenus(pi, speech.setting, speech.voiceSetting)
   registerTurnReader(pi, speech)
-  registerTrailReader(pi, speech)
+  registerTrailReader(pi)
   registerMessageReader(pi, speech)
   registerTaskReader(pi)
   registerIdeaCommand(pi)

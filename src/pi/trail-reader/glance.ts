@@ -138,7 +138,7 @@ export class TrailGlance {
     const count = this.errorsOnly ? `${this.calls.length} failed of ${n}` : `${n}`
     const head = ` trail · ${turn} · ${count} call${n === 1 ? "" : "s"} `
     const scroll = body.length > viewport ? `${this.offset + 1}-${this.offset + shown.length}/${body.length} · ` : ""
-    const hints = `${scroll}←→ turn · ↑↓ call · y copy · e errors · enter browse · tab text · q close`
+    const hints = `${scroll}←→ turn · ↑↓ call · y copy · e errors · enter browse · q close`
     const foot = ` ${truncateToWidth(this.flash || hints, Math.max(1, width - 6), "…")} `
 
     const border = (s: string) => t.fg("borderMuted", s)

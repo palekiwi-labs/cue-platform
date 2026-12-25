@@ -68,19 +68,6 @@ const SPEAK_CHUNK_NOTES = speakNotes("the focused chunk")
 
 let live: ReaderMessage | undefined
 
-/** Opens another view on the turn with `key`; the reader closes first. */
-export type TurnSwitch = (ctx: ExtensionContext, key: string) => Promise<void>
-
-/** Reader key that switches to the view set with `setReaderTab`. */
-export const READER_TAB_KEY = "tab"
-
-let tabTarget: TurnSwitch | undefined
-
-/** Set the view the reader's tab key switches to. */
-export function setReaderTab(target: TurnSwitch | undefined): void {
-  tabTarget = target
-}
-
 /**
  * Index into `turns` of the turn with `key`, else of the nearest turn before
  * it in `all`, else the last turn. `turns` is a subsequence of `all`.
@@ -220,7 +207,6 @@ export async function openTurnReader(
   }
   const running = !ctx.isIdle()
   let at = nearestTurn(turns, all, turnKey)
-  let switchTo: string | undefined
   const position = () => ({ index: at, total: turns.length, latest: turns[at]!.latest })
   const shown = () => turns[at]!
   const comments = () => turnComments(shown().key)
@@ -249,7 +235,7 @@ export async function openTurnReader(
       const editorTheme = { borderColor: (s: string) => theme.fg("border", s), selectList: getSelectListTheme() }
       const close = () => {
         remember()
-        releaseBackdrop(backdrop, switchTo !== undefined)
+        releaseBackdrop(backdrop, false)
         done()
       }
       let editing = false
@@ -321,10 +307,6 @@ export async function openTurnReader(
             if (kb.matches(data, "tui.select.cancel")) reader.cancelComment()
             else reader.composeInput(data)
           }
-          else if (tabTarget && matchesKey(data, READER_TAB_KEY)) {
-            switchTo = shown().key
-            return close()
-          }
           else if (matchesKey(data, EDITOR_KEY)) return void openInEditor()
           else if (data === ARTIFACT_KEY) {
             if (!currentContext(ctx.sessionManager.getBranch())) reader.showFlash("no linked cue context")
@@ -383,7 +365,6 @@ export async function openTurnReader(
       }),
     },
   )
-  if (switchTo !== undefined && tabTarget) await tabTarget(ctx, switchTo)
 }
 
 export function registerTurnReader(pi: ExtensionAPI, speaker?: TurnSpeaker): void {
