@@ -1,5 +1,5 @@
 import { describe, expect, test } from "bun:test"
-import { buildTree, renderedPrompt, splitTagged, type WireMessage } from "./model"
+import { buildTree, calibrate, renderedPrompt, scaleTree, splitTagged, tokens, type WireMessage } from "./model"
 
 const lead: WireMessage = {
   role: "system",
@@ -57,5 +57,30 @@ describe("turn additions", () => {
     expect(added.label).toBe("turn additions")
     expect(added.marks).toEqual(["injected"])
     expect(added.content).toBe("<cue-session-state>\nactive task: none\n</cue-session-state>")
+  })
+})
+
+describe("calibrate", () => {
+  const reply = (model: string, output: number, reasoning: number): WireMessage => ({
+    role: "assistant",
+    model,
+    usage: { output, reasoning },
+    content: [{ type: "thinking", thinking: "hmm" }, { type: "text", text: "hello world" }],
+  })
+
+  test("compares provider output, minus reasoning, with local counts of visible text", () => {
+    const local = tokens("hello world")
+    const cal = calibrate([reply("a", 10 + local * 2, 10), reply("b", 99, 0)], "a")
+    expect(cal).toEqual({ ratio: 2, replies: 1 })
+  })
+
+  test("returns undefined without usable replies", () => {
+    expect(calibrate([{ role: "user", content: "x" }])).toBeUndefined()
+  })
+
+  test("scaleTree scales every node", () => {
+    const [node] = scaleTree([{ kind: "group", label: "g", tokens: 10, children: [{ kind: "text", label: "t", tokens: 4 }] }], 1.5)
+    expect(node!.tokens).toBe(15)
+    expect(node!.children![0]!.tokens).toBe(6)
   })
 })

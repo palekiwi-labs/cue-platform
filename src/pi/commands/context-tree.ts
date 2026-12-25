@@ -1,6 +1,6 @@
 import { buildSessionContext, convertToLlm, type ExtensionAPI, type ExtensionCommandContext } from "@earendil-works/pi-coding-agent"
 import { matchesKey } from "@earendil-works/pi-tui"
-import { buildTree, renderedPrompt, type Capture, type Extras, type WireMessage } from "../context-tree/model"
+import { buildTree, calibrate, renderedPrompt, scaleTree, type Capture, type Extras, type WireMessage } from "../context-tree/model"
 import { ContextTreeView, fmtTokens } from "../context-tree/view"
 
 let last: Capture | undefined
@@ -44,12 +44,15 @@ export function registerContextTree(pi: ExtensionAPI): void {
     handler: async (_args, ctx) => {
       if (!ctx.hasUI) return
       const capture: Capture = last ?? fromSession(ctx)
-      const roots = buildTree(capture, last ? previous : undefined, extrasOf(ctx, capture))
+      const raw = buildTree(capture, last ? previous : undefined, extrasOf(ctx, capture))
+      const cal = calibrate(capture.messages, ctx.model?.id) ?? calibrate(capture.messages)
+      const roots = cal ? scaleTree(raw, cal.ratio) : raw
       const total = roots.reduce((n, r) => n + (r.counted === false ? 0 : r.tokens), 0)
+      const basis = cal ? `scaled x${cal.ratio.toFixed(2)} from ${cal.replies} replies` : "o200k, uncalibrated"
       const when = last ? `last request ${new Date(capture.at).toLocaleTimeString()}` : "rebuilt from session (no request captured since load)"
       const reported = ctx.getContextUsage()?.tokens
       const piNote = reported ? `  pi reports ${fmtTokens(reported)}` : ""
-      const header = `context tree  ${when}  ~${fmtTokens(total)} tok (o200k estimate)${piNote}`
+      const header = `context tree  ${when}  ~${fmtTokens(total)} tok (${basis})${piNote}`
       await ctx.ui.custom<void>(
         (tui, theme, kb, done) => {
           const view = new ContextTreeView(theme, () => tui.terminal.rows, roots, header)

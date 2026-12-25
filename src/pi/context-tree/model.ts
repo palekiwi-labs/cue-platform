@@ -210,3 +210,48 @@ export function buildTree(capture: Capture, previous?: Capture, extras: Extras =
   tree.push(branch("group", "messages", rest.map(({ m, i }) => messageNode(m, i, !!previous && i >= prevCount))))
   return tree
 }
+
+export interface Calibration {
+  ratio: number
+  replies: number
+}
+
+function visibleTokens(content: unknown): number {
+  if (!Array.isArray(content)) return 0
+  return (content as Block[]).reduce((n, b) => {
+    if (b.type === "text") return n + tokens(String(b.text ?? ""))
+    if (b.type === "toolCall") return n + tokens(JSON.stringify(b.arguments ?? {}))
+    return n
+  }, 0)
+}
+
+/**
+ * Ratio of the provider's own output counts to local counts of the same text,
+ * over the assistant replies of the given model. Reasoning tokens are left out
+ * on both sides since the transcript holds only a summary of them.
+ */
+export function calibrate(messages: WireMessage[], model?: string): Calibration | undefined {
+  let provider = 0
+  let local = 0
+  let replies = 0
+  for (const m of messages) {
+    if (m.role !== "assistant" || (model && m.model !== model)) continue
+    const usage = m.usage as { output?: number; reasoning?: number } | undefined
+    const visible = (usage?.output ?? 0) - (usage?.reasoning ?? 0)
+    const counted = visibleTokens(m.content)
+    if (visible <= 0 || counted === 0) continue
+    provider += visible
+    local += counted
+    replies++
+  }
+  if (replies === 0 || local === 0) return undefined
+  return { ratio: provider / local, replies }
+}
+
+export function scaleTree(nodes: TreeNode[], ratio: number): TreeNode[] {
+  return nodes.map((n) => ({
+    ...n,
+    tokens: Math.round(n.tokens * ratio),
+    ...(n.children ? { children: scaleTree(n.children, ratio) } : {}),
+  }))
+}
