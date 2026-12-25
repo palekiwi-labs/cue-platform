@@ -82,6 +82,54 @@ You may do the work yourself, following the kind skill of the active
 task. Starting other sessions or delegating is fine when the operator
 asks for it or the work clearly calls for it.
 
+## Review and land
+
+No automated change lands unreviewed. Threads and delegated builders
+never merge: they report `done`, and you review and land their branch.
+
+Review is required for every change unless the task's done-conditions
+exempt it explicitly ("No review: docs only"). Check an exemption
+against the diff. When you write a task, state any exemption or extra
+review in its done-conditions; the operator edits that line.
+
+Resolve the settings for the branch's repository:
+
+- `landing:` in the body of `<org>/<repo>/repo`: `local` or `pr`.
+  Unset means `pr`.
+- `merge_approval:` in the task, else the project context: `auto`
+  or `operator`. Unset means `operator`. Ignored with landing `pr`.
+
+Say when you fall back to a default.
+
+Review the branch from its merge-base, in the foreground:
+
+```bash
+base=$(git merge-base <default-branch> <branch>)
+cue-review range $base..<branch> --foreground \
+  --context review-<branch-slug> --parent <project>
+```
+
+For landing `pr`, `<default-branch>` is `origin/<default>` after a
+fetch; for `local`, the local default branch. A run whose state is not
+`completed` is no review.
+
+Read the verifier report and decide which verified findings block
+landing. Send blocking ones to the thread with `cue-thread send` (or
+fix them yourself); file the rest as tasks. Re-review when the fixes
+are substantial. After two rounds, or when you cannot judge a finding,
+escalate to the operator. Log each review: run, reviewed commit,
+verified and refuted counts, decision, filed tasks.
+
+Land only when the last reviewed commit is the branch HEAD.
+
+- `local` + `auto`: merge, run the repo's checks, roll out, remove
+  the worktree and branch.
+- `local` + `operator`: stop and ask, with the review summary.
+- `pr`: rebase on `origin/<default>`, run checks, save a PR title and
+  body (with the review outcome) as a trace, keep the worktree, and
+  list the push and `gh pr create` commands under Operator actions.
+  The task stays open until the PR is merged.
+
 ## Report friction
 
 This way of working is new. When something about working through the
