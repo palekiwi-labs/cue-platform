@@ -6,6 +6,7 @@ import { type KeyId, matchesKey, truncateToWidth, visibleWidth } from "@earendil
 export type EditorMode = "normal" | "insert"
 
 export const INSERT_KEY: KeyId = "i"
+export const COMMAND_KEY: KeyId = "/"
 export const EXTERNAL_EDITOR_KEY: KeyId = "e"
 export const QUIT_KEY: KeyId = "q"
 export const HELP_KEY: KeyId = "?"
@@ -76,6 +77,11 @@ export class ModalMainEditor extends CustomEditor {
       this.setMode("insert")
       return
     }
+    if (matchesKey(data, COMMAND_KEY)) {
+      this.setMode("insert")
+      super.handleInput(data)
+      return
+    }
     if (matchesKey(data, EXTERNAL_EDITOR_KEY)) {
       this.actionHandlers.get("app.editor.external")?.()
       return
@@ -135,6 +141,7 @@ const displayKey = (key: string): string => /^shift\+[a-z]$/.test(key) ? key.sli
 export function mainViewBindings(): Binding[] {
   const own: Binding[] = [
     { keys: [INSERT_KEY], label: "insert", group: "act" },
+    { keys: [COMMAND_KEY], label: "command", group: "act" },
     { keys: [EXTERNAL_EDITOR_KEY], label: "external editor", group: "act" },
     { keys: ["enter"], label: "submit", group: "act" },
     { keys: [QUIT_KEY], label: "quit", group: "act" },

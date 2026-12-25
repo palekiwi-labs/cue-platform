@@ -69,6 +69,21 @@ describe("ModalMainEditor", () => {
     expect(e.getText()).toBe("hi")
   })
 
+  test("/ enters insert mode and types the slash", () => {
+    const { e } = editor()
+    e.handleInput("/")
+    expect(e.mode).toBe("insert")
+    type(e, "help")
+    expect(e.getText()).toBe("/help")
+  })
+
+  test("/ in the kitty encoding enters insert mode and types the slash", () => {
+    const { e } = editor()
+    e.handleInput("\x1b[47u")
+    expect(e.mode).toBe("insert")
+    expect(e.getText()).toBe("/")
+  })
+
   test("i in the kitty encoding enters insert mode", () => {
     const { e } = editor()
     e.handleInput("\x1b[105u")
@@ -221,7 +236,7 @@ describe("mainViewBindings", () => {
     mainViewKeys().clear()
     registerMainViewKey({ key: "shift+t", label: "tasks", group: "view", run: () => {} })
     const bindings = mainViewBindings()
-    expect(bindings.map((b) => b.label)).toEqual(["insert", "external editor", "submit", "quit", "help", "tasks"])
+    expect(bindings.map((b) => b.label)).toEqual(["insert", "command", "external editor", "submit", "quit", "help", "tasks"])
     expect(bindings.at(-1)?.display).toBe("T")
     mainViewKeys().clear()
   })
