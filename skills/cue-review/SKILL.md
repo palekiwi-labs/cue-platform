@@ -36,7 +36,7 @@ roster agent and optional model alias; the supervisor resolves both.
    parent it under the context of the work being reviewed, or the
    scope's review root if that work has no context. Sessions reviewing
    that work link to it (`cue-session-link`). Never run
-   `cue context switch` for the operator; create or name it explicitly.
+   `cue context switch`; branches are linked only by `cue-worktree add`.
 2. **Run**: fire the pipeline, do not babysit it. One command per review
    target; all are detached by default (a window in the `review` tmux
    session) and return immediately:
