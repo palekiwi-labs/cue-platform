@@ -77,7 +77,7 @@ test("selecting a commit narrows the diff and all commits restores the range", (
   const v = new ChangesView({
     title: "range", subtitle: "s", packet: rangePacket, folds: emptyFolds(), comments: emptyComments(), headMatches: true,
     onQuit: () => {}, onFolds: () => { throw new Error("folds saved in commit view"); }, onComments: () => {}, onCompose: (_r, done) => done(null),
-    onOpen: () => {}, drafts: new Drafts((_rc, done) => done(true)), onCopy: (t) => copied.push(t),
+    repoPath: "/tmp/r", onOpen: () => {}, drafts: new Drafts((_rc, done) => done(true)), onCopy: (t) => copied.push(t),
     commits: () => listCommits(dir, base, b, false),
     onCommit: (sha) => ({ packet: commitPacket(dir, sha) }),
   });
@@ -122,7 +122,7 @@ test("openCommit opens the pane narrowed to the commit", () => {
   const v = new ChangesView({
     title: "range", subtitle: "s", packet: commitPacket(dir, b), folds: emptyFolds(), comments: emptyComments(), headMatches: true,
     onQuit: () => {}, onFolds: () => {}, onComments: () => {}, onCompose: (_r, done) => done(null),
-    onOpen: () => {}, drafts: new Drafts((_rc, done) => done(true)), onCopy: () => {},
+    repoPath: "/tmp/r", onOpen: () => {}, drafts: new Drafts((_rc, done) => done(true)), onCopy: () => {},
     commits: () => listCommits(dir, base, b, false),
     onCommit: (sha) => ({ packet: commitPacket(dir, sha) }),
   });

@@ -90,6 +90,7 @@ function view(initial: CommentState = emptyComments(), source: { diff?: string; 
     drafts: hub,
     onCopy: (text) => copied.push(text),
     highlights: source.highlights,
+    repoPath: "/tmp/r",
   });
   return { v, saved, opened, comments, composed, reply, submitted, submitOk, copied, hub };
 }
@@ -154,12 +155,12 @@ test("fold chunk persists and hides its lines", () => {
 test("y copies the chunk, line or range location", () => {
   const { v, copied } = view();
   keys(v, "y");
-  assert.match(screen(v), /copied src\/a\.ts:1-3/);
+  assert.match(screen(v), /copied \/tmp\/r\/src\/a\.ts:1-3/);
   keys(v, "j", "k");
   assert.doesNotMatch(screen(v), /copied/);
   copied.length = 0;
   keys(v, "y", "\r", "y", "j", "y", "V", "j", "y", "j", "y");
-  assert.deepEqual(copied, ["src/a.ts:1-3", "src/a.ts:1", "src/a.ts:2 (base)", "src/a.ts:2", "src/a.ts:2-3"]);
+  assert.deepEqual(copied, ["/tmp/r/src/a.ts:1-3", "/tmp/r/src/a.ts:1", "/tmp/r/src/a.ts:2 (base)", "/tmp/r/src/a.ts:2", "/tmp/r/src/a.ts:2-3"]);
 });
 
 test("open jumps to first changed line of the chunk", () => {
@@ -589,6 +590,7 @@ test("moving down scrolls minimally instead of jumping the chunk to the top", ()
     title: "t", subtitle: "sub", packet, folds: emptyFolds(), comments: emptyComments(), headMatches: true,
     onQuit: () => {}, onFolds: () => {}, onComments: () => {}, onCompose: (_r, done) => done(null),
     onOpen: () => {}, drafts: new Drafts((_rc, done) => done(true)), onCopy: () => {},
+    repoPath: "/tmp/r",
   });
   const offset = (): number => (v as unknown as { offset: number }).offset;
   v.render(100);

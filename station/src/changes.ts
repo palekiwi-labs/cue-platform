@@ -1,4 +1,5 @@
 import { randomUUID } from "node:crypto";
+import { isAbsolute, resolve } from "node:path";
 import { type Component, matchesKey, stripTerminalSequences, truncateToWidth, visibleWidth, wrapTextWithAnsi } from "@earendil-works/pi-tui";
 import { buildTree, dirsOf, middleTruncate, parentRow, treeOrder, visibleRows, type TreeRow } from "./file-tree.js";
 import type { Packet, PacketChunk, PacketFile } from "./packet.js";
@@ -98,6 +99,7 @@ export interface ChangesOptions {
   onOpen: (file: PacketFile, line: number) => void;
   drafts: Drafts;
   onCopy: (text: string) => void;
+  repoPath: string;
   onRefresh?: () => void;
   onChat?: () => void;
   commits?: () => Commit[];
@@ -665,7 +667,8 @@ export class ChangesView implements Component {
   }
 
   private location(ci: number, from: number | null, to: number | null): string {
-    const path = this.file(this.chunkFile[ci] ?? 0).path;
+    const file = this.file(this.chunkFile[ci] ?? 0).path;
+    const path = isAbsolute(file) ? file : resolve(this.opts.repoPath, file);
     const nums = this.lineNumbers(ci);
     const picked = nums.slice(from ?? 0, (to ?? nums.length - 1) + 1);
     const span = (xs: (number | null)[]): string | null => {

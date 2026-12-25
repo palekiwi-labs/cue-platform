@@ -57,7 +57,7 @@ function view(onRefresh?: () => void): { v: ChangesView; saved: CommentState[] }
   const v = new ChangesView({
     title: "t", subtitle: "sub b0", packet: packet(ONE, "b"), folds: emptyFolds(), comments: emptyComments(), headMatches: true,
     onQuit: () => {}, onFolds: () => {}, onComments: (c) => saved.push(c), onCompose: (_r, done) => done("note"),
-    onOpen: () => {}, drafts: new Drafts((_rc, done) => done(true)), onCopy: () => {}, onRefresh,
+    repoPath: "/tmp/r", onOpen: () => {}, drafts: new Drafts((_rc, done) => done(true)), onCopy: () => {}, onRefresh,
   });
   return { v, saved };
 }
