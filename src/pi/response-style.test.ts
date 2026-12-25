@@ -11,11 +11,11 @@ import {
   setActiveStyle,
   styleInstruction,
   switchStyle,
-  withResponseStyle,
+  applyResponseStyle,
   withVerbosity,
 } from "./response-style"
 
-type Handler = (event: { systemPrompt: string }) => Promise<{ systemPrompt: string } | undefined>
+type Handler = (event: { systemPromptOptions: { sections: Record<string, string> } }) => Promise<unknown>
 
 function fakePi() {
   const handlers: Record<string, (event: any, ctx?: any) => unknown> = {}
@@ -143,28 +143,35 @@ describe("switchStyle", () => {
   })
 })
 
-describe("withResponseStyle", () => {
-  test("leaves the prompt alone without an instruction", () => {
-    expect(withResponseStyle("base", "default", "")).toBe("base")
+describe("applyResponseStyle", () => {
+  test("clears the section without an instruction", () => {
+    const sections: Record<string, string> = { response_style: "old" }
+    applyResponseStyle(sections, "")
+    expect(sections).toEqual({})
   })
 
-  test("appends a named style block", () => {
-    expect(withResponseStyle("base", "terse", "Be terse.")).toBe(
-      'base\n\n<response_style name="terse">\nBe terse.\n</response_style>',
-    )
+  test("sets the response_style section", () => {
+    const sections: Record<string, string> = {}
+    applyResponseStyle(sections, "Be terse.")
+    expect(sections).toEqual({ response_style: "Be terse." })
   })
 })
 
 describe("registerResponseStyle", () => {
   test("adds nothing under the default style", async () => {
-    expect(await captureHandler()({ systemPrompt: "base" })).toBeUndefined()
+    const event = { systemPromptOptions: { sections: {} as Record<string, string> } }
+    expect(await captureHandler()(event)).toBeUndefined()
+    expect(event.systemPromptOptions.sections).toEqual({})
   })
 
   test("follows a style change and file edits on the next turn", async () => {
     const handler = captureHandler()
     setActiveStyle("terse")
-    expect((await handler({ systemPrompt: "base" }))?.systemPrompt).toContain("Be terse.")
+    const event = { systemPromptOptions: { sections: {} as Record<string, string> } }
+    await handler(event)
+    expect(event.systemPromptOptions.sections.response_style).toContain("Be terse.")
     writeFileSync(join(dir, "terse.md"), "Be very terse.")
-    expect((await handler({ systemPrompt: "base" }))?.systemPrompt).toContain("Be very terse.")
+    await handler(event)
+    expect(event.systemPromptOptions.sections.response_style).toContain("Be very terse.")
   })
 })

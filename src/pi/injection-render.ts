@@ -5,7 +5,7 @@ import { stripFrontmatter } from "@earendil-works/pi-coding-agent"
 import { Text } from "@earendil-works/pi-tui"
 import { countTokens } from "gpt-tokenizer"
 import { CUE_CONTEXT_TYPE, type CueContextDetails } from "./lib/current-context"
-import { buildSkillBlock, injectedSkillPaths } from "./skill-injection"
+import { cueSections, injectedSkillPaths, renderSections } from "./skill-injection"
 
 export interface InjectionSection {
   label: string
@@ -113,7 +113,7 @@ export function skillBlockTokens(paths: readonly string[] = injectedSkillPaths()
       path,
       body: stripFrontmatter(readFileSync(path, "utf8")),
     }))
-    const tokens = countTokens(buildSkillBlock(skills, ""))
+    const tokens = countTokens(renderSections(cueSections(skills, "")))
     skillCache = { key, tokens }
     return tokens
   } catch {

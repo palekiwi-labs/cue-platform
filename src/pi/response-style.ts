@@ -122,22 +122,23 @@ export function withVerbosity(payload: unknown, api: string | undefined, verbosi
   return { ...body, text: { ...body.text, verbosity } }
 }
 
-/** The system prompt with the style's instruction appended, if it has one. */
-export function withResponseStyle(systemPrompt: string, name: string, instruction: string): string {
-  if (!instruction) return systemPrompt
-  return `${systemPrompt}\n\n<response_style name="${name}">\n${instruction}\n</response_style>`
+/** Prompt section carrying the active response style. */
+export const RESPONSE_STYLE_SECTION = "response_style"
+
+/** Set or clear the response style section in pi's prompt sections. */
+export function applyResponseStyle(sections: Record<string, string>, instruction: string): void {
+  if (instruction) sections[RESPONSE_STYLE_SECTION] = instruction
+  else delete sections[RESPONSE_STYLE_SECTION]
 }
 
 /**
- * Append the active response style to the system prompt on every agent turn
+ * Set the active response style as a prompt section on every agent turn
  * and apply its verbosity to OpenAI Responses requests. The style file is
  * re-read each time, so edits apply without a reload.
  */
 export function registerResponseStyle(pi: ExtensionAPI, dir = STYLES_DIR): void {
   pi.on("before_agent_start", async (event) => {
-    const instruction = styleInstruction(state.active, dir)
-    if (!instruction) return undefined
-    return { systemPrompt: withResponseStyle(event.systemPrompt, state.active, instruction) }
+    if (event.systemPromptOptions) applyResponseStyle(event.systemPromptOptions.sections, styleInstruction(state.active, dir))
   })
   pi.on("before_provider_request", (event, ctx) => {
     const { verbosity } = readStyle(state.active, dir).settings
