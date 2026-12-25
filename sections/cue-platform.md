@@ -1,13 +1,8 @@
----
-name: cue-platform
-description: "Working procedures for cue-platform sessions: tasks, linking, status, kinds, cleanup and handover. Builds on the cue skill."
----
-
 # Working in cue-platform
 
-This skill builds on the `cue` skill, which is always loaded alongside it:
+This section builds on the `cue` section, which always precedes it:
 artifacts, frontmatter, addresses and the CLI are defined there. This
-skill says how a session uses them. The aim is for cue to run itself: act
+section says how a session uses them. The aim is for cue to run itself: act
 on these procedures without waiting to be told, and say what you did.
 
 ## Session State
@@ -63,7 +58,7 @@ kind in this order and load the matching skill:
 ### Log
 
 - Log after every commit and whenever a discovery or dead end occurs,
-  following the `cue` skill's rules for entries.
+  following the `cue` section's rules for entries.
 
 ### Create contexts
 
