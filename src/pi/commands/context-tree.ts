@@ -1,7 +1,7 @@
 import { buildSessionContext, convertToLlm, type ExtensionAPI, type ExtensionCommandContext } from "@earendil-works/pi-coding-agent"
 import { matchesKey } from "@earendil-works/pi-tui"
 import { buildTree, renderedPrompt, type Capture, type Extras, type WireMessage } from "../context-tree/model"
-import { ContextTreeView } from "../context-tree/view"
+import { ContextTreeView, fmtTokens } from "../context-tree/view"
 
 let last: Capture | undefined
 let previous: Capture | undefined
@@ -47,7 +47,9 @@ export function registerContextTree(pi: ExtensionAPI): void {
       const roots = buildTree(capture, last ? previous : undefined, extrasOf(ctx, capture))
       const total = roots.reduce((n, r) => n + (r.counted === false ? 0 : r.tokens), 0)
       const when = last ? `last request ${new Date(capture.at).toLocaleTimeString()}` : "rebuilt from session (no request captured since load)"
-      const header = `context tree  ${when}  ~${total} tok`
+      const reported = ctx.getContextUsage()?.tokens
+      const piNote = reported ? `  pi reports ${fmtTokens(reported)}` : ""
+      const header = `context tree  ${when}  ~${fmtTokens(total)} tok (o200k estimate)${piNote}`
       await ctx.ui.custom<void>(
         (tui, theme, kb, done) => {
           const view = new ContextTreeView(theme, () => tui.terminal.rows, roots, header)

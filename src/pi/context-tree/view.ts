@@ -26,7 +26,8 @@ const KIND_COLOR: Record<Kind, Color> = {
 
 type Row = { node: TreeNode; depth: number; path: string }
 
-function fmt(n: number): string {
+/** Token count with a k suffix from one thousand. */
+export function fmtTokens(n: number): string {
   return n >= 1000 ? `${(n / 1000).toFixed(1)}k` : String(n)
 }
 
@@ -140,7 +141,7 @@ export class ContextTreeView {
       ? t.fg("accent", t.bold(node.label)) + count
       : t.fg(KIND_COLOR[node.kind], node.kind.padEnd(KIND_WIDTH)) + node.label + count
     const left = `${"  ".repeat(depth)}${fold}${name}${marks ? " " + marks : ""}`
-    const tok = t.fg(node.counted === false ? "dim" : "muted", fmt(node.tokens).padStart(TOKEN_WIDTH))
+    const tok = t.fg(node.counted === false ? "dim" : "muted", fmtTokens(node.tokens).padStart(TOKEN_WIDTH))
     const note = node.counted === false ? t.fg("dim", " in prompt") : ""
     const nameWidth = Math.max(10, Math.min(NAME_WIDTH, width - TOKEN_WIDTH - 12))
     const cut = truncateToWidth(left, nameWidth, "…")
@@ -160,7 +161,7 @@ export class ContextTreeView {
       const shown = r.lines.slice(r.top, r.top + body)
       const pad = Array(Math.max(0, body - shown.length)).fill("")
       return [
-        truncateToWidth(t.fg("accent", t.bold(`${r.node.label}  ${fmt(r.node.tokens)} tok`)), width),
+        truncateToWidth(t.fg("accent", t.bold(`${r.node.label}  ${fmtTokens(r.node.tokens)} tok`)), width),
         t.fg("border", "─".repeat(width)),
         ...shown.map((l) => truncateToWidth(l, width)),
         ...pad,
