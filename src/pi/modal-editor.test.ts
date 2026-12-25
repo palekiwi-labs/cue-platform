@@ -1,5 +1,5 @@
 import { describe, expect, test } from "bun:test"
-import type { AutocompleteProvider } from "@earendil-works/pi-tui"
+import { type AutocompleteProvider, stripTerminalSequences as stripAnsi, visibleWidth } from "@earendil-works/pi-tui"
 import { mainViewKeys, registerMainViewKey } from "./lib/main-view-keys"
 import { BAR_CURSOR, BLOCK_CURSOR, DEFAULT_CURSOR, ModalMainEditor, isTextInput, mainViewBindings, quit } from "./modal-editor"
 
@@ -153,6 +153,13 @@ describe("ModalMainEditor", () => {
     expect(e.render(40).at(-1)).toContain("NORMAL")
     e.handleInput("i")
     expect(e.render(40).at(-1)).toContain("INSERT")
+  })
+
+  test("mode marker sits at the left of the bottom border", () => {
+    const { e } = editor()
+    const line = stripAnsi(e.render(40).at(-1)!)
+    expect(line.startsWith("── NORMAL ")).toBe(true)
+    expect(visibleWidth(line)).toBe(40)
   })
 
   test("normal-mode letters run registered main-view keys with the context", () => {

@@ -1,7 +1,7 @@
 import { CustomEditor, type ExtensionAPI, type ExtensionContext } from "@earendil-works/pi-coding-agent"
 import { type Binding, helpWidth, KeyHelp } from "../lib/tui/keytable"
 import { mainViewKeys } from "./lib/main-view-keys"
-import { type KeyId, matchesKey, truncateToWidth, visibleWidth } from "@earendil-works/pi-tui"
+import { type KeyId, matchesKey, visibleWidth } from "@earendil-works/pi-tui"
 
 export type EditorMode = "normal" | "insert"
 
@@ -128,10 +128,10 @@ export class ModalMainEditor extends CustomEditor {
   }
 
   protected renderBottomBorder(width: number, hiddenLineCount: number): string {
-    const border = super.renderBottomBorder(width, hiddenLineCount)
     const label = this.mode === "normal" ? " NORMAL " : " INSERT "
-    if (width < visibleWidth(label) + 4) return border
-    return truncateToWidth(border, width - visibleWidth(label) - 2, "") + label + this.borderColor("──")
+    const lead = visibleWidth(label) + 2
+    if (width < lead + 2) return super.renderBottomBorder(width, hiddenLineCount)
+    return this.borderColor("──") + label + super.renderBottomBorder(width - lead, hiddenLineCount)
   }
 }
 
