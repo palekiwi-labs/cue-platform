@@ -1,8 +1,5 @@
 import { describe, expect, test } from "bun:test"
 import type { ExtensionAPI, Skill } from "@earendil-works/pi-coding-agent"
-import { mkdtempSync, writeFileSync } from "node:fs"
-import { tmpdir } from "node:os"
-import { join } from "node:path"
 import {
   buildSkillBlock,
   injectedSkillNames,
@@ -38,17 +35,6 @@ function setup(statusCode = 0, branch: unknown[] = []) {
   }
   return { run: (event: any) => handler!(event, ctx), notes }
 }
-
-function skillFile(content: string, name = "cue"): Skill {
-  const dir = mkdtempSync(join(tmpdir(), "cue-skill-"))
-  const filePath = join(dir, "SKILL.md")
-  writeFileSync(filePath, content)
-  return { name, filePath, baseDir: dir } as unknown as Skill
-}
-
-const SKILL = "---\nname: cue\ndescription: d\n---\n\n# cue\n\nFull body line.\n"
-const PLATFORM = "---\nname: cue-platform\ndescription: p\n---\n\n# platform\n\nProcedure line.\n"
-const both = () => [skillFile(PLATFORM, "cue-platform"), skillFile(SKILL)]
 
 describe("buildSkillBlock", () => {
   test("wraps each skill in order and appends the state", () => {
@@ -101,37 +87,13 @@ describe("findSkill", () => {
 })
 
 describe("before_agent_start injection", () => {
-  test("appends cue then cue-platform without frontmatter", async () => {
+  test("appends only the session state outside a project", async () => {
     const { run, notes } = setup()
-    const out = await run({
-      systemPrompt: "BASE",
-      systemPromptOptions: { skills: both() },
-    })
-    expect(out.systemPrompt.startsWith("BASE\n\n<cue-skill")).toBe(true)
-    expect(out.systemPrompt.indexOf("Full body line.")).toBeLessThan(out.systemPrompt.indexOf("Procedure line."))
-    expect(out.systemPrompt).not.toContain("description: d")
-    expect(out.systemPrompt).not.toContain("description: p")
-    expect(out.systemPrompt).toContain("active context: demo")
+    const out = await run({ systemPrompt: "BASE", systemPromptOptions: { skills: [] } })
+    expect(out.systemPrompt.startsWith("BASE\n\n<cue-session-state>\nactive context: demo")).toBe(true)
+    expect(out.systemPrompt.endsWith("active task: none\n</cue-session-state>")).toBe(true)
+    expect(out.systemPrompt).not.toContain("-skill")
     expect(notes).toHaveLength(0)
-  })
-
-  test("injects cue alone and warns once when cue-platform is missing", async () => {
-    const { run, notes } = setup()
-    const event = { systemPrompt: "BASE", systemPromptOptions: { skills: [skillFile(SKILL)] } }
-    const out = await run(event)
-    await run(event)
-    expect(out.systemPrompt).toContain("Full body line.")
-    expect(out.systemPrompt).not.toContain("<cue-platform-skill")
-    expect(notes).toEqual(["cue-platform skill not loaded by pi; not injected"])
-  })
-
-  test("injects nothing when only cue-platform is loaded", async () => {
-    const { run } = setup()
-    const out = await run({
-      systemPrompt: "BASE",
-      systemPromptOptions: { skills: [skillFile(PLATFORM, "cue-platform")] },
-    })
-    expect(out).toBeUndefined()
   })
 
   test("injects only the active task when one is set", async () => {
@@ -139,53 +101,24 @@ describe("before_agent_start injection", () => {
       { type: "custom", customType: CUE_CONTEXT_TYPE, data: { address: "o/r/c" } },
       { type: "custom", customType: SESSION_TASK_TYPE, data: { address: "o/r/c/task/t.md" } },
     ])
-    const out = await run({
-      systemPrompt: "BASE",
-      systemPromptOptions: { skills: both() },
-    })
+    const out = await run({ systemPrompt: "BASE", systemPromptOptions: { skills: [] } })
     expect(out.systemPrompt).toContain(
       "<cue-session-state>\nactive task: o/r/c/task/t.md\n</cue-session-state>",
     )
     expect(out.systemPrompt).not.toContain("active context: demo")
   })
 
-  test("still injects the skill when cue status fails", async () => {
+  test("explains an unresolved context when cue status fails", async () => {
     const { run } = setup(1)
-    const out = await run({
-      systemPrompt: "BASE",
-      systemPromptOptions: { skills: [skillFile(SKILL)] },
-    })
-    expect(out.systemPrompt).toContain("Full body line.")
+    const out = await run({ systemPrompt: "BASE", systemPromptOptions: { skills: [] } })
     expect(out.systemPrompt).toContain("no active context")
-  })
-
-  test("warns once per skill and leaves the prompt alone when none is loaded", async () => {
-    const { run, notes } = setup()
-    const event = { systemPrompt: "BASE", systemPromptOptions: { skills: [] } }
-    expect(await run(event)).toBeUndefined()
-    expect(await run(event)).toBeUndefined()
-    expect(notes).toEqual([
-      "cue skill not loaded by pi; not injected",
-      "cue-platform skill not loaded by pi; not injected",
-    ])
-  })
-
-  test("warns when the skill file cannot be read", async () => {
-    const { run, notes } = setup()
-    const skill = { name: "cue", filePath: "/nonexistent/SKILL.md" } as Skill
-    const out = await run({
-      systemPrompt: "BASE",
-      systemPromptOptions: { skills: [skill] },
-    })
-    expect(out).toBeUndefined()
-    expect(notes[0]).toContain("/nonexistent/SKILL.md")
   })
 })
 
 describe("projects", () => {
   test("cue-coordinator is injected only for project contexts", () => {
-    expect(injectedSkillNames(false)).toEqual(["cue", "cue-platform"])
-    expect(injectedSkillNames(true)).toEqual(["cue", "cue-platform", "cue-coordinator"])
+    expect(injectedSkillNames(false)).toEqual([])
+    expect(injectedSkillNames(true)).toEqual(["cue-coordinator"])
   })
 
   test("session state names the project", () => {

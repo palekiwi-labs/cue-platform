@@ -8,21 +8,12 @@ import { currentProject, markProjectContext } from "./lib/session-project"
 import { taskKind } from "./lib/task-kind"
 import { currentWorkdir } from "./lib/session-workdir"
 
-/** Name of the foundational skill injected into every session. */
-export const CUE_SKILL_NAME = "cue"
-
-/** Name of the procedures skill injected after the cue skill. */
-export const PLATFORM_SKILL_NAME = "cue-platform"
-
-/** Skills injected into every session, in order. */
-export const INJECTED_SKILLS = [CUE_SKILL_NAME, PLATFORM_SKILL_NAME] as const
-
-/** Skill injected after the others when the session's context is a project. */
+/** Skill injected when the session's context is a project. */
 export const COORDINATOR_SKILL_NAME = "cue-coordinator"
 
 /** Names of the skills to inject, given whether the session's context is a project. */
 export function injectedSkillNames(project: boolean): readonly string[] {
-  return project ? [...INJECTED_SKILLS, COORDINATOR_SKILL_NAME] : INJECTED_SKILLS
+  return project ? [COORDINATOR_SKILL_NAME] : []
 }
 
 let injectedPaths: string[] = []
@@ -110,15 +101,10 @@ async function cueStatus(pi: ExtensionAPI, cwd: string): Promise<string | null> 
 }
 
 /**
- * Inject the cue and cue-platform skills into the system prompt on every
- * agent turn.
- *
- * `before_agent_start` runs in every pi mode (interactive, print, rpc), so
- * subagents spawned as pi processes receive them too. Rewriting the system
- * prompt per turn keeps the skills out of the message history, so they
- * cannot be compacted away. Skills are re-read each turn: edits to SKILL.md
- * take effect without a copy step or restart. Without the cue skill nothing
- * is injected; a missing cue-platform skill only drops that section.
+ * Append the session state, and the coordinator skill in project sessions,
+ * to the system prompt on every agent turn. The cue and cue-platform texts
+ * reach the prompt through the global AGENTS.md built by the home-manager
+ * module, not through this extension.
  */
 export function registerCueSkillInjection(pi: ExtensionAPI): void {
   const warned = new Set<string>()
@@ -142,7 +128,6 @@ export function registerCueSkillInjection(pi: ExtensionAPI): void {
       else loaded.push(read)
     }
     injectedPaths = loaded.map((s) => s.path)
-    if (loaded[0]?.name !== CUE_SKILL_NAME) return undefined
 
     const status = task ? null : await cueStatus(pi, currentWorkdir(ctx))
     const block = buildSkillBlock(loaded, sessionState(status, task, task ? taskKind(task) : undefined, project))

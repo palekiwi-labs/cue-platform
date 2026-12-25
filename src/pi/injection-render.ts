@@ -5,7 +5,7 @@ import { stripFrontmatter } from "@earendil-works/pi-coding-agent"
 import { Text } from "@earendil-works/pi-tui"
 import { countTokens } from "gpt-tokenizer"
 import { CUE_CONTEXT_TYPE, type CueContextDetails } from "./lib/current-context"
-import { buildSkillBlock, INJECTED_SKILLS, injectedSkillPaths } from "./skill-injection"
+import { buildSkillBlock, injectedSkillPaths } from "./skill-injection"
 
 export interface InjectionSection {
   label: string
@@ -101,11 +101,11 @@ let skillCache: { key: string; tokens: number } | undefined
 /**
  * Tokens of the skill block the system prompt carries on every turn,
  * measured from the injected SKILL.md files with an empty session state;
- * undefined unless every injected skill is among them and readable.
+ * undefined when no skill is injected or one is unreadable.
  */
 export function skillBlockTokens(paths: readonly string[] = injectedSkillPaths()): number | undefined {
   try {
-    if (paths.length !== INJECTED_SKILLS.length) return undefined
+    if (paths.length === 0) return undefined
     const key = paths.map((p) => `${p}:${statSync(p).mtimeMs}`).join("|")
     if (skillCache?.key === key) return skillCache.tokens
     const skills = paths.map((path) => ({
@@ -148,7 +148,7 @@ export function collapsedLines(
     `~${fmtTok(summary.total)} tokens injected` +
     (skillTokens === undefined
       ? ""
-      : theme.fg("muted", `  ·  cue skills in system prompt ~${fmtTok(skillTokens)} every turn`))
+      : theme.fg("muted", `  ·  injected skills in system prompt ~${fmtTok(skillTokens)} every turn`))
   const width = Math.max(0, ...summary.sections.map((s) => s.label.length))
   const max = Math.max(0, ...summary.sections.map((s) => s.tokens))
   const rows = summary.sections.map(
