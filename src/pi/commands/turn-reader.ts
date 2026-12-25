@@ -196,7 +196,6 @@ export async function openTurnReader(
   ctx: ExtensionContext,
   speaker?: TurnSpeaker,
   copy: ClipboardWriter = copyToClipboard,
-  turnKey?: string,
 ): Promise<void> {
   if (!ctx.hasUI) return
   const branch = ctx.sessionManager.getBranch() as Parameters<typeof branchTurns>[0]
@@ -207,7 +206,7 @@ export async function openTurnReader(
     return
   }
   const running = !ctx.isIdle()
-  let at = nearestTurn(turns, turns, turnKey)
+  let at = turns.length - 1
   let view: ReaderView = "agent"
   const position = () => ({ index: at, total: turns.length, latest: turns[at]!.latest })
   const shown = () => turns[at]!

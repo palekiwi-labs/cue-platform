@@ -205,7 +205,8 @@ interface Body {
 }
 
 /**
- * Boxed, scrollable view of one turn's assistant messages, rendered as
+ * Boxed, scrollable view of one turn's assistant messages, or in the
+ * read-only user view of the user message that opened it, rendered as
  * Markdown and separated by a rule. Shows the last message until toggled to
  * all messages. Grows with the content up to the rows `rows()` reports, then
  * scrolls. Opens in focus mode on the first chunk: the arrows step through
