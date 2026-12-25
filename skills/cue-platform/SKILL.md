@@ -54,6 +54,11 @@ kind in this order and load the matching skill:
 
 - Implement the requested scope only. Capture anything else as a task or
   note in the context it belongs to, instead of doing it.
+- A finding that belongs to another project goes to that project's
+  inbox as an open note, `note/inbox/<slug>.md` in the project
+  context: first line `origin: <your context>`, the finding, refs to
+  the evidence, a suggested home marked as a suggestion. Never create
+  tasks in another project; its coordinator triages the inbox.
 
 ### Log
 
