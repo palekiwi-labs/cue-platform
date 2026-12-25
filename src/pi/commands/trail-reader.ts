@@ -6,7 +6,7 @@ import { COPY_COMMAND_KEY, COPY_OUTPUT_KEY, ERRORS_KEY, NEXT_TURN_KEY, PREV_TURN
 import { TrailGlance } from "../trail-reader/glance"
 import { dropBackdrop, releaseBackdrop, showBackdrop } from "../lib/backdrop"
 import { MARGIN_Y } from "../turn-reader/reader"
-import { nearestTurn, openTurnReader, READER_TAB_KEY, setReaderTab, type TurnSpeaker } from "./turn-reader"
+import { nearestTurn } from "./turn-reader"
 
 /** Trail key that opens the full-screen browser on the highlighted call. */
 export const BROWSE_KEY = "enter"
@@ -16,7 +16,6 @@ export type ClipboardWriter = (text: string) => Promise<void>
 
 interface TrailDeps {
   copy: ClipboardWriter
-  speaker?: TurnSpeaker
 }
 
 let deps: TrailDeps = { copy: copyToClipboard }
@@ -37,7 +36,7 @@ function loadTurns(ctx: ExtensionContext): { all: TrailTurn[]; turns: TrailTurn[
   return { all, turns: all.filter((t) => t.calls.length > 0) }
 }
 
-type Next = { view: "text"; key: string } | { view: "browse"; key: string; call: number; errors: boolean } | undefined
+type Next = { view: "browse"; key: string; call: number; errors: boolean } | undefined
 
 /**
  * Open the compact trail on the turn with `turnKey`, else on the latest turn
@@ -93,10 +92,6 @@ export async function openTrail(ctx: ExtensionContext, turnKey?: string, callInd
             next = { view: "browse", key: turns[at]!.key, call: Math.max(0, glance.index()), errors: glance.errors() }
             return close()
           }
-          else if (matchesKey(data, READER_TAB_KEY)) {
-            next = { view: "text", key: turns[at]!.key }
-            return close()
-          }
           else if (kb.matches(data, "tui.select.cancel") || data === "q") {
             return close()
           }
@@ -113,8 +108,7 @@ export async function openTrail(ctx: ExtensionContext, turnKey?: string, callInd
       }),
     },
   )
-  if (next?.view === "text") await openTurnReader(ctx, deps.speaker, undefined, next.key)
-  else if (next?.view === "browse") await openTrailBrowser(ctx, next.key, next.call, next.errors)
+  if (next?.view === "browse") await openTrailBrowser(ctx, next.key, next.call, next.errors)
 }
 
 /**
@@ -182,9 +176,8 @@ export async function openTrailBrowser(ctx: ExtensionContext, turnKey?: string, 
   if (back) await openTrail(ctx, back.key, back.call, back.errors)
 }
 
-export function registerTrailReader(pi: ExtensionAPI, speaker?: TurnSpeaker, copy: ClipboardWriter = copyToClipboard): void {
-  deps = { copy, speaker }
-  setReaderTab((ctx, key) => openTrail(ctx, key))
+export function registerTrailReader(pi: ExtensionAPI, copy: ClipboardWriter = copyToClipboard): void {
+  deps = { copy }
   pi.registerCommand("cue:trail", {
     description: "Glance at the tool calls of the latest turn",
     handler: async (_args, ctx) => openTrail(ctx),

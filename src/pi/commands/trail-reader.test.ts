@@ -1,7 +1,6 @@
-import { afterEach, describe, expect, test } from "bun:test"
+import { describe, expect, test } from "bun:test"
 import { type ExtensionAPI, type ExtensionContext, initTheme } from "@earendil-works/pi-coding-agent"
 import { openTrail, registerTrailReader } from "./trail-reader"
-import { setReaderTab } from "./turn-reader"
 
 initTheme("dark", false)
 
@@ -82,17 +81,14 @@ const branch = [
 
 const has = (lines: string[], text: string) => lines.some((l) => l.includes(text))
 const ENTER = "\r"
-const TAB = "\t"
 
 function run(b: unknown[]) {
   const f = fakeCtx(b)
-  registerTrailReader({ registerCommand() {} } as unknown as ExtensionAPI, undefined, f.copy)
+  registerTrailReader({ registerCommand() {} } as unknown as ExtensionAPI, f.copy)
   return f
 }
 
 describe("openTrail", () => {
-  afterEach(() => setReaderTab(undefined))
-
   test("notifies when the session has no tool calls", async () => {
     const { ctx, notes, events } = run(branch.slice(0, 1))
     await openTrail(ctx)
@@ -151,20 +147,6 @@ describe("openTrail", () => {
     const browser = frames.find((f) => f[0]!.includes("trail browser"))!
     expect(has(browser, "clean")).toBe(true)
     expect(frames.at(-1)![0]).toContain("trail · turn 2/2")
-  })
-
-  test("tab opens the turn reader on the same turn", async () => {
-    const withText = [...branch.slice(0, 2), { type: "message", message: { role: "assistant", content: [{ type: "text", text: "said one" }] } }, ...branch.slice(2)]
-    const { ctx, keys, frames, log } = run(withText)
-    keys.push(LEFT, TAB, "q")
-    await openTrail(ctx)
-    expect(has(frames.at(-1)!, "said one")).toBe(true)
-    expect(log.filter((e) => e.startsWith("backdrop"))).toEqual([
-      "backdrop 1 shown",
-      "backdrop 2 shown",
-      "backdrop 1 hidden",
-      "backdrop 2 hidden",
-    ])
   })
 
   test("the backdrop stays up while switching views", async () => {
