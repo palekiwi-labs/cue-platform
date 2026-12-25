@@ -47,6 +47,22 @@ describe("buildTree", () => {
   })
 })
 
+describe("declaration after injected messages", () => {
+  test("treats the first system message as the declaration, not a patch", () => {
+    const messages: WireMessage[] = [
+      { role: "user", content: "<cue-context>\nbriefing\n</cue-context>" },
+      { role: "user", content: "hello" },
+      lead,
+    ]
+    const [system, , messagesNode] = buildTree({ at: 0, messages })
+    expect(system!.children!.map((c) => c.label)).toEqual(["base prompt", "skills", "cwd"])
+    expect(messagesNode!.children!.map((c) => c.label)).toEqual(["#0", "#1"])
+    const rendered = renderedPrompt(messages)
+    const [withPrompt] = buildTree({ at: 0, messages }, undefined, { prompt: { rendered, effective: rendered } })
+    expect(withPrompt!.children!.map((c) => c.label)).toEqual(["base prompt", "skills", "cwd"])
+  })
+})
+
 describe("turn additions", () => {
   test("shows prompt text appended for the turn as an injected section", () => {
     const messages = [lead]

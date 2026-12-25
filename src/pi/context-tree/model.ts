@@ -136,9 +136,15 @@ function messageNode(m: WireMessage, index: number, fresh: boolean): TreeNode {
   return taggedNode("user", head, text, marks)
 }
 
+/** Index of the system message declaring the prompt; injected messages may precede it. */
+function declarationIndex(messages: WireMessage[]): number {
+  return messages.findIndex((m) => m.role === "system")
+}
+
 /** Final value of every section after replaying later system patches, with the patching indices. */
 function replaySections(messages: WireMessage[]): Map<string, { text: string; patchedAt: number[] }> {
   const out = new Map<string, { text: string; patchedAt: number[] }>()
+  const decl = declarationIndex(messages)
   messages.forEach((m, i) => {
     if (m.role !== "system") return
     for (const [name, value] of Object.entries(m.sections ?? {})) {
@@ -147,7 +153,7 @@ function replaySections(messages: WireMessage[]): Map<string, { text: string; pa
         out.delete(name)
         continue
       }
-      out.set(name, { text: value, patchedAt: i === 0 ? [] : [...(prev?.patchedAt ?? []), i] })
+      out.set(name, { text: value, patchedAt: i === decl ? [] : [...(prev?.patchedAt ?? []), i] })
     }
   })
   return out
@@ -173,7 +179,8 @@ export function renderedPrompt(messages: WireMessage[]): string {
 /** Build the tree of one request; `previous` marks what changed since the last captured request. */
 export function buildTree(capture: Capture, previous?: Capture, extras: Extras = {}): TreeNode[] {
   const msgs = capture.messages
-  const lead = msgs[0]?.role === "system" ? msgs[0] : undefined
+  const decl = declarationIndex(msgs)
+  const lead = decl >= 0 ? msgs[decl] : undefined
   const prevSections = previous ? replaySections(previous.messages) : undefined
 
   const systemKids: TreeNode[] = []
@@ -223,7 +230,7 @@ export function buildTree(capture: Capture, previous?: Capture, extras: Extras =
   }
 
   const prevCount = previous?.messages.length ?? msgs.length
-  const rest = msgs.map((m, i) => ({ m, i })).filter(({ i }) => !(i === 0 && lead))
+  const rest = msgs.map((m, i) => ({ m, i })).filter(({ i }) => i !== decl)
   tree.push(branch("group", "messages", rest.map(({ m, i }) => messageNode(m, i, !!previous && i >= prevCount))))
   return tree
 }

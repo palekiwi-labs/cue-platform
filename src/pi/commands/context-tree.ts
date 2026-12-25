@@ -14,7 +14,7 @@ function snapshot(messages: readonly unknown[]): WireMessage[] {
 function fromSession(ctx: ExtensionCommandContext): Capture {
   const session = buildSessionContext(ctx.sessionManager.getEntries(), ctx.sessionManager.getLeafId())
   const messages = snapshot(convertToLlm(session.messages))
-  if (messages[0]?.role !== "system") messages.unshift({ role: "system", content: ctx.getSystemPrompt() })
+  if (!messages.some((m) => m.role === "system")) messages.unshift({ role: "system", content: ctx.getSystemPrompt() })
   return { at: Date.now(), messages }
 }
 
