@@ -9,6 +9,9 @@ const PASTE_START = "\x1b[200~"
 const PASTE_END = "\x1b[201~"
 const KITTY_KEY = /^\x1b\[(\d+)(?::\d*)*(?:;(\d+)(?::\d+)?)?(?:;[\d:]+)?u$/
 const SHIFT = 1
+export const BAR_CURSOR = "\x1b[6 q"
+export const BLOCK_CURSOR = "\x1b[2 q"
+export const DEFAULT_CURSOR = "\x1b[0 q"
 
 function isKittyPrintable(data: string): boolean {
   const match = KITTY_KEY.exec(data)
@@ -34,6 +37,13 @@ export function isTextInput(data: string): boolean {
 export class ModalMainEditor extends CustomEditor {
   mode: EditorMode = "normal"
   private swallowingPaste = false
+  private barCursor = false
+  private hardwareCursorBefore = false
+
+  render(width: number): string[] {
+    this.updateCursor()
+    return super.render(width)
+  }
 
   handleInput(data: string): void {
     if (this.mode === "insert") return this.handleInsert(data)
@@ -66,7 +76,25 @@ export class ModalMainEditor extends CustomEditor {
   setMode(mode: EditorMode): void {
     if (this.mode === mode) return
     this.mode = mode
+    this.updateCursor()
     this.tui.requestRender()
+  }
+
+  /** Normal mode shows the terminal cursor as a thin bar; insert mode restores pi's cursor. */
+  private updateCursor(): void {
+    const want = this.mode === "normal"
+    if (want === this.barCursor) return
+    this.barCursor = want
+    if (want) this.hardwareCursorBefore = this.tui.getShowHardwareCursor()
+    this.tui.setShowHardwareCursor(want ? true : this.hardwareCursorBefore)
+    this.tui.terminal.write(want ? BAR_CURSOR : BLOCK_CURSOR)
+  }
+
+  /** Restores pi's cursor setting and the terminal's default cursor shape. */
+  releaseCursor(): void {
+    if (this.barCursor) this.tui.setShowHardwareCursor(this.hardwareCursorBefore)
+    this.barCursor = false
+    this.tui.terminal.write(DEFAULT_CURSOR)
   }
 
   protected renderBottomBorder(width: number, hiddenLineCount: number): string {
@@ -78,8 +106,17 @@ export class ModalMainEditor extends CustomEditor {
 }
 
 export function registerModalEditor(pi: ExtensionAPI): void {
+  let current: ModalMainEditor | undefined
   pi.on("session_start", (_event, ctx) => {
     if (!ctx.hasUI) return
-    ctx.ui.setEditorComponent((tui, theme, keybindings) => new ModalMainEditor(tui, theme, keybindings))
+    ctx.ui.setEditorComponent((tui, theme, keybindings) => {
+      current?.releaseCursor()
+      current = new ModalMainEditor(tui, theme, keybindings)
+      return current
+    })
+  })
+  pi.on("session_shutdown", () => {
+    current?.releaseCursor()
+    current = undefined
   })
 }

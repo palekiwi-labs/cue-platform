@@ -1,16 +1,23 @@
 import { describe, expect, test } from "bun:test"
 import type { AutocompleteProvider } from "@earendil-works/pi-tui"
-import { ModalMainEditor, isTextInput } from "./modal-editor"
+import { BAR_CURSOR, BLOCK_CURSOR, DEFAULT_CURSOR, ModalMainEditor, isTextInput } from "./modal-editor"
 
 const id = (s: string) => s
 const keybindings = { matches: () => false } as never
 
 function editor() {
-  const tui = { terminal: { rows: 40, columns: 80 }, requestRender: () => {} } as never
+  const written: string[] = []
+  let hardware = false
+  const tui = {
+    terminal: { rows: 40, columns: 80, write: (s: string) => written.push(s) },
+    requestRender: () => {},
+    getShowHardwareCursor: () => hardware,
+    setShowHardwareCursor: (on: boolean) => { hardware = on },
+  } as never
   const e = new ModalMainEditor(tui, { borderColor: id, selectList: { selectedPrefix: id, selectedText: id, description: id, scrollInfo: id, noMatch: id } } as never, keybindings)
   const submitted: string[] = []
   e.onSubmit = (text) => submitted.push(text)
-  return { e, submitted }
+  return { e, submitted, written, hardware: () => hardware }
 }
 
 const type = (e: ModalMainEditor, text: string) => [...text].forEach((ch) => e.handleInput(ch))
@@ -101,6 +108,28 @@ describe("ModalMainEditor", () => {
     expect(e.mode).toBe("insert")
     e.handleInput("\x1b")
     expect(e.mode).toBe("normal")
+  })
+
+  test("thin bar cursor in normal mode, pi's cursor in insert mode", () => {
+    const { e, written, hardware } = editor()
+    e.render(40)
+    expect(written).toEqual([BAR_CURSOR])
+    expect(hardware()).toBe(true)
+    e.handleInput("i")
+    expect(written.at(-1)).toBe(BLOCK_CURSOR)
+    expect(hardware()).toBe(false)
+    e.handleInput("\x1b")
+    expect(written.at(-1)).toBe(BAR_CURSOR)
+    e.render(40)
+    expect(written.filter((w) => w === BAR_CURSOR)).toHaveLength(2)
+  })
+
+  test("releasing restores pi's setting and the default shape", () => {
+    const { e, written, hardware } = editor()
+    e.render(40)
+    e.releaseCursor()
+    expect(written.at(-1)).toBe(DEFAULT_CURSOR)
+    expect(hardware()).toBe(false)
   })
 
   test("mode marker in the bottom border", () => {
