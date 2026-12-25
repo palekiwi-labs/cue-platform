@@ -50,7 +50,7 @@ import { type ActivityFeed, followActivity } from "./activity-source.js";
 import { repoLabel } from "./activity.js";
 import { loadWalkthrough, loadWalkthroughSources, WalkthroughView } from "./walkthrough.js";
 import { detectProject, type Project } from "./project.js";
-import { listWorktrees, openTmuxWindow } from "./worktrees-source.js";
+import { listWorktrees, openTmuxWindow, pullWorktree } from "./worktrees-source.js";
 import { sortByLastCommit, type WorktreeRow, WorktreesView, worktreeCommits, worktreeRows } from "./worktrees.js";
 
 let contextOverride: string | null = null;
@@ -624,6 +624,8 @@ function showPrs(repo: string, project: Project | null): void {
     onRefresh: loadWorktrees,
     onCopy: (text) => process.stdout.write(osc52(text)),
     onShell: openTmuxWindow,
+    onPull: (row) => pullWorktree(row.path, row.branch),
+    requestRender: () => router.tui.requestRender(),
     commits: worktreeCommits,
     onOpenCommit: openWorktree,
   });

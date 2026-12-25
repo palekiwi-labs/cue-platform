@@ -186,6 +186,8 @@ export interface WorktreesOptions {
   onRefresh: () => WorktreeRow[];
   onCopy: (text: string) => void;
   onShell: (path: string, name: string) => void;
+  onPull?: (row: WorktreeRow) => Promise<string>;
+  requestRender?: () => void;
   commits?: (row: WorktreeRow) => Commit[];
   onOpenCommit?: (row: WorktreeRow, sha: string) => void;
 }
@@ -208,6 +210,7 @@ export class WorktreesView implements Component {
   private paneFocus = false;
   private commitCursor = 0;
   private paneOffset = 0;
+  private readonly pulling = new Set<string>();
   private readonly commitCache = new Map<string, { commits: Commit[]; error: string | null }>();
 
   constructor(opts: WorktreesOptions) {
@@ -405,6 +408,30 @@ export class WorktreesView implements Component {
     });
   }
 
+  private pull(): void {
+    const onPull = this.opts.onPull;
+    const row = this.selected();
+    if (onPull === undefined || row === undefined) return;
+    const label = rowLabel(row);
+    if (this.pulling.has(row.path)) {
+      this.notice = { text: `already pulling ${label}`, error: false };
+      return;
+    }
+    this.pulling.add(row.path);
+    this.notice = { text: `pulling ${label}...`, error: false };
+    void onPull(row).then(
+      (text) => this.pulled(row.path, { text, error: false }),
+      (e: unknown) => this.pulled(row.path, { text: `pull ${label} failed: ${e instanceof Error ? e.message : String(e)}`, error: true }),
+    );
+  }
+
+  private pulled(path: string, notice: { text: string; error: boolean }): void {
+    this.pulling.delete(path);
+    this.refresh();
+    if (this.notice === null) this.notice = notice;
+    this.opts.requestRender?.();
+  }
+
   handleInput(data: string): void {
     this.notice = null;
     if (data === "C") {
@@ -457,6 +484,9 @@ export class WorktreesView implements Component {
         this.commitCursor = 0;
         this.paneOffset = 0;
         this.applyFilter();
+        return;
+      case "u":
+        this.pull();
         return;
       case "y":
         this.copy((row) => row.branch ?? row.head);
@@ -567,7 +597,7 @@ export class WorktreesView implements Component {
     const pane = this.opts.commits === undefined ? "" : k("C", this.commitsPane ? "hide commits" : "commits");
     const keys = this.paneFocus && this.paneShown()
       ? ` ${k("j/k", "commit")}${k("enter", "show")}${k("y", "copy hash")}${pane}${k("tab/esc", "back")}`
-      : ` ${k("j/k", "move")}${k("enter", "open")}${this.opts.project === undefined ? "" : k("←/→", "fold")}${this.paneShown() ? k("tab", "commits") : ""}${k("y", "copy branch")}${k("p", "copy path")}${k("t", "tmux window")}${this.opts.project === undefined ? "" : k("f", this.onlyProject ? "all" : "project only")}${k("R", "refresh")}${pane}${k("q", "quit")}`;
+      : ` ${k("j/k", "move")}${k("enter", "open")}${this.opts.project === undefined ? "" : k("←/→", "fold")}${this.paneShown() ? k("tab", "commits") : ""}${this.opts.onPull === undefined ? "" : k("u", "pull")}${k("y", "copy branch")}${k("p", "copy path")}${k("t", "tmux window")}${this.opts.project === undefined ? "" : k("f", this.onlyProject ? "all" : "project only")}${k("R", "refresh")}${pane}${k("q", "quit")}`;
     const pos = lines.length > 0 ? `${this.cursor + 1}/${lines.length} ` : "";
     const room = Math.max(1, width - pos.length - 2);
     const left = this.notice === null ? keys : ` ${this.notice.error ? C.del : C.add}${this.notice.text}`;
