@@ -17,6 +17,7 @@ import { registerSessionMenus } from "./commands/session-menus"
 import { registerTurnReader } from "./commands/turn-reader"
 import { registerThresholdsCommand } from "./commands/thresholds"
 import { registerSessionNaming } from "./session-name"
+import { registerProjectAutolink } from "./project-autolink"
 import { registerInjectFlag } from "./inject-flag"
 import { registerConfig } from "./lib/config"
 import { thresholdsOf } from "./lib/session-thresholds"
@@ -89,6 +90,7 @@ export default function cuePlatform(pi: ExtensionAPI): void {
   registerResponseStyle(pi)
   registerSessionNaming(pi)
   registerInjectFlag(pi)
+  registerProjectAutolink(pi)
   registerSessionLabel(pi)
   registerSessionEnv(pi)
   registerSessionTask(pi)
