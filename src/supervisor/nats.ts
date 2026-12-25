@@ -5,6 +5,7 @@ import { API_PREFIX, HEARTBEAT_BUCKET, HEARTBEAT_KEY, HEARTBEAT_TTL_MS, apiReply
 import type { LaunchEnvironment } from "./run";
 
 export async function serveNats(env: LaunchEnvironment, signal: AbortSignal): Promise<void> {
+  // The daemon outlives NATS outages: wait for the first connection and reconnect without limit.
   const connecting = connect({
     servers: env.env.CUE_NATS_URL?.trim() || "nats://127.0.0.1:4222",
     name: "cue-supervisor",
@@ -13,12 +14,15 @@ export async function serveNats(env: LaunchEnvironment, signal: AbortSignal): Pr
     maxReconnectAttempts: -1,
     reconnectTimeWait: 1_000,
   });
-  const aborted = new Promise<null>((resolve) => {
-    if (signal.aborted) resolve(null);
-    signal.addEventListener("abort", () => resolve(null), { once: true });
-  });
+  let resolveAborted: (value: null) => void = () => {};
+  const aborted = new Promise<null>((resolve) => { resolveAborted = resolve; });
+  const onAbort = () => resolveAborted(null);
+  if (signal.aborted) onAbort();
+  signal.addEventListener("abort", onAbort, { once: true });
   const nc = await Promise.race([connecting, aborted]);
+  signal.removeEventListener("abort", onAbort);
   if (nc === null) {
+    // Aborted while connecting: close the connection once it is established.
     void connecting.then((late) => late.close(), () => undefined);
     return;
   }
@@ -28,21 +32,26 @@ export async function serveNats(env: LaunchEnvironment, signal: AbortSignal): Pr
   try {
     const domain = env.env.CUE_NATS_JS_DOMAIN === undefined ? "pale" : env.env.CUE_NATS_JS_DOMAIN.trim();
     const kvm = new Kvm(jetstream(nc, domain ? { domain } : {}));
-    const openBucket = () => kvm.create(HEARTBEAT_BUCKET, { history: 1, ttl: HEARTBEAT_TTL_MS });
-    let kv: KV | undefined = await openBucket();
-    const sub = nc.subscribe(`${API_PREFIX}.*`);
+    let kv: KV | undefined;
+    let beating = false;
     const beat = async () => {
-      kv ??= await openBucket();
-      await kv.put(HEARTBEAT_KEY, JSON.stringify({ v: 1, updatedAt: Date.now(), api: API_PREFIX }));
+      if (beating) return;
+      beating = true;
+      try {
+        kv ??= await kvm.create(HEARTBEAT_BUCKET, { history: 1, ttl: HEARTBEAT_TTL_MS });
+        await kv.put(HEARTBEAT_KEY, JSON.stringify({ v: 1, updatedAt: Date.now(), api: API_PREFIX }));
+      } catch (error) {
+        // Drop the bucket handle so the next beat reopens it.
+        kv = undefined;
+        console.error(JSON.stringify({ heartbeat: "failed", error: (error as Error).message }));
+      } finally {
+        beating = false;
+      }
     };
+    const sub = nc.subscribe(`${API_PREFIX}.*`);
     await nc.flush();
     await beat();
-    timer = setInterval(() => {
-      void beat().catch((error: Error) => {
-        kv = undefined;
-        console.error(JSON.stringify({ heartbeat: "failed", error: error.message }));
-      });
-    }, 5_000);
+    timer = setInterval(() => { void beat(); }, 5_000);
     if (signal.aborted) close();
     for await (const msg of sub) {
       if (!msg.reply) continue;

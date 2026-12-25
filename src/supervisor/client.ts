@@ -22,13 +22,14 @@ const REQUEST_TIMEOUT_MS = 10_000
 const DEFAULT_WAIT_MS = 30_000
 const RETRY_DELAY_MS = 500
 
-function waitMs(env: NodeJS.ProcessEnv): number {
-  const value = Number(env.CUE_SUPERVISOR_WAIT_MS)
-  return env.CUE_SUPERVISOR_WAIT_MS !== undefined && Number.isFinite(value) && value >= 0 ? value : DEFAULT_WAIT_MS
+function waitBudgetMs(env: NodeJS.ProcessEnv): number {
+  const raw = env.CUE_SUPERVISOR_WAIT_MS?.trim()
+  const value = raw ? Number(raw) : NaN
+  return Number.isFinite(value) && value >= 0 ? value : DEFAULT_WAIT_MS
 }
 
-async function retryUnavailable<T>(waitForMs: number, attempt: () => Promise<T>): Promise<T> {
-  const deadline = Date.now() + waitForMs
+async function retryUnavailable<T>(budgetMs: number, attempt: () => Promise<T>): Promise<T> {
+  const deadline = Date.now() + budgetMs
   for (;;) {
     try {
       return await attempt()
@@ -44,11 +45,11 @@ async function retryUnavailable<T>(waitForMs: number, attempt: () => Promise<T>)
  * CUE_SUPERVISOR_WAIT_MS (default 30s) while NATS or the supervisor is down.
  */
 export async function connectSupervisor(env: NodeJS.ProcessEnv = process.env): Promise<SupervisorClient> {
-  const wait = waitMs(env)
-  const nc = await retryUnavailable(wait, () => connectOnce(env))
+  const budgetMs = waitBudgetMs(env)
+  const nc = await retryUnavailable(budgetMs, () => connectOnce(env))
   return {
     request<T>(operation: string, body: unknown, timeoutMs = REQUEST_TIMEOUT_MS): Promise<T> {
-      return retryUnavailable(wait, () => requestOnce<T>(nc, operation, body, timeoutMs))
+      return retryUnavailable(budgetMs, () => requestOnce<T>(nc, operation, body, timeoutMs))
     },
     async close() {
       await nc.close()
@@ -63,6 +64,7 @@ async function connectOnce(env: NodeJS.ProcessEnv): Promise<NatsConnection> {
       servers: env.CUE_NATS_URL?.trim() || "nats://127.0.0.1:4222",
       name: "cue-delegate",
       timeout: 2_000,
+      // Long waits on a run survive a NATS restart; requests stay bounded by their timeout.
       maxReconnectAttempts: -1,
     })
   } catch (error) {
