@@ -59,7 +59,7 @@ test("R retries absent and unfinished runs, preserves finding identity, clamps a
   const f = fixture();
   try {
     const tab = findingsTab(f.host);
-    assert.match(text(tab), /R refresh/);
+    assert.match(text(tab), /r refresh/);
     const address = "org/repo/review-pr-7/review/runs/100-run";
     const run = { head: f.head, base: f.head, state: "running" };
     f.write(`${address}/run.json`, run);
@@ -70,19 +70,19 @@ test("R retries absent and unfinished runs, preserves finding identity, clamps a
     const verify = (findings: unknown[]) => f.write(`${address}/verifiers-test.json`, { findings });
     verify([finding("a", 1), finding("b", 2), finding("c", 3)]);
     f.write(`${address}/run.json`, { ...run, state: "completed" });
-    tab.handleInput("R");
+    tab.handleInput("r");
     tab.handleInput("j");
     verify([finding("c", 3), finding("a", 1), finding("b", 20)]);
-    tab.handleInput("R");
+    tab.handleInput("r");
     tab.handleInput("e");
     assert.equal(f.opened.at(-1), "a.ts:20");
     assert.match(text(tab), /refreshedSource/);
     verify([finding("a", 10)]);
-    tab.handleInput("R");
+    tab.handleInput("r");
     tab.handleInput("e");
     assert.equal(f.opened.at(-1), "a.ts:10");
     f.write(`${address}/run.json`, { head: "missing" });
-    tab.handleInput("R");
+    tab.handleInput("r");
     tab.handleInput("e");
     assert.equal(f.opened.at(-1), "a.ts:10");
     assert.equal(f.errors.length, 2);
@@ -93,12 +93,12 @@ test("R retries absent and unfinished runs, preserves finding identity, clamps a
     f.host.prHead = head;
     f.write(`${address}/run.json`, { ...run, head });
     verify([finding("a", 1)]);
-    tab.handleInput("R");
+    tab.handleInput("r");
     assert.match(text(tab), /newSourceAfterRefresh/);
     assert.doesNotMatch(text(tab), /refreshedSource/);
     verify([]);
     f.write(`${address}/run.json`, run);
-    tab.handleInput("R");
+    tab.handleInput("r");
     assert.match(text(tab), /Findings 0/);
   } finally {
     f.cleanup();
@@ -124,11 +124,11 @@ test("R reloads walkthrough sources and positions and re-evaluates address-bound
       ],
     });
     f.write(address, { version: 99, head: f.head });
-    tab.handleInput("R");
+    tab.handleInput("r");
     assert.equal(f.errors.length, 1);
     f.errors.length = 0;
     write([section("First", 1), section("Second", 2)]);
-    tab.handleInput("R");
+    tab.handleInput("r");
     tab.handleInput("\x1b[1;5B");
     tab.handleInput("\x1b[1;5B");
     tab.handleInput("\x1b[B");
@@ -137,24 +137,24 @@ test("R reloads walkthrough sources and positions and re-evaluates address-bound
     drafts.write({ chunk: 0, section: 0, step: 1 });
     assert.equal(hub.entries()[0]?.outdated, false);
     write([section("First new", 1), section("Second changed", 3)], true);
-    tab.handleInput("R");
+    tab.handleInput("r");
     tab.handleInput("e");
     assert.deepEqual(f.errors, []);
     assert.equal(f.opened.at(-1), "a.ts:3");
     assert.match(text(tab), /refreshedSource/);
-    assert.match(text(tab), /R refresh/);
+    assert.match(text(tab), /r refresh/);
     assert.equal(hub.entries()[0]?.outdated, true);
     assert.equal(drafts.round()[0]?.comment.outdated, true);
     write([section("Only step", 1)], true);
-    tab.handleInput("R");
+    tab.handleInput("r");
     tab.handleInput("e");
     assert.equal(f.opened.at(-1), "a.ts:1");
     f.write(address, { version: 99 });
-    tab.handleInput("R");
+    tab.handleInput("r");
     assert.match(text(tab), /Only step/);
     assert.equal(f.errors.length, 1);
     f.write(address, { version: 1, head: f.head, base: f.head, title: "Empty", chunks: [] });
-    tab.handleInput("R");
+    tab.handleInput("r");
     assert.match(text(tab), /Empty/);
   } finally {
     f.cleanup();

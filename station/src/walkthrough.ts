@@ -810,7 +810,7 @@ export class WalkthroughView implements Component {
 
     const k = (key: string, what: string): string => `${C.text}${key}${C.dim} ${what}  `;
     const pane = this.pane === null ? "" : k("C", "comments");
-    const keys = (this.opts.refreshable ? ` ${k("R", "refresh")}` : "") + (this.notice !== null
+    const keys = (this.opts.refreshable ? ` ${k("r", "refresh")}` : "") + (this.notice !== null
       ? ` ${C.add}${this.notice}`
       : this.sideFocus && this.sideMode === "comments"
       ? ` ${k("j/k", "comment")}${k("enter", "jump")}${k("E/d", "edit/delete")}${k("S", "submit all")}${k("C", "outline")}${k("tab/esc", "back")}`

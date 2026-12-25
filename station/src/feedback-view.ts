@@ -445,7 +445,7 @@ export class FeedbackView implements Component {
     const pos = this.items.length === 0 ? "" : `sort: ${sort}  item ${this.cursor + 1}/${this.items.length} `;
     const right = `${more}${C.dim}${pos}`;
     const left = this.notice === null
-      ? ` ${k("R", "refresh")}${k("↑/↓ ^↑/^↓", "item")}${k("⇧↑/⇧↓ pgup/pgdn", "scroll")}${k("e", "open")}${k("y", "copy link")}` +
+      ? ` ${k("r", "refresh")}${k("↑/↓ ^↑/^↓", "item")}${k("⇧↑/⇧↓ pgup/pgdn", "scroll")}${k("e", "open")}${k("y", "copy link")}` +
         `${k("s", "sort")}${k("T", this.sidebar ? "hide list" : "show list")}${k("q", "quit")}`
       : truncateToWidth(` ${this.notice.error ? C.del : C.add}${this.notice.text}`, Math.max(1, width - visibleWidth(right) - 2), "…");
     const gap = Math.max(1, width - visibleWidth(left) - visibleWidth(right));
@@ -646,7 +646,7 @@ export class FeedbackTab implements TabScreen {
   private notice(): TabScreen {
     const n = this.host.pr;
     const status = this.status().map((s) => s.text);
-    const hint = "R refresh through the GitHub service (read-only)";
+    const hint = "r refresh through the GitHub service (read-only)";
     const body =
       this.phase.kind === "loading"
         ? ["loading feedback from the GitHub service…"]
@@ -655,7 +655,7 @@ export class FeedbackTab implements TabScreen {
           : this.result === null
             ? [...status, "", hint]
             : [`no GitHub feedback collected for #${n} yet`, ...status, "", hint];
-    return new NoticeView({ title: `github  #${n}`, subtitle: prContext(this.host.repoSlug, n), body, onQuit: this.host.onQuit, hints: "R refresh" });
+    return new NoticeView({ title: `github  #${n}`, subtitle: prContext(this.host.repoSlug, n), body, onQuit: this.host.onQuit, hints: "r refresh" });
   }
 
   async refresh(): Promise<void> {
@@ -762,7 +762,7 @@ export class FeedbackTab implements TabScreen {
   }
 
   handleInput(data: string): void {
-    if (data === "R") void this.refresh();
+    if (data === "r" || data === "R") void this.refresh();
     else if (this.view !== null) this.view.handleInput(data);
     else if (data === "q") this.host.onQuit();
   }

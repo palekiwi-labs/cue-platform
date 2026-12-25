@@ -141,14 +141,14 @@ test("entering the tab reads the service snapshot and never refreshes", async ()
     assert.match(out, /Captured diff/);
     assert.match(out, /-l8/);
     assert.match(out, /why delete\?/);
-    assert.match(out, /R refresh/);
+    assert.match(out, /r refresh/);
     assert.ok(ui.renders() > 0);
   } finally {
     f.cleanup();
   }
 });
 
-test("R refreshes through the service, shows progress and a rate-limit wait, then reloads", async () => {
+test("r refreshes through the service, shows progress and a rate-limit wait, then reloads", async () => {
   const f = gitFixture();
   try {
     let progress: Progress = () => {};
@@ -161,10 +161,10 @@ test("R refreshes through the service, shows progress and a rate-limit wait, the
       },
     });
     assert.match(text(ui.tab), /no GitHub feedback collected for #7 yet/);
-    assert.match(text(ui.tab), /R refresh through the GitHub service/);
-    ui.tab.handleInput("R");
+    assert.match(text(ui.tab), /r refresh through the GitHub service/);
+    ui.tab.handleInput("r");
     assert.match(text(ui.tab), /refreshing through GitHub service…/);
-    ui.tab.handleInput("R");
+    ui.tab.handleInput("r");
     assert.equal(ui.calls.refresh, 1);
     const until = Date.now() + HOUR;
     progress(operation({}, until));
@@ -188,7 +188,7 @@ test("refresh failures keep the previous data, report the error and reload", asy
     let fail: () => Promise<RefreshOperation> = async () => done({ state: "error", error: "GitHub collection failed" });
     const ui = await setup(f, { data: feedback(f), refresh: () => fail() });
     ui.tab.handleInput("j");
-    ui.tab.handleInput("R");
+    ui.tab.handleInput("r");
     await tick();
     assert.match(ui.popups.at(-1)?.content.text ?? "", /refresh failed: GitHub collection failed/);
     assert.equal(ui.calls.read, 2);
@@ -199,13 +199,13 @@ test("refresh failures keep the previous data, report the error and reload", asy
     fail = async () => {
       throw new GithubClientError("unavailable", "GitHub service did not respond");
     };
-    ui.tab.handleInput("R");
+    ui.tab.handleInput("r");
     await tick();
     assert.match(ui.popups.at(-1)?.content.text ?? "", /GitHub service: GitHub service did not respond/);
     assert.match(text(ui.tab), /item 2\/4/);
 
     fail = async () => done();
-    ui.tab.handleInput("R");
+    ui.tab.handleInput("r");
     await tick();
     assert.doesNotMatch(text(ui.tab), /failed|did not respond/);
     assert.equal(ui.popups.length, 2);
@@ -222,12 +222,12 @@ test("service unavailability, collection errors and rate-limit pauses are shown"
     };
     const ui = await setup(f, { read: () => read(), refresh: async () => done({ changed: false }) });
     assert.match(text(ui.tab), /GitHub service: GitHub service connection unavailable/);
-    assert.match(text(ui.tab), /R refresh through the GitHub service/);
+    assert.match(text(ui.tab), /r refresh through the GitHub service/);
     assert.equal(ui.popups.length, 0);
 
     const pausedUntil = Date.now() + HOUR;
     read = async () => result(null, { pausedUntil, error: "GitHub collection failed", failures: 2 });
-    ui.tab.handleInput("R");
+    ui.tab.handleInput("r");
     await tick();
     let out = text(ui.tab);
     assert.match(out, /no GitHub feedback collected for #7 yet/);
@@ -235,14 +235,14 @@ test("service unavailability, collection errors and rate-limit pauses are shown"
     assert.match(out, /GitHub rate limited until/);
 
     read = async () => result(feedback(f), { pausedUntil, error: "GitHub collection failed" });
-    ui.tab.handleInput("R");
+    ui.tab.handleInput("r");
     await tick();
     out = text(ui.tab);
     assert.match(out, /Code threads 3/);
     assert.match(out, /last GitHub fetch failed: GitHub collection failed · GitHub rate limited until/);
 
     read = async () => result(feedback(f), { pausedUntil: Date.now() - 1 });
-    ui.tab.handleInput("R");
+    ui.tab.handleInput("r");
     await tick();
     assert.doesNotMatch(text(ui.tab), /rate limited|failed/);
   } finally {
@@ -364,7 +364,7 @@ test("R whose feedback event arrives first reloads once", async () => {
   try {
     let finish!: (op: RefreshOperation) => void;
     const ui = await setup(f, { data: feedback(f), next: feedback(f), refresh: () => new Promise((r) => (finish = r)) });
-    ui.tab.handleInput("R");
+    ui.tab.handleInput("r");
     ui.emit({ revision: 2, newComments: [{ id: "X", kind: "comment", author: "carol", createdAt: "2025-01-04T00:00:00Z" }] });
     await tick();
     assert.equal(ui.calls.read, 2);
@@ -383,7 +383,7 @@ test("R whose feedback event arrives late reloads once and reports the new comme
   const f = gitFixture();
   try {
     const ui = await setup(f, { data: feedback(f), next: feedback(f) });
-    ui.tab.handleInput("R");
+    ui.tab.handleInput("r");
     await tick();
     assert.equal(ui.calls.read, 2);
     assert.match(text(ui.tab), /feedback updated/);
@@ -428,7 +428,7 @@ test("refresh keeps the selected item by id", async () => {
     ui.tab.handleInput("G");
     assert.match(text(ui.tab), /item 4\/4/);
     ui.tab.handleInput("k");
-    ui.tab.handleInput("R");
+    ui.tab.handleInput("r");
     await tick();
     assert.match(text(ui.tab), /item 1\/4/);
     assert.match(text(ui.tab), /why delete\?/);
@@ -634,7 +634,7 @@ test("s picks a sort; the selection follows the item and the sort survives refre
     assert.deepEqual(order(ui.tab), [CHARLIE, BRAVO, DELTA, ALPHA, SECOND, FIRST]);
     pick("f");
     assert.deepEqual(order(ui.tab), [DELTA, CHARLIE, BRAVO, ALPHA, FIRST, SECOND]);
-    ui.tab.handleInput("R");
+    ui.tab.handleInput("r");
     await tick();
     assert.match(text(ui.tab), /sort: file  item 3\/6/);
     assert.deepEqual(order(ui.tab), [DELTA, CHARLIE, BRAVO, ALPHA, FIRST, SECOND]);
@@ -737,7 +737,7 @@ test("t hides the sidebar for a full-width detail and survives refresh", async (
     assert.match(out, /why delete\?/);
     ui.tab.handleInput("j");
     assert.match(text(ui.tab), /item 2\/4/);
-    ui.tab.handleInput("R");
+    ui.tab.handleInput("r");
     await tick();
     assert.doesNotMatch(text(ui.tab), /Code threads/);
     ui.tab.handleInput("T");

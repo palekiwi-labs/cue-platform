@@ -183,7 +183,7 @@ class ProducerTab<E extends { address: string }> implements TabScreen {
       subtitle: prContext(this.host.repoSlug, this.host.pr),
       body,
       onQuit: this.host.onQuit,
-      hints: `P${C.dim} pick  ${C.text}L${C.dim} link context  ${C.text}R${C.dim} refresh${C.text}`,
+      hints: `P${C.dim} pick  ${C.text}L${C.dim} link context  ${C.text}r${C.dim} refresh${C.text}`,
     });
   }
 
@@ -244,7 +244,7 @@ class ProducerTab<E extends { address: string }> implements TabScreen {
   }
 
   handleInput(data: string): void {
-    if (data === "R") {
+    if (data === "r" || data === "R") {
       if (this.address === undefined) this.discover();
       else this.load(this.address, true);
     } else if (data === "L") {

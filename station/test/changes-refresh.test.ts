@@ -74,13 +74,13 @@ function withHome<T>(fn: () => T): T {
 
 const draft = (id: string): DraftComment => ({ id, path: "a.ts", chunk: "c", from: 0, to: 0, text: id, created_at: 1 });
 
-test("R asks for a refresh and the key bar offers it only when refreshable", () => {
+test("r asks for a refresh and the key bar offers it only when refreshable", () => {
   let asked = 0;
   const { v } = view(() => asked++);
-  assert.match(screen(v), /R refresh/);
+  assert.match(screen(v), /r refresh/);
   v.handleInput("R");
   assert.equal(asked, 1);
-  assert.doesNotMatch(screen(view().v), /R refresh/);
+  assert.doesNotMatch(screen(view().v), /r refresh/);
 });
 
 test("update swaps in the new diff and keeps drafts on chunks that still exist", () => {

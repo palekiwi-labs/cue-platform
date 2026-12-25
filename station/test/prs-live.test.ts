@@ -181,13 +181,13 @@ test("a reconnect reloads only when the stored revision differs from the shown o
   assert.match(screen(ui.view), /PR list updated/);
 });
 
-test("R and r refresh through the service and the hints show R", async () => {
+test("R and r refresh through the service and the hints show r", async () => {
   const ui = setup(data(1, [pr(1)]));
   await ui.live.start();
-  assert.match(screen(ui.view), /R refresh/);
-  assert.doesNotMatch(screen(ui.view), / r refresh/);
+  assert.match(screen(ui.view), / r refresh/);
+  assert.doesNotMatch(screen(ui.view), /R refresh/);
   ui.set(data(1, [pr(1)], { note: "fetched later" }));
-  ui.view.handleInput("R");
+  ui.view.handleInput("r");
   await tick();
   assert.equal(ui.calls.refresh, 1);
   assert.equal(ui.calls.read, 2);
@@ -203,7 +203,7 @@ test("a refresh whose change event was applied reloads once", async () => {
   await ui.live.start();
   let finish!: (outcome: RefreshOutcome) => void;
   ui.onRefresh(() => new Promise((r) => (finish = r)));
-  ui.view.handleInput("R");
+  ui.view.handleInput("r");
   assert.match(screen(ui.view), /refreshing through GitHub service/);
   ui.set(data(2, [pr(1), pr(2)]));
   ui.emit({ revision: 2 });
@@ -223,7 +223,7 @@ test("a refresh whose change event is late or lost reloads once", async () => {
     ui.set(data(2, [pr(1), pr(2)]));
     return { state: "success", revision: 2, changed: true };
   });
-  ui.view.handleInput("R");
+  ui.view.handleInput("r");
   await tick();
   await tick();
   assert.equal(ui.calls.read, 2);
@@ -239,7 +239,7 @@ test("refresh and read failures are shown without dropping the list", async () =
   ui.onRefresh(async () => {
     throw new Error("GitHub service did not respond");
   });
-  ui.view.handleInput("R");
+  ui.view.handleInput("r");
   await tick();
   assert.match(screen(ui.view), /GitHub service: GitHub service did not respond/);
   assert.equal(ui.calls.read, 1);

@@ -447,7 +447,7 @@ export class FindingsView implements Component {
     }
 
     const k = (key: string, what: string): string => `${C.text}${key}${C.dim} ${what}  `;
-    const keys = ` ${this.opts.refreshable ? k("R", "refresh") : ""}${k("^↑/^↓ j/k", "finding")}${k("↑/↓ shift-↑/↓ pgup/pgdn", "scroll")}${k("e", "open")}${k("s", "status")}${k("q", "quit")}`;
+    const keys = ` ${this.opts.refreshable ? k("r", "refresh") : ""}${k("^↑/^↓ j/k", "finding")}${k("↑/↓ shift-↑/↓ pgup/pgdn", "scroll")}${k("e", "open")}${k("s", "status")}${k("q", "quit")}`;
     const more = this.offset + bodyH < rows.length ? `${C.accent}more ↓  ` : "";
     const pos = r.findings.length === 0 ? "" : `finding ${this.cursor + 1}/${r.findings.length} `;
     const right = `${more}${C.dim}${pos}`;

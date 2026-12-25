@@ -423,7 +423,7 @@ export class PrsView implements Component {
     out.push(...body);
     if (previewH > 0) out.push(...this.renderPreview(width, previewH, now));
 
-    const keys = ` ${C.text}j/k${C.dim} move  ${C.text}enter${C.dim} review  ${C.text}y${C.dim} copy url  ${C.text}h${C.dim} copy md  ${C.text}c${C.dim} checkout  ${C.text}L${C.dim} launch  ${C.text}shift-↑/↓${C.dim} scroll status  ${C.text}s${C.dim} sort  ${C.text}t${C.dim} tree  ${C.text}R${C.dim} refresh  ${C.text}q${C.dim} quit`;
+    const keys = ` ${C.text}j/k${C.dim} move  ${C.text}enter${C.dim} review  ${C.text}y${C.dim} copy url  ${C.text}h${C.dim} copy md  ${C.text}c${C.dim} checkout  ${C.text}L${C.dim} launch  ${C.text}shift-↑/↓${C.dim} scroll status  ${C.text}s${C.dim} sort  ${C.text}t${C.dim} tree  ${C.text}r${C.dim} refresh  ${C.text}q${C.dim} quit`;
     const pos = `${this.layout === "tree" ? "tree  " : ""}sort: ${sortLabel(this.sort)}  ` +
       (this.rows.length > 0 ? `${this.cursor + 1}/${this.rows.length} ` : "");
     const room = Math.max(1, width - pos.length - 2);
