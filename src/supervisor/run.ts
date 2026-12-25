@@ -1,5 +1,5 @@
 import { existsSync } from "node:fs";
-import { systemctlIsLive } from "./reconcile";
+import { reconcile, systemctlIsLive, type UnitIsLive } from "./reconcile";
 import { cleanupWorktree, createWorktree, planWorktree, type WorktreeRecord } from "./worktree";
 import { join } from "node:path";
 import { deriveResult, type RunResult } from "./result";
@@ -26,6 +26,25 @@ export interface LaunchEnvironment {
   shPath: string;
   finalizeCommand: (runDir: string) => string[];
   env: NodeJS.ProcessEnv;
+  isLive?: UnitIsLive;
+}
+
+export class BusyError extends Error {}
+
+function assertSessionsFree(spec: BatchSpec, root: string, isLive: UnitIsLive): void {
+  const sessions = spec.runs.flatMap((run) => (run.session !== undefined ? [run.session] : []));
+  if (sessions.length === 0) return;
+  const duplicate = sessions.find((session, index) => sessions.indexOf(session) !== index);
+  if (duplicate !== undefined) throw new BusyError(`session ${duplicate} appears twice in the batch`);
+  const states = reconcile(root, isLive);
+  for (const [runId, state] of Object.entries(states)) {
+    if (state !== "running" && state !== "pending") continue;
+    const record = readJsonIfExists<RunRecord>(join(runsDir(root), runId, "run.json"));
+    const session = record?.spec.session;
+    if (session !== undefined && sessions.includes(session)) {
+      throw new BusyError(`session ${session} has a live run ${runId}`);
+    }
+  }
 }
 
 export interface BatchSummary {
@@ -55,6 +74,7 @@ export function launchBatch(
   request?: { requestId: string; payload: string },
 ): BatchSummary {
   const resolutions = resolveBatch(spec, loadRoster(rosterPath(launchEnv.env)));
+  assertSessionsFree(spec, launchEnv.root, launchEnv.isLive ?? systemctlIsLive);
   const batchId = newId();
   ensureDir(batchesDir(launchEnv.root));
   const records: RunRecord[] = spec.runs.map((runSpec, index) => {
@@ -78,7 +98,7 @@ export function launchBatch(
   for (const record of records) {
     record.unit = unitName(record.runId);
     const runDir = join(runsDir(launchEnv.root), record.runId);
-    ensureDir(join(runDir, "session"));
+    ensureDir(record.spec.session !== undefined ? runDir : join(runDir, "session"));
     writeJsonAtomic(join(runDir, "run.json"), record);
   }
   const tags = {

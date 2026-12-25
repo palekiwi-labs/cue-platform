@@ -79,7 +79,7 @@ function isSystemError(error: unknown): error is NodeJS.ErrnoException {
 
 function failureExit(error: SupervisorError): number {
   console.error(`${error.code}: ${error.message}`);
-  return ["invalid_request", "conflict", "not_found"].includes(error.code) ? 2 : 3;
+  return ["invalid_request", "conflict", "not_found", "busy"].includes(error.code) ? 2 : 3;
 }
 
 /**

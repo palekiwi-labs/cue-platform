@@ -2,6 +2,8 @@ import { join } from "node:path";
 import type { Resolution, ResolvedAgent } from "./roster";
 import type { RunSpec } from "./spec";
 
+export const REPORT_FILE = "report.json";
+
 export const ENV_ALLOWLIST = [
   "PATH",
   "http_proxy",
@@ -90,10 +92,9 @@ export function piArgv(params: Pick<UnitParams, "piPath" | "runDir" | "sessionId
     "json",
     "--model",
     params.resolved.model.id,
-    "--session-dir",
-    join(params.runDir, "session"),
-    "--session-id",
-    params.sessionId,
+    ...(params.spec.session !== undefined
+      ? ["--session", params.spec.session]
+      : ["--session-dir", join(params.runDir, "session"), "--session-id", params.sessionId]),
     ...agentArgs(params.resolved.agent),
     params.spec.prompt,
   ];
@@ -117,6 +118,8 @@ export function systemdRunArgv(params: UnitParams): string[] {
     `--setenv=CUE_CONTEXT=${params.spec.context}`,
     `--setenv=CUE_AGENT_NAME=${params.resolved.agent.name}`,
     `--setenv=CUE_BATCH_ID=${params.batchId}`,
+    `--setenv=CUE_RUN_ID=${params.runId}`,
+    `--setenv=CUE_REPORT_PATH=${join(params.runDir, REPORT_FILE)}`,
     ...(params.label !== undefined ? [`--setenv=CUE_BATCH_LABEL=${params.label}`] : []),
     ...(params.job !== undefined ? [`--setenv=CUE_BATCH_JOB=${params.job}`] : []),
     "--property=KillMode=control-group",
