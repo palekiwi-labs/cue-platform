@@ -11,6 +11,7 @@ test("cue preview uses shifted arrows without changing selection", async () => {
   const browser = new CueBrowser(tui, theme, kb, {
     recencyDays: () => undefined,
     root: () => undefined,
+    project: () => undefined,
     loadLog: async () => [],
   } as unknown as BrowserDeps, () => {}, {
     view: "log", context: { address: "o/r/c", slug: "c" },

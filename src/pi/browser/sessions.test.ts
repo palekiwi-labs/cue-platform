@@ -43,6 +43,14 @@ describe("sessionMeta", () => {
     expect(meta).toMatchObject({ address: "o/r/new", description: "second", label: "keep" })
     expect(meta.tokens).toBeGreaterThan(0)
   })
+  test("takes the newest recorded project", () => {
+    const meta = sessionMeta(file(
+      { type: "custom", customType: "cue-session-project", data: { project: "o/r/a" } },
+      { type: "custom", customType: "cue-session-project", data: { project: "o/r/b" } },
+      ctx("o/r/member"),
+    ))
+    expect(meta.project).toBe("o/r/b")
+  })
 
   test("a cleared label hides older labels of the same target", () => {
     const meta = sessionMeta(file(
