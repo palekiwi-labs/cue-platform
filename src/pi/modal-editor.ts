@@ -1,9 +1,12 @@
-import { CustomEditor, type ExtensionAPI } from "@earendil-works/pi-coding-agent"
+import { CustomEditor, type ExtensionAPI, type ExtensionContext } from "@earendil-works/pi-coding-agent"
+import { mainViewKeys } from "./lib/main-view-keys"
 import { type KeyId, matchesKey, truncateToWidth, visibleWidth } from "@earendil-works/pi-tui"
 
 export type EditorMode = "normal" | "insert"
 
 export const INSERT_KEY: KeyId = "i"
+export const EXTERNAL_EDITOR_KEY: KeyId = "e"
+export const QUIT_KEY: KeyId = "q"
 
 const PASTE_START = "\x1b[200~"
 const PASTE_END = "\x1b[201~"
@@ -36,6 +39,8 @@ export function isTextInput(data: string): boolean {
  */
 export class ModalMainEditor extends CustomEditor {
   mode: EditorMode = "normal"
+  /** Context handed to main-view key handlers; set by the extension that installs the editor. */
+  context?: ExtensionContext
   private swallowingPaste = false
   private barCursor = false
   private hardwareCursorBefore = false
@@ -67,6 +72,19 @@ export class ModalMainEditor extends CustomEditor {
     }
     if (matchesKey(data, INSERT_KEY)) {
       this.setMode("insert")
+      return
+    }
+    if (matchesKey(data, EXTERNAL_EDITOR_KEY)) {
+      this.actionHandlers.get("app.editor.external")?.()
+      return
+    }
+    if (matchesKey(data, QUIT_KEY)) {
+      this.context?.shutdown()
+      return
+    }
+    const binding = [...mainViewKeys().values()].find((k) => matchesKey(data, k.key))
+    if (binding) {
+      if (this.context) void binding.run(this.context)
       return
     }
     if (isTextInput(data)) return
@@ -112,6 +130,7 @@ export function registerModalEditor(pi: ExtensionAPI): void {
     ctx.ui.setEditorComponent((tui, theme, keybindings) => {
       current?.releaseCursor()
       current = new ModalMainEditor(tui, theme, keybindings)
+      current.context = ctx
       return current
     })
   })

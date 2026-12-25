@@ -14,6 +14,7 @@ import { join } from "node:path"
 import { editInTerminal, newSession, storeRoot } from "./cue-browser"
 import { defaultTarget, type Target } from "../lib/default-target"
 import { currentWorkdir } from "../lib/session-workdir"
+import { registerMainViewKey } from "../lib/main-view-keys"
 
 /** Reader key that switches between the task list and the task details. */
 export const VIEW_KEY = "tab"
@@ -217,4 +218,5 @@ export function registerTaskReader(
     description: "Read the tasks of the linked context",
     handler: (ctx) => openTaskReader(ctx),
   })
+  registerMainViewKey({ key: "shift+t", label: "tasks", group: "view", run: (ctx) => openTaskReader(ctx) })
 }

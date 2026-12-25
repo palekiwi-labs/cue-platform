@@ -1,6 +1,7 @@
 import type { ExtensionAPI, ExtensionContext } from "@earendil-works/pi-coding-agent"
 import { openMonitorSource } from "./monitor-source"
 import { AgentMonitorView } from "./monitor-view"
+import { registerMainViewKey } from "../pi/lib/main-view-keys"
 
 /** Open the agent monitor. */
 export const AGENT_MONITOR_SHORTCUT = "alt+m"
@@ -28,4 +29,5 @@ export function registerAgentMonitorCommand(pi: ExtensionAPI): void {
     description: "Monitor agents live over NATS (full screen)",
     handler: async (ctx) => openAgentMonitor(ctx),
   })
+  registerMainViewKey({ key: "m", label: "agent monitor", group: "view", run: (ctx) => openAgentMonitor(ctx) })
 }

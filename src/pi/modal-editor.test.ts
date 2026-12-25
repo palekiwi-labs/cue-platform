@@ -1,5 +1,6 @@
 import { describe, expect, test } from "bun:test"
 import type { AutocompleteProvider } from "@earendil-works/pi-tui"
+import { mainViewKeys, registerMainViewKey } from "./lib/main-view-keys"
 import { BAR_CURSOR, BLOCK_CURSOR, DEFAULT_CURSOR, ModalMainEditor, isTextInput } from "./modal-editor"
 
 const id = (s: string) => s
@@ -137,5 +138,36 @@ describe("ModalMainEditor", () => {
     expect(e.render(40).at(-1)).toContain("NORMAL")
     e.handleInput("i")
     expect(e.render(40).at(-1)).toContain("INSERT")
+  })
+
+  test("normal-mode letters run registered main-view keys with the context", () => {
+    mainViewKeys().clear()
+    const ran: string[] = []
+    registerMainViewKey({ key: "c", label: "contexts", group: "view", run: (ctx) => ran.push(`c:${(ctx as never as { id: string }).id}`) })
+    registerMainViewKey({ key: "shift+t", label: "tasks", group: "view", run: () => ran.push("T") })
+    registerMainViewKey({ key: "t", label: "turn reader", group: "view", run: () => ran.push("t") })
+    const { e } = editor()
+    e.context = { id: "ctx" } as never
+    e.handleInput("c")
+    e.handleInput("T")
+    e.handleInput("t")
+    expect(ran).toEqual(["c:ctx", "T", "t"])
+    e.handleInput("i")
+    e.handleInput("c")
+    expect(ran).toHaveLength(3)
+    expect(e.getText()).toBe("c")
+    mainViewKeys().clear()
+  })
+
+  test("e runs pi's external editor action, q shuts down", () => {
+    const { e } = editor()
+    let external = 0
+    let shutdown = 0
+    e.onAction("app.editor.external", () => external++)
+    e.context = { shutdown: () => shutdown++ } as never
+    e.handleInput("e")
+    e.handleInput("q")
+    expect([external, shutdown]).toEqual([1, 1])
+    expect(e.mode).toBe("normal")
   })
 })

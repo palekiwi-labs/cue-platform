@@ -31,6 +31,7 @@ import { cueBestEffort } from "./common"
 import { injectArgs } from "./context-inject"
 import { linkContext } from "./context-pins"
 import { currentTask, normalizeTaskAddress, setSessionTask, taskContextOf } from "../lib/session-task"
+import { registerMainViewKey } from "../lib/main-view-keys"
 
 /** Open the contexts view. Replaces the old pins picker on this key. */
 export const CONTEXTS_SHORTCUT = "ctrl+t"
@@ -435,6 +436,7 @@ export function registerCueBrowser(pi: ExtensionAPI): void {
     description: "Browse cue contexts (full screen)",
     handler: async (ctx) => openBrowser(pi, ctx, { view: "contexts" }),
   })
+  registerMainViewKey({ key: "c", label: "contexts", group: "view", run: (ctx) => openBrowser(pi, ctx, { view: "contexts" }) })
   pi.registerCommand("cue:sessions", {
     description: "Browse and resume pi sessions, grouped by cue context",
     handler: async (_args, ctx) => openBrowser(pi, ctx, { view: "sessions" }),
@@ -443,6 +445,7 @@ export function registerCueBrowser(pi: ExtensionAPI): void {
     description: "Browse and resume pi sessions, grouped by cue context",
     handler: async (ctx) => openBrowser(pi, ctx, { view: "sessions" }),
   })
+  registerMainViewKey({ key: "s", label: "sessions", group: "view", run: (ctx) => openBrowser(pi, ctx, { view: "sessions" }) })
   // Hidden dispatcher: shortcut contexts cannot switch or start sessions,
   // so the browser routes through this command, whose context can.
   pi.registerCommand("resume-open", {
@@ -467,4 +470,5 @@ export function registerCueBrowser(pi: ExtensionAPI): void {
     description: "Browse artifacts of the session context",
     handler: async (ctx) => openArtifacts(pi, ctx),
   })
+  registerMainViewKey({ key: "a", label: "artifacts", group: "view", run: (ctx) => openArtifacts(pi, ctx) })
 }

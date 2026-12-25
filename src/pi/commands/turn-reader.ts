@@ -43,6 +43,7 @@ import {
 import type { SpeakResult, Speech } from "../speech"
 import { dropBackdrop, releaseBackdrop, showBackdrop } from "../lib/backdrop"
 import { currentWorkdir } from "../lib/session-workdir"
+import { registerMainViewKey } from "../lib/main-view-keys"
 
 /** Open the turn reader on the latest turn. */
 export const READER_SHORTCUT = "ctrl+u"
@@ -409,4 +410,5 @@ export function registerTurnReader(pi: ExtensionAPI, speaker?: TurnSpeaker): voi
     description: "Read the latest turn",
     handler: async (ctx) => openTurnReader(ctx, speaker),
   })
+  registerMainViewKey({ key: "t", label: "turn reader", group: "view", run: (ctx) => openTurnReader(ctx, speaker) })
 }
