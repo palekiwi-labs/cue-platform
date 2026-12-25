@@ -5,6 +5,8 @@ import type { Kind, Mark, TreeNode } from "./model"
 type Color = Parameters<Theme["fg"]>[0]
 
 const KIND_WIDTH = 10
+const NAME_WIDTH = 64
+const TOKEN_WIDTH = 6
 
 const KIND_COLOR: Record<Kind, Color> = {
   group: "accent",
@@ -138,10 +140,11 @@ export class ContextTreeView {
       ? t.fg("accent", t.bold(node.label)) + count
       : t.fg(KIND_COLOR[node.kind], node.kind.padEnd(KIND_WIDTH)) + node.label + count
     const left = `${"  ".repeat(depth)}${fold}${name}${marks ? " " + marks : ""}`
-    const tok = fmt(node.tokens) + (node.counted === false ? " in prompt" : "")
-    const right = t.fg(node.counted === false ? "dim" : "muted", tok)
-    const cut = truncateToWidth(left, Math.max(1, width - visibleWidth(right) - 1), "…")
-    const out = cut + " ".repeat(Math.max(1, width - visibleWidth(cut) - visibleWidth(right))) + right
+    const tok = t.fg(node.counted === false ? "dim" : "muted", fmt(node.tokens).padStart(TOKEN_WIDTH))
+    const note = node.counted === false ? t.fg("dim", " in prompt") : ""
+    const nameWidth = Math.max(10, Math.min(NAME_WIDTH, width - TOKEN_WIDTH - 12))
+    const cut = truncateToWidth(left, nameWidth, "…")
+    const out = truncateToWidth(cut + " ".repeat(Math.max(0, nameWidth - visibleWidth(cut))) + " " + tok + note, width, "", true)
     return selected ? t.bg("selectedBg", out) : out
   }
 
