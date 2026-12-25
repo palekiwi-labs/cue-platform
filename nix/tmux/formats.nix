@@ -14,7 +14,7 @@ rec {
   windowLabel = " #{?@pi_state,${piMark}${piLabel},#{?#{==:#W,station},${stationLabel},#I: #W}} ";
 
   ctxPart = "#{?@pi_context,#[fg=colour7]#{s|[^/]*$||:@pi_context}#[fg=colour15]#{s|.*/||:@pi_context}#[default] ,}";
-  gitPart = "#[align=left]#(${statusBranch} #{?@pi_workdir,#{q:@pi_workdir},#{q:pane_current_path}})";
-  cuePart = "#{?@pi_context,#[align=right]${ctxPart}}";
-  detailRow = "${gitPart}${cuePart}";
+  gitPart = "#(${statusBranch} #{?@pi_workdir,#{q:@pi_workdir},#{q:pane_current_path}})";
+  cuePart = "#{?@pi_context,  ${ctxPart}}";
+  detailRow = "#[align=centre]${gitPart}${cuePart}";
 }
