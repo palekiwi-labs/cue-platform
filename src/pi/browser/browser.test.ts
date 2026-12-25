@@ -307,18 +307,18 @@ describe("CueBrowser normal and insert mode", () => {
   for (const view of ["contexts", "sessions"] as const) {
     test(`${view}: s cycles the scope in normal mode, types in insert mode`, async () => {
       const s = await setup(view, 0)
-      expect(s.text()).toContain("project:o/r/proj")
+      expect(s.text()).toMatch(/^.* project /)
       s.browser.handleInput("i")
       s.browser.handleInput("s")
-      expect(s.text()).toContain("project:o/r/proj")
+      expect(s.text()).toMatch(/^.* project /)
       s.browser.handleInput("\x7f")
       s.browser.handleInput("\x1b")
       s.browser.handleInput("s")
       await tick()
-      expect(s.text()).not.toContain("project:o/r/proj")
+      expect(s.text()).not.toMatch(/^.* project /)
       s.browser.handleInput("s")
       await tick()
-      expect(s.text()).toContain("project:o/r/proj")
+      expect(s.text()).toMatch(/^.* project /)
     })
   }
 })
@@ -499,9 +499,9 @@ describe("CueBrowser scope", () => {
   for (const view of ["contexts", "sessions"] as const) {
     test(`${view}: starts in the project scope; s cycles project, root and store`, async () => {
       const { browser, scopes, text } = await open("o/r/top", view, "o/r/proj")
-      expect(text()).toContain("project:o/r/proj")
+      expect(text()).toMatch(/^.* project /)
       browser.handleInput("s"); await tick()
-      expect(text()).toContain("root:o/r/top")
+      expect(text()).toMatch(/^.* root /)
       for (let i = 0; i < 2; i++) { browser.handleInput("s"); await tick() }
       expect(scopes).toEqual(["project", "root", "store", "project"])
     })
@@ -515,7 +515,7 @@ describe("CueBrowser scope", () => {
 
   test("without a project or root stays in the store", async () => {
     const { browser, scopes, text } = await open(undefined)
-    expect(text()).not.toContain("scope:")
+    expect(text()).toMatch(/^.* all /)
     browser.handleInput("s"); await tick()
     expect(scopes).toEqual(["store"])
   })

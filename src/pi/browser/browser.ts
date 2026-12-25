@@ -1964,9 +1964,9 @@ export class CueBrowser implements Component {
 
   private scopeTag(): string {
     const k = this.view.kind
-    if (this.scope === "store" || (k !== "contexts" && k !== "sessions")) return ""
-    const tag = this.scope === "root" ? `root:${this.deps.root()}` : `project:${this.deps.project()}`
-    return this.theme.fg("warning", ` ${tag}`)
+    if (k !== "contexts" && k !== "sessions") return ""
+    if (this.scope === "store") return " all"
+    return ` ${this.scope === "root" ? "root" : "project"}`
   }
 
   private headerLine(width: number): string {
@@ -2047,12 +2047,13 @@ export class CueBrowser implements Component {
     const current = this.deps.currentSession()
     const flat = v.subset === "labeled" || this.sessionsFlat || v.query.trim() !== ""
     const right = (s: SessionRow | undefined) => {
-      if (!s) return t.fg("muted", " ".repeat(11))
+      if (!s) return t.fg("muted", " ".repeat(6))
       const shown = fmtTokens(s.tokens)
-      let tok = s.tokens == null ? t.fg("muted", shown) : saturationText(t, s.level ?? "nominal", shown)
-      tok = " ".repeat(Math.max(0, 6 - visibleWidth(shown))) + tok
-      return tok + " " + t.fg("muted", relativeAge(s.modified, now).padStart(4))
+      const tok = s.tokens == null ? t.fg("muted", shown) : saturationText(t, s.level ?? "nominal", shown)
+      return " ".repeat(Math.max(0, 6 - visibleWidth(shown))) + tok
     }
+    const age = (s: SessionRow | undefined) =>
+      t.fg("muted", (s ? relativeAge(s.modified, now) : "").padStart(4)) + " "
     const label = (s: SessionRow) => (s.label ? " " + t.fg("error", `[${truncateToWidth(s.label, 12, "…")}]`) : "")
     const hereCwd = this.deps.currentCwd()
     const cwdTag = (s: SessionRow) => {
@@ -2085,7 +2086,7 @@ export class CueBrowser implements Component {
           : "    " + lead + t.fg("dim", ` | ${s.description}`) + label(s) + cwdTag(s)
         tail = s
       }
-      const line = cutRow(`${cutRow(name, nameWidth)} ${right(tail)}`, width)
+      const line = cutRow(`${age(tail)}${cutRow(name, nameWidth)} ${right(tail)}`, width)
       out.push(sel ? t.bg("selectedBg", line) : line)
     }
     return out
