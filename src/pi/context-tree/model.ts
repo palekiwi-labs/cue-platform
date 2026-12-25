@@ -107,7 +107,7 @@ function isInjected(m: WireMessage, text: string): boolean {
   return splitTagged(text.trim()).every((p) => p.name !== "text")
 }
 
-function messageNode(m: WireMessage, index: number, fresh: boolean): TreeNode {
+function messageNode(m: WireMessage, index: number, fresh: boolean, pastTurn: boolean): TreeNode {
   const marks: Mark[] = fresh ? ["new"] : []
   const head = `#${index}`
   if (m.role === "system") {
@@ -124,7 +124,10 @@ function messageNode(m: WireMessage, index: number, fresh: boolean): TreeNode {
   if (m.role === "assistant" && Array.isArray(m.content)) {
     const kids = (m.content as Block[]).map((b) => {
       if (b.type === "text") return leaf("text", "text", String(b.text ?? ""))
-      if (b.type === "thinking") return leaf("thinking", "thinking", String(b.thinking ?? ""))
+      if (b.type === "thinking") {
+        const node = leaf("thinking", "thinking", String(b.thinking ?? ""))
+        return pastTurn ? { ...node, counted: false as const, within: "dropped by provider" } : node
+      }
       if (b.type === "toolCall") return leaf("call", String(b.name), JSON.stringify(b.arguments ?? {}, null, 2))
       return leaf("text", b.type, JSON.stringify(b, null, 2))
     })
@@ -230,8 +233,9 @@ export function buildTree(capture: Capture, previous?: Capture, extras: Extras =
   }
 
   const prevCount = previous?.messages.length ?? msgs.length
+  const lastUser = msgs.findLastIndex((m) => m.role === "user")
   const rest = msgs.map((m, i) => ({ m, i })).filter(({ i }) => i !== decl)
-  tree.push(branch("group", "messages", rest.map(({ m, i }) => messageNode(m, i, !!previous && i >= prevCount))))
+  tree.push(branch("group", "messages", rest.map(({ m, i }) => messageNode(m, i, !!previous && i >= prevCount, i < lastUser))))
   return tree
 }
 

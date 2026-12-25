@@ -47,6 +47,19 @@ describe("buildTree", () => {
   })
 })
 
+describe("thinking", () => {
+  test("leaves thinking of past turns uncounted, keeps the current turn's", () => {
+    const think = (t: string): WireMessage => ({ role: "assistant", content: [{ type: "thinking", thinking: t }, { type: "text", text: "ok" }] })
+    const messages: WireMessage[] = [lead, { role: "user", content: "a" }, think("old reasoning"), { role: "user", content: "b" }, think("new reasoning")]
+    const [, , messagesNode] = buildTree({ at: 0, messages })
+    const [past, current] = [messagesNode!.children![1]!, messagesNode!.children![3]!]
+    expect(past.children![0]!.counted).toBe(false)
+    expect(past.tokens).toBe(tokens("ok"))
+    expect(current.children![0]!.counted).toBeUndefined()
+    expect(current.tokens).toBe(tokens("new reasoning") + tokens("ok"))
+  })
+})
+
 describe("declaration after injected messages", () => {
   test("treats the first system message as the declaration, not a patch", () => {
     const messages: WireMessage[] = [
