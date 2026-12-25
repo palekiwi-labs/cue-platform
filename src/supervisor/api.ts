@@ -3,7 +3,7 @@ import { join } from "node:path";
 import { cancel, type CancelTarget } from "./cancel";
 import { reconcile } from "./reconcile";
 import { ResolveError } from "./roster";
-import { launchBatch, type LaunchEnvironment } from "./run";
+import { BusyError, launchBatch, type LaunchEnvironment } from "./run";
 import { parseBatchSpec, SpecError } from "./spec";
 import { batchesDir, readJsonIfExists, runsDir } from "./store";
 
@@ -59,6 +59,7 @@ function invalidOnSpecError<T>(action: () => T): T {
     if (error instanceof SpecError || error instanceof ResolveError) {
       throw new ApiError("invalid_request", error.message);
     }
+    if (error instanceof BusyError) throw new ApiError("busy", error.message);
     throw error;
   }
 }

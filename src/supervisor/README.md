@@ -109,7 +109,16 @@ replies are JSON. Subjects are:
   agent and roster timeout), and `worktree` (boolean or
   `{ "base": "HEAD" }`; the throwaway worktree is removed with
   `git worktree remove --force` when the run ends, discarding uncommitted
-  changes in it). An unknown agent or disallowed model is
+  changes in it), and `session` (absolute path of a session file outside
+  the run directory; pi resumes it with `--session` and the first run
+  creates it; cannot be combined with `worktree`, and the supervisor never
+  removes it). A submit naming a session that already has a pending or
+  running run, or naming one session twice, is refused with `busy`.
+  Every unit gets `CUE_RUN_ID` and `CUE_REPORT_PATH` (`report.json` in
+  the run directory). For session runs the result carries `report`
+  (`{ "status": "done|blocked|waiting", "note": "..." }`) read from that
+  file; a missing or invalid file becomes `blocked` with the note
+  `no report` or `invalid report`. An unknown agent or disallowed model is
   `invalid_request`. Returns `{ "batchId": "...", "runIds": ["..."] }`.
   Every run gets `RuntimeMaxSec` from its resolved timeout. `run.json`
   records `resolved`: the agent definition used, the model alias and id,
@@ -127,7 +136,7 @@ replies are JSON. Subjects are:
 
 Replies wrap the data as `{ "ok": true, "data": ... }` or
 `{ "ok": false, "error": { "code": "...", "message": "..." } }`.
-Codes include `invalid_request`, `not_found`, `conflict`, `request_failed`,
+Codes include `invalid_request`, `not_found`, `conflict`, `busy`, `request_failed`,
 and `response_too_large`. Very large results must be read from run files;
 responses never exceed the server's max_payload. This API is for trusted
 local callers; server authorization is managed separately.

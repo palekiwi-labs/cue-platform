@@ -28,6 +28,13 @@ export interface Usage {
   cost: number;
 }
 
+export const REPORT_STATUSES = ["done", "blocked", "waiting"] as const;
+
+export interface Report {
+  status: (typeof REPORT_STATUSES)[number];
+  note: string;
+}
+
 export interface RunResult {
   outcome: RunOutcomeKind;
   partial: boolean;
@@ -40,12 +47,14 @@ export interface RunResult {
   ignoredLines: number;
   termination: TerminationEvidence | null;
   cancel: CancelIntent | null;
+  report?: Report | null;
 }
 
 export interface DeriveInput {
   termination: TerminationEvidence | null;
   cancel: CancelIntent | null;
   events: string;
+  report?: Report | null;
 }
 
 interface AssistantSummary {
@@ -150,5 +159,6 @@ export function deriveResult(input: DeriveInput): RunResult {
     ignoredLines: summary.ignoredLines,
     termination: input.termination,
     cancel: input.cancel,
+    report: input.report ?? null,
   };
 }

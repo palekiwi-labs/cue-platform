@@ -1,6 +1,15 @@
 import { existsSync, readFileSync } from "node:fs";
 import { join } from "node:path";
-import { deriveResult, type CancelIntent, type RunResult, type TerminationEvidence } from "./result";
+import { REPORT_FILE } from "./launch";
+import {
+  deriveResult,
+  REPORT_STATUSES,
+  type CancelIntent,
+  type Report,
+  type RunResult,
+  type TerminationEvidence,
+} from "./result";
+import type { RunRecord } from "./run";
 import { readJsonIfExists, writeJsonAtomic } from "./store";
 
 /** Reads the termination evidence systemd passes to ExecStopPost. */
@@ -13,13 +22,31 @@ export function terminationFromEnv(env: NodeJS.ProcessEnv, now: number): Termina
   };
 }
 
+/** The report of a session run, synthesized as blocked when missing or invalid; null for other runs. */
+export function readReport(runDir: string): Report | null {
+  const record = readJsonIfExists<Partial<RunRecord>>(join(runDir, "run.json"));
+  if (record?.spec?.session === undefined) return null;
+  let report: unknown;
+  try {
+    report = readJsonIfExists<unknown>(join(runDir, REPORT_FILE));
+  } catch {
+    return { status: "blocked", note: "invalid report" };
+  }
+  if (report === null) return { status: "blocked", note: "no report" };
+  const { status, note } = report as Record<string, unknown>;
+  if (!REPORT_STATUSES.includes(status as Report["status"]) || (note !== undefined && typeof note !== "string")) {
+    return { status: "blocked", note: "invalid report" };
+  }
+  return { status: status as Report["status"], note: (note as string | undefined) ?? "" };
+}
+
 /** Derives result.json from the files of a run directory. Idempotent. */
 export function deriveRunDir(runDir: string): RunResult {
   const termination = readJsonIfExists<TerminationEvidence>(join(runDir, "outcome.json"));
   const cancel = readJsonIfExists<CancelIntent>(join(runDir, "cancel"));
   const eventsPath = join(runDir, "events.jsonl");
   const events = existsSync(eventsPath) ? readFileSync(eventsPath, "utf8") : "";
-  const result = deriveResult({ termination, cancel, events });
+  const result = deriveResult({ termination, cancel, events, report: readReport(runDir) });
   writeJsonAtomic(join(runDir, "result.json"), result);
   return result;
 }

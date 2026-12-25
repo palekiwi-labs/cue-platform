@@ -8,6 +8,7 @@ export interface RunSpec {
   model?: string;
   timeoutSec?: number;
   worktree?: { base: string };
+  session?: string;
 }
 
 export const THINKING_LEVELS = ["off", "minimal", "low", "medium", "high", "xhigh", "max"] as const;
@@ -31,7 +32,7 @@ function fail(path: string, message: string): never {
 function parseRun(value: unknown, path: string): RunSpec {
   if (typeof value !== "object" || value === null || Array.isArray(value)) fail(path, "must be an object");
   const run = value as Record<string, unknown>;
-  const known = new Set(["cwd", "context", "prompt", "model", "timeoutSec", "worktree", "agent"]);
+  const known = new Set(["cwd", "context", "prompt", "model", "timeoutSec", "worktree", "agent", "session"]);
   for (const key of Object.keys(run)) if (!known.has(key)) fail(path, `unknown field ${key}`);
   if (typeof run.cwd !== "string" || !isAbsolute(run.cwd)) fail(`${path}.cwd`, "must be an absolute path");
   if (typeof run.context !== "string" || run.context === "") fail(`${path}.context`, "must be a non-empty string");
@@ -60,12 +61,17 @@ function parseRun(value: unknown, path: string): RunSpec {
       worktree = { base: value.base as string };
     }
   }
+  if (run.session !== undefined) {
+    if (typeof run.session !== "string" || !isAbsolute(run.session)) fail(`${path}.session`, "must be an absolute path");
+    if (worktree !== undefined) fail(`${path}.session`, "cannot be combined with worktree");
+  }
   return {
     cwd: run.cwd,
     context: run.context,
     prompt: run.prompt,
     agent: run.agent,
     ...(worktree !== undefined ? { worktree } : {}),
+    ...(run.session !== undefined ? { session: run.session as string } : {}),
     ...(run.model !== undefined ? { model: run.model as string } : {}),
     ...(run.timeoutSec !== undefined ? { timeoutSec: run.timeoutSec as number } : {}),
   };

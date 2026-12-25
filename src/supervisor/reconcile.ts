@@ -1,7 +1,7 @@
 import { existsSync, readdirSync, readFileSync } from "node:fs";
 import { join } from "node:path";
 import { cleanupWorktree } from "./worktree";
-import { deriveRunDir } from "./finalize";
+import { deriveRunDir, readReport } from "./finalize";
 import { deriveResult } from "./result";
 import type { RunRecord } from "./run";
 import { readJsonIfExists, runsDir, writeJsonAtomic } from "./store";
@@ -53,7 +53,7 @@ export function reconcile(
       const eventsPath = join(runDir, "events.jsonl");
       const events = existsSync(eventsPath) ? readFileSync(eventsPath, "utf8") : "";
       const cancel = readJsonIfExists<{ requestedAt: number }>(join(runDir, "cancel"));
-      writeJsonAtomic(join(runDir, "result.json"), deriveResult({ termination: null, cancel, events }));
+      writeJsonAtomic(join(runDir, "result.json"), deriveResult({ termination: null, cancel, events, report: readReport(runDir) }));
       states[runId] = "unknown";
     }
     if (record.worktree && existsSync(join(runDir, "result.json")) && !isLive(record.unit)) {
