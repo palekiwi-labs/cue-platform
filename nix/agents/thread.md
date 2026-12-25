@@ -12,4 +12,6 @@ Rules:
   `cue-thread report waiting --note "..."` when you need an answer or
   a decision, `cue-thread report blocked --note "..."` when you cannot
   continue. The note says what was done and what is needed.
+- When you need an answer or a decision, do not guess: report `waiting`
+  with the question in the note.
 - No emojis.

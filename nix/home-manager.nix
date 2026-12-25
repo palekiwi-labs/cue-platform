@@ -381,8 +381,9 @@ in
         station
         cue-project-session
         cue-worktree
+        cue-thread
       ];
-      defaultText = lib.literalExpression "[ pi cue cue-recall cue-review station cue-project-session cue-worktree ]";
+      defaultText = lib.literalExpression "[ pi cue cue-recall cue-review station cue-project-session cue-worktree cue-thread ]";
       description = "Platform tools installed into the user profile; the supervisor package is added by supervisor.enable.";
     };
 

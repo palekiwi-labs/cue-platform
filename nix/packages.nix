@@ -9,12 +9,17 @@
 let
   system = pkgs.stdenv.hostPlatform.system;
   cue-supervisor = import ./cue-supervisor.nix { inherit pkgs; };
+  cue-worktree = import ./cue-worktree.nix { inherit pkgs; };
 in
 {
   pi = pkgs.pi-coding-agent;
   cue-review = import ./cue-review { inherit pkgs; };
   inherit cue-supervisor;
-  cue-worktree = import ./cue-worktree.nix { inherit pkgs; };
+  inherit cue-worktree;
+  cue-thread = import ./cue-thread.nix {
+    inherit pkgs cue-worktree;
+    inherit (cue.packages.${system}) cue;
+  };
   cue-log-compaction = import ./cue-log-compaction.nix { inherit pkgs cue-supervisor; };
   # Called by agents over bash; resolves scope through cue.
   cue-recall = import ./cue-recall { inherit pkgs; };
