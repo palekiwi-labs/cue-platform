@@ -5,6 +5,7 @@ import type { SpeakResult } from "../speech"
 import { COPY_KEY } from "../turn-reader/reader"
 import { mainViewKeys } from "../lib/main-view-keys"
 import { type ArtifactWriter, nearestTurn, openTurnReader, resetReaderSpots, setArtifactWriter, setTurnEditor, type TurnEditor, READER_SPEAK_KEY, registerTurnReader } from "./turn-reader"
+import { BAR_CURSOR, BLOCK_CURSOR } from "../../lib/tui/cursor-shape"
 
 initTheme("dark", false)
 
@@ -23,8 +24,12 @@ function fakeCtx(branch: unknown[], idle = true, editorText = "", failSet = fals
   const keys: string[] = []
   let rendered: string[] = []
   const frames: string[][] = []
+  const written: string[] = []
+  let hardware = false
   const tui = {
-    terminal: { rows: 30 },
+    terminal: { rows: 30, write: (d: string) => written.push(d) },
+    getShowHardwareCursor: () => hardware,
+    setShowHardwareCursor: (on: boolean) => { hardware = on },
     requestRender: (force?: boolean) => events.push(force ? "full render" : "render"),
     stop: () => events.push("stop"),
     start: () => events.push("start"),
@@ -62,7 +67,7 @@ function fakeCtx(branch: unknown[], idle = true, editorText = "", failSet = fals
       },
     },
   } as unknown as ExtensionContext
-  return { ctx, notes, levels, events, keys, frames, editor, rendered: () => rendered }
+  return { ctx, notes, levels, events, keys, frames, editor, written, hardware: () => hardware, rendered: () => rendered }
 }
 
 const turn = [
@@ -98,6 +103,26 @@ describe("openTurnReader", () => {
       expect(events).toEqual(["render", "backdrop hidden", "done"])
     })
   }
+})
+
+describe("turn reader cursor", () => {
+  const own = () => [{ type: "message", id: "cursor", message: { role: "user", content: "cursor" } }, turn[1]]
+  test("the comment composer shows the bar while typing", async () => {
+    const { ctx, keys, written, hardware } = fakeCtx(own())
+    keys.push("c", "x")
+    await openTurnReader(ctx)
+    expect(written).toEqual([BAR_CURSOR])
+    expect(hardware()).toBe(true)
+  })
+
+  test("cancelling the comment and closing leaves the block and pi's setting", async () => {
+    const { ctx, keys, written, hardware, events } = fakeCtx(own())
+    keys.push("c", "x", ESC, "q")
+    await openTurnReader(ctx)
+    expect(events.at(-1)).toBe("done")
+    expect(written).toEqual([BAR_CURSOR, BLOCK_CURSOR])
+    expect(hardware()).toBe(false)
+  })
 })
 
 describe("speaking from the reader", () => {

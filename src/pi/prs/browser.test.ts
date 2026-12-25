@@ -6,6 +6,7 @@ import type { Pr } from "./model"
 import type { ContextRow } from "../browser/model"
 import type { SessionRow } from "../browser/sessions"
 import { parseDetail, PreviewCache, type PrDetail } from "./preview"
+import { BAR_CURSOR, BLOCK_CURSOR } from "../../lib/tui/cursor-shape"
 
 initTheme("dark", false)
 
@@ -38,8 +39,15 @@ function setup(
   let closed = false
   const calls: number[] = []
   const stations: number[] = []
-  const terminal = { rows: 30 }
-  const tui = { requestRender: () => { renders++ }, terminal } as unknown as TUI
+  const written: string[] = []
+  let hardware = false
+  const terminal = { rows: 30, write: (d: string) => { written.push(d) } }
+  const tui = {
+    requestRender: () => { renders++ },
+    terminal,
+    getShowHardwareCursor: () => hardware,
+    setShowHardwareCursor: (on: boolean) => { hardware = on },
+  } as unknown as TUI
   const deps = {
     view: "repo", orgs: ["o"], localRepo: "o/r", target: "here", previews: new PreviewCache(),
     load: async () => { loads++; return { prs: [pr(2), pr(1)], viewer: "author", failed: [], truncated: false } },
@@ -50,7 +58,7 @@ function setup(
   } as unknown as PrDeps
   Object.assign(deps, overrides)
   const browser = new Browser(tui, theme, kb as AgentKeybindingsManager, deps, () => { closed = true })
-  return { browser, calls, stations, terminal, renders: () => renders, loads: () => loads, closed: () => closed }
+  return { browser, calls, stations, terminal, written, hardware: () => hardware, renders: () => renders, loads: () => loads, closed: () => closed }
 }
 
 describe("service-backed PR browser", () => {
@@ -401,9 +409,15 @@ describe("host actions", () => {
 
   const hostSetup = () => {
     const { deps, ran } = actionDeps()
-    const tui = { requestRender: () => {}, terminal: { rows: 30 } } as unknown as TUI
+    const written: string[] = []
+    const tui = {
+      requestRender: () => {},
+      terminal: { rows: 30, write: (d: string) => { written.push(d) } },
+      getShowHardwareCursor: () => false,
+      setShowHardwareCursor: () => {},
+    } as unknown as TUI
     const browser = new Browser(tui, theme, new KeybindingsManager(TUI_KEYBINDINGS), deps, () => {})
-    return { browser, ran }
+    return { browser, ran, written }
   }
 
   test("no session deps: session hints hidden, any repo actionable", async () => {
@@ -436,6 +450,30 @@ describe("host actions", () => {
     s.browser.handleInput("y")
     await tick()
     expect(s.ran).toEqual(["deploy 2"])
+  })
+
+  test("query line shows the bar; a confirmation prompt shows the block", async () => {
+    const s = hostSetup()
+    await tick()
+    s.browser.render(80)
+    expect(s.written).toEqual([BAR_CURSOR])
+    s.browser.handleInput("d")
+    s.browser.render(80)
+    expect(s.written).toEqual([BAR_CURSOR, BLOCK_CURSOR])
+  })
+})
+
+describe("PR browser cursor", () => {
+  test("closing restores the block and pi's hardware cursor setting", async () => {
+    const s = setup()
+    await tick()
+    s.browser.render(80)
+    expect(s.hardware()).toBe(true)
+    s.browser.close()
+    expect(s.written).toEqual([BAR_CURSOR, BLOCK_CURSOR])
+    expect(s.hardware()).toBe(false)
+    s.browser.render(80)
+    expect(s.written).toHaveLength(2)
   })
 })
 

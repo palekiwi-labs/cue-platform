@@ -1,7 +1,7 @@
 import { afterEach, describe, expect, test } from "bun:test"
 import type { MarkdownTheme } from "@earendil-works/pi-tui"
 import { branchTurns, latestTurnTexts } from "./latest-turn"
-import { Editor, setKittyProtocolActive, visibleWidth } from "@earendil-works/pi-tui"
+import { Editor, Input, setKittyProtocolActive, visibleWidth } from "@earendil-works/pi-tui"
 import { TurnComments } from "./comments"
 import { anchorlessTheme, COPY_KEY, faint, FOCUS_KEY, MODE_KEY, readerHeight, readerWidth, TEXT_WIDTH, TOP_KEY, TurnReader } from "./reader"
 
@@ -528,6 +528,21 @@ describe("TurnReader chunk comments", () => {
     reader.render(60)
     return reader
   }
+
+  test("composing and the artifact filename step count as typing; the type step does not", () => {
+    const reader = open(["one"], new TurnComments())
+    expect(reader.typing()).toBe(false)
+    reader.artifact(new Input())
+    expect(reader.typing()).toBe(false)
+    reader.promptInput("\r")
+    expect(reader.typing()).toBe(true)
+    reader.promptInput("\x1b")
+    reader.promptInput("\x1b")
+    reader.comment(editor())
+    expect(reader.typing()).toBe(true)
+    reader.cancelComment()
+    expect(reader.typing()).toBe(false)
+  })
 
   describe("alt+enter inserts a newline in every terminal encoding", () => {
     afterEach(() => setKittyProtocolActive(false))

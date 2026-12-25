@@ -379,6 +379,24 @@ describe("CueBrowser contexts modal filter", () => {
     expect(s.hardware()).toBe(false)
   })
 
+  test("create-child prompt shows the bar until escape", async () => {
+    const s = await setup("contexts", 0)
+    s.browser.handleInput("c")
+    expect(s.written.at(-1)).toBe("\x1b[6 q")
+    expect(s.hardware()).toBe(true)
+    s.browser.handleInput("\x1b")
+    expect(s.written.at(-1)).toBe("\x1b[2 q")
+    expect(s.hardware()).toBe(false)
+  })
+
+  test("describe prompt shows the bar until escape", async () => {
+    const s = await setup("sessions", 0)
+    s.browser.handleInput("d")
+    expect(s.written.at(-1)).toBe("\x1b[6 q")
+    s.browser.handleInput("\x1b")
+    expect(s.written.at(-1)).toBe("\x1b[2 q")
+  })
+
   for (const view of ["sessions", "log"] as const) {
     test(`${view}: opens in normal mode, i filters, escape returns to normal`, async () => {
       const s = await setup(view, 0)

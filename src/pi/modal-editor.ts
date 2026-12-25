@@ -1,5 +1,6 @@
 import { CustomEditor, type ExtensionAPI, type ExtensionContext } from "@earendil-works/pi-coding-agent"
 import { type Binding, helpWidth, KeyHelp } from "../lib/tui/keytable"
+import { CursorShape } from "../lib/tui/cursor-shape"
 import { mainViewKeys } from "./lib/main-view-keys"
 import { type KeyId, matchesKey, visibleWidth } from "@earendil-works/pi-tui"
 
@@ -15,9 +16,6 @@ const PASTE_START = "\x1b[200~"
 const PASTE_END = "\x1b[201~"
 const KITTY_KEY = /^\x1b\[(\d+)(?::\d*)*(?:;(\d+)(?::\d+)?)?(?:;[\d:]+)?u$/
 const SHIFT = 1
-export const BAR_CURSOR = "\x1b[6 q"
-export const BLOCK_CURSOR = "\x1b[2 q"
-export const DEFAULT_CURSOR = "\x1b[0 q"
 
 function isKittyPrintable(data: string): boolean {
   const match = KITTY_KEY.exec(data)
@@ -45,8 +43,7 @@ export class ModalMainEditor extends CustomEditor {
   /** Context handed to main-view key handlers; set by the extension that installs the editor. */
   context?: ExtensionContext
   private swallowingPaste = false
-  private barCursor = false
-  private hardwareCursorBefore = false
+  private cursor = new CursorShape(this.tui)
 
   render(width: number): string[] {
     this.updateCursor()
@@ -112,19 +109,12 @@ export class ModalMainEditor extends CustomEditor {
 
   /** Insert mode shows the terminal cursor as a thin bar; normal mode restores pi's block cursor. */
   private updateCursor(): void {
-    const want = this.mode === "insert"
-    if (want === this.barCursor) return
-    this.barCursor = want
-    if (want) this.hardwareCursorBefore = this.tui.getShowHardwareCursor()
-    this.tui.setShowHardwareCursor(want ? true : this.hardwareCursorBefore)
-    this.tui.terminal.write(want ? BAR_CURSOR : BLOCK_CURSOR)
+    this.cursor.set(this.mode === "insert")
   }
 
   /** Restores pi's cursor setting and the terminal's default cursor shape. */
   releaseCursor(): void {
-    if (this.barCursor) this.tui.setShowHardwareCursor(this.hardwareCursorBefore)
-    this.barCursor = false
-    this.tui.terminal.write(DEFAULT_CURSOR)
+    this.cursor.release(true)
   }
 
   protected renderBottomBorder(width: number, hiddenLineCount: number): string {

@@ -8,6 +8,7 @@ import {
   wrapTextWithAnsi,
 } from "@earendil-works/pi-tui";
 import { BOLD, C, RESET } from "./changes.js";
+import { CursorShape } from "../../src/lib/tui/cursor-shape.js";
 
 const PAD_X = 3;
 const MAX_WIDTH = 72;
@@ -53,12 +54,15 @@ const editorTheme: EditorTheme = {
 
 export class ComposeBox implements Component {
   readonly editor: Editor;
+  private readonly cursor: CursorShape;
+  private released = false;
 
   constructor(
     tui: TUI,
     private readonly title: string,
     text: string,
   ) {
+    this.cursor = new CursorShape(tui);
     this.editor = new Editor(tui, editorTheme, { paddingX: 1 });
     this.editor.setText(text);
     this.editor.focused = true;
@@ -68,7 +72,14 @@ export class ComposeBox implements Component {
     this.editor.invalidate();
   }
 
+  /** Restores the cursor; `exit` when station is leaving the terminal. */
+  release(exit = false): void {
+    this.released = true;
+    this.cursor.release(exit);
+  }
+
   render(width: number): string[] {
+    if (!this.released) this.cursor.set(true);
     const head = C.titleBg + truncateToWidth(` ${C.text}${BOLD}comment${RESET}${C.titleBg} ${C.dim}${this.title}`, width, "…", true) + RESET;
     const keys = ` ${C.text}enter${C.dim} save  ${C.text}alt+enter${C.dim} newline  ${C.text}esc${C.dim} cancel`;
     const foot = C.barBg + truncateToWidth(keys, width, "", true) + RESET;

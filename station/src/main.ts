@@ -288,6 +288,7 @@ class Router {
     const c = this.composing;
     if (c === null) return;
     this.composing = null;
+    c.box.release();
     c.handle.hide();
     c.done(text);
     this.tui.requestRender();
@@ -300,6 +301,7 @@ class Router {
   }
 
   quit(): void {
+    this.composing?.box.release(true);
     this.tui.stop({ preserveScreen: true });
     void this.publisher.close().finally(() => process.exit(0));
   }
