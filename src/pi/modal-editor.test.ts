@@ -110,23 +110,23 @@ describe("ModalMainEditor", () => {
     expect(e.mode).toBe("normal")
   })
 
-  test("thin bar cursor in normal mode, pi's cursor in insert mode", () => {
+  test("block cursor in normal mode, thin bar in insert mode", () => {
     const { e, written, hardware } = editor()
     e.render(40)
+    expect(written).toEqual([])
+    e.handleInput("i")
     expect(written).toEqual([BAR_CURSOR])
     expect(hardware()).toBe(true)
-    e.handleInput("i")
+    e.render(40)
+    expect(written).toHaveLength(1)
+    e.handleInput("\x1b")
     expect(written.at(-1)).toBe(BLOCK_CURSOR)
     expect(hardware()).toBe(false)
-    e.handleInput("\x1b")
-    expect(written.at(-1)).toBe(BAR_CURSOR)
-    e.render(40)
-    expect(written.filter((w) => w === BAR_CURSOR)).toHaveLength(2)
   })
 
   test("releasing restores pi's setting and the default shape", () => {
     const { e, written, hardware } = editor()
-    e.render(40)
+    e.handleInput("i")
     e.releaseCursor()
     expect(written.at(-1)).toBe(DEFAULT_CURSOR)
     expect(hardware()).toBe(false)

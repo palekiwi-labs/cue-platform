@@ -80,9 +80,9 @@ export class ModalMainEditor extends CustomEditor {
     this.tui.requestRender()
   }
 
-  /** Normal mode shows the terminal cursor as a thin bar; insert mode restores pi's cursor. */
+  /** Insert mode shows the terminal cursor as a thin bar; normal mode restores pi's block cursor. */
   private updateCursor(): void {
-    const want = this.mode === "normal"
+    const want = this.mode === "insert"
     if (want === this.barCursor) return
     this.barCursor = want
     if (want) this.hardwareCursorBefore = this.tui.getShowHardwareCursor()
