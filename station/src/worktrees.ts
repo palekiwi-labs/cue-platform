@@ -40,7 +40,18 @@ function branchContext(repo: string, branch: string | null): string | null {
   }
 }
 
-export function worktreeRow(repo: string, entry: WorktreeEntry, fallback?: BranchBase, slug: string = repo): WorktreeRow {
+function rowContext(repo: string, branch: string | null, links: ReadonlyMap<string, string> | undefined): string | null {
+  if (links === undefined) return branchContext(repo, branch);
+  return branch === null ? null : (links.get(branch) ?? null);
+}
+
+export function worktreeRow(
+  repo: string,
+  entry: WorktreeEntry,
+  fallback?: BranchBase,
+  slug: string = repo,
+  links?: ReadonlyMap<string, string>,
+): WorktreeRow {
   let error = false;
   const fail = (): void => {
     error = true;
@@ -64,7 +75,7 @@ export function worktreeRow(repo: string, entry: WorktreeEntry, fallback?: Branc
     ? 0
     : attempt(() => run(entry.path, ["status", "--porcelain"]).split("\n").filter((l) => l !== "").length, 0, fail);
   const lastCommit = attempt(() => run(repo, ["log", "-1", "--format=%cI", entry.head]).trim(), "", fail);
-  return { ...entry, repo, repoSlug: slug, context: branchContext(repo, entry.branch), base, ahead, behind, dirty, lastCommit, error };
+  return { ...entry, repo, repoSlug: slug, context: rowContext(repo, entry.branch, links), base, ahead, behind, dirty, lastCommit, error };
 }
 
 /** Commits of the row's branch ahead of its base, newest first; empty when nothing is ahead. */
@@ -76,9 +87,14 @@ export function worktreeCommits(row: WorktreeRow): Commit[] {
   return listCommits(row.path, base, row.head, false);
 }
 
-export function worktreeRows(repo: string, entries: readonly WorktreeEntry[], slug: string = repo): WorktreeRow[] {
+export function worktreeRows(
+  repo: string,
+  entries: readonly WorktreeEntry[],
+  slug: string = repo,
+  links?: ReadonlyMap<string, string>,
+): WorktreeRow[] {
   const fallback = defaultBase(repo);
-  return sortByLastCommit(entries.map((e) => worktreeRow(repo, e, fallback, slug)));
+  return sortByLastCommit(entries.map((e) => worktreeRow(repo, e, fallback, slug, links)));
 }
 
 export function sortByLastCommit(rows: WorktreeRow[]): WorktreeRow[] {
@@ -183,7 +199,7 @@ export interface WorktreesOptions {
   project?: WorktreesProject;
   onQuit: () => void;
   onOpen: (row: WorktreeRow) => void;
-  onRefresh: () => WorktreeRow[];
+  onRefresh: () => WorktreeRow[] | Promise<WorktreeRow[]>;
   onCopy: (text: string) => void;
   onShell: (path: string, name: string) => void;
   onPull?: (row: WorktreeRow) => Promise<string>;
@@ -378,12 +394,28 @@ export class WorktreesView implements Component {
 
   private refresh(): void {
     this.commitCache.clear();
-    try {
-      this.setRows(this.opts.onRefresh());
-      this.notice = null;
-    } catch (e) {
+    const failed = (e: unknown): void => {
       this.notice = { text: `refresh failed: ${e instanceof Error ? e.message : String(e)}`, error: true };
+    };
+    let rows: WorktreeRow[] | Promise<WorktreeRow[]>;
+    try {
+      rows = this.opts.onRefresh();
+    } catch (e) {
+      failed(e);
+      return;
     }
+    if (Array.isArray(rows)) {
+      this.setRows(rows);
+      this.notice = null;
+      return;
+    }
+    rows.then(
+      (r) => {
+        this.setRows(r);
+        this.notice = null;
+      },
+      failed,
+    ).finally(() => this.opts.requestRender?.());
   }
 
   private act(verb: string, run: (row: WorktreeRow) => string): void {

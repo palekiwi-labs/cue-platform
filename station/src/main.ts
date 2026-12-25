@@ -49,7 +49,7 @@ import { ActivityView } from "./activity-view.js";
 import { type ActivityFeed, followActivity } from "./activity-source.js";
 import { repoLabel } from "./activity.js";
 import { loadWalkthrough, loadWalkthroughSources, WalkthroughView } from "./walkthrough.js";
-import { detectProject, type Project } from "./project.js";
+import { detectProject, type Project, projectRepos } from "./project.js";
 import { listWorktrees, openTmuxWindow, pullWorktree } from "./worktrees-source.js";
 import { sortByLastCommit, type WorktreeRow, WorktreesView, worktreeCommits, worktreeRows } from "./worktrees.js";
 
@@ -503,10 +503,11 @@ function showPrs(repo: string, project: Project | null): void {
   const source = new PrsSource(repoSlug(repo).toLowerCase());
   const toList = (): void => router.show(tabs);
   const chosen = new Map<string, string>();
-  const loadWorktrees = (): WorktreeRow[] =>
-    project === null
-      ? worktreeRows(repo, listWorktrees(repo), repoSlug(repo))
-      : sortByLastCommit(project.repos.flatMap((r) => worktreeRows(r.path, listWorktrees(r.path), r.slug)));
+  const loadWorktrees = async (): Promise<WorktreeRow[]> => {
+    if (project === null) return worktreeRows(repo, listWorktrees(repo), repoSlug(repo));
+    const repos = await projectRepos(project, { slug: repoSlug(repo), path: repo });
+    return sortByLastCommit(repos.flatMap((r) => worktreeRows(r.path, listWorktrees(r.path), r.slug, r.links)));
+  };
   const openWorktree = (row: WorktreeRow, sha?: string): void => {
     try {
       const view = changesView(router, fromRange(row.path, undefined), toList, "back", undefined, undefined,
@@ -629,11 +630,10 @@ function showPrs(repo: string, project: Project | null): void {
     commits: worktreeCommits,
     onOpenCommit: openWorktree,
   });
-  try {
-    worktrees.setRows(loadWorktrees());
-  } catch (e) {
-    worktrees.setNote(errText(e));
-  }
+  void loadWorktrees().then(
+    (rows) => worktrees.setRows(rows),
+    (e: unknown) => worktrees.setNote(errText(e)),
+  ).finally(() => router.tui.requestRender());
   const quit = (): void => {
     live.dispose();
     statuses.dispose();
