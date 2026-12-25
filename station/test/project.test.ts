@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import { execFileSync } from "node:child_process";
-import { mkdirSync, mkdtempSync, writeFileSync } from "node:fs";
+import { mkdirSync, mkdtempSync, realpathSync, symlinkSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { test } from "node:test";
@@ -14,6 +14,7 @@ import {
   parseAddresses,
   parseBranchLinks,
   parseScopes,
+  projectRepos,
   readLinks,
 } from "../src/project.js";
 
@@ -32,12 +33,18 @@ test("scopes are the unique first two segments of the subtree listing", () => {
 });
 
 test("branch links are parsed from git config --get-regexp output", () => {
-  const out = "branch.feat/x.cue-context a/b/proj\nbranch.main.cue-context  a/b/other \n\n";
-  assert.deepEqual([...parseBranchLinks(out)], [["feat/x", "a/b/proj"], ["main", "a/b/other"]]);
+  const out = "branch.feat/x.cue-context a/b/proj\nbranch.main.cue-context  a/b/other \nbranch.release.1.2.cue-context a/b/c\n\n";
+  assert.deepEqual([...parseBranchLinks(out)], [["feat/x", "a/b/proj"], ["main", "a/b/other"], ["release.1.2", "a/b/c"]]);
 });
 
-function fakeDeps(tree: Record<string, string[]>, checkouts: string[], links: Record<string, BranchLinks | Error>): DiscoverDeps {
+function fakeDeps(
+  tree: Record<string, string[]>,
+  checkouts: string[],
+  links: Record<string, BranchLinks | Error>,
+  real: Record<string, string> = {},
+): DiscoverDeps {
   return {
+    realpath: (path) => real[path] ?? path,
     listDirs: (dir) => tree[dir] ?? [],
     isCheckout: (path) => checkouts.includes(path),
     readLinks: async (path) => {
@@ -64,7 +71,7 @@ test("repos come from subtree scopes and from branches linked into the subtree",
   assert.equal(repos[1]?.links.get("feat/x"), "a/core/child");
 });
 
-test("non-repo directories are skipped and .git as a file counts as a checkout", async () => {
+test("directories that are not checkouts are neither read nor listed", async () => {
   const listed: string[] = [];
   const deps = fakeDeps({ "/code": ["a"], "/code/a": ["core", "notes"] }, ["/code/a/core"], {});
   const read = deps.readLinks;
@@ -84,6 +91,41 @@ test("a failing git read counts as no links", async () => {
   });
   const repos = await discoverRepos(subtree, "/code", [], deps);
   assert.deepEqual(repos.map((r) => [r.slug, r.links.size]), [["a/core", 0]]);
+});
+
+test("a link to the project root address counts", async () => {
+  const deps = fakeDeps({ "/code": ["b"], "/code/b": ["linked"] }, ["/code/b/linked"], {
+    "/code/b/linked": new Map([["feat/x", "a/core/proj"]]),
+  });
+  assert.deepEqual((await discoverRepos(subtree, "/code", [], deps)).map((r) => r.slug), ["b/linked"]);
+});
+
+test("scopes match the checkout directory regardless of case", async () => {
+  const deps = fakeDeps({ "/code": ["A"], "/code/A": ["Core"] }, ["/code/A/Core"], {});
+  assert.deepEqual((await discoverRepos(subtree, "/code", [], deps)).map((r) => r.slug), ["A/Core"]);
+});
+
+test("the current repo reached through a symlink is not listed twice", async () => {
+  const deps = fakeDeps({ "/code": ["a"], "/code/a": ["core"] }, ["/code/a/core"], {}, { "/link/a/core": "/code/a/core" });
+  const repos = await discoverRepos(subtree, "/code", [{ slug: "acme/core", path: "/link/a/core" }], deps);
+  assert.deepEqual(repos.map((r) => [r.slug, r.path]), [["a/core", "/code/a/core"]]);
+});
+
+test("projectRepos scans the given code dir and adds the current repo once", async () => {
+  const dir = realpathSync(mkdtempSync(join(tmpdir(), "station-project-")));
+  mkdirSync(join(dir, "code", "a", "core", ".git"), { recursive: true });
+  mkdirSync(join(dir, "code", "b", "plain"), { recursive: true });
+  symlinkSync(join(dir, "code"), join(dir, "alias"));
+  const deps = fakeDeps({}, [], {});
+  const fs: DiscoverDeps = {
+    listDirs: (d) => (d === join(dir, "code") ? ["a", "b"] : d === join(dir, "code", "a") ? ["core"] : d === join(dir, "code", "b") ? ["plain"] : []),
+    isCheckout,
+    readLinks: deps.readLinks,
+    realpath: (p) => realpathSync(p),
+  };
+  const project = { address: "a/core/proj", subtree };
+  const repos = await projectRepos(project, { slug: "x/other", path: join(dir, "alias", "a", "core") }, join(dir, "code"), fs);
+  assert.deepEqual(repos.map((r) => r.slug), ["a/core"]);
 });
 
 test("the current repo outside the code dir is considered once", async () => {
@@ -120,8 +162,14 @@ test("a .git file or directory marks a checkout; other directories are not", () 
   assert.equal(isCheckout(join(dir, "plain")), false);
 });
 
-test("git link reads: links of a repo, none for a repo without links or a non-repo", async () => {
+test("git link reads: links of a repo, none for a repo without links or a non-repo", async (t) => {
   const dir = mkdtempSync(join(tmpdir(), "station-project-"));
+  const ceiling = process.env.GIT_CEILING_DIRECTORIES;
+  process.env.GIT_CEILING_DIRECTORIES = dir;
+  t.after(() => {
+    if (ceiling === undefined) delete process.env.GIT_CEILING_DIRECTORIES;
+    else process.env.GIT_CEILING_DIRECTORIES = ceiling;
+  });
   const repo = join(dir, "repo");
   execFileSync("git", ["init", "-q", repo]);
   assert.equal((await readLinks(repo)).size, 0);

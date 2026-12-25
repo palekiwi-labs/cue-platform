@@ -211,6 +211,25 @@ test("the view keeps the selected worktree across a refresh and opens it on ente
   assert.equal(quits, 1);
 });
 
+test("a slow refresh that finishes last does not replace newer rows", async () => {
+  const pending: ((rows: WorktreeRow[]) => void)[] = [];
+  const view = new WorktreesView({
+    repo: "acme/widgets",
+    onQuit: () => {},
+    onOpen: () => {},
+    onRefresh: () => new Promise<WorktreeRow[]>((r) => pending.push(r)),
+    onCopy: () => {},
+    onShell: () => {},
+  });
+  view.handleInput("r");
+  view.handleInput("r");
+  pending[1]?.([row("/new", "feat/new")]);
+  await new Promise((r) => setImmediate(r));
+  pending[0]?.([row("/old", "feat/old")]);
+  await new Promise((r) => setImmediate(r));
+  assert.equal(view.selected()?.path, "/new");
+});
+
 test("all rows sort by last commit, newest first, the root included", () => {
   const at = (path: string, iso: string, root = false): WorktreeRow => ({ ...row(path, path, root), lastCommit: iso });
   const sorted = sortByLastCommit([

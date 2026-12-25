@@ -225,6 +225,7 @@ export class WorktreesView implements Component {
   private commitsPane = true;
   private paneFocus = false;
   private commitCursor = 0;
+  private loadSeq = 0;
   private paneOffset = 0;
   private readonly pulling = new Set<string>();
   private readonly commitCache = new Map<string, { commits: Commit[]; error: string | null }>();
@@ -394,28 +395,38 @@ export class WorktreesView implements Component {
 
   private refresh(): void {
     this.commitCache.clear();
-    const failed = (e: unknown): void => {
-      this.notice = { text: `refresh failed: ${e instanceof Error ? e.message : String(e)}`, error: true };
-    };
     let rows: WorktreeRow[] | Promise<WorktreeRow[]>;
     try {
       rows = this.opts.onRefresh();
     } catch (e) {
-      failed(e);
+      this.loadFailed(++this.loadSeq, e);
       return;
     }
+    this.load(rows);
+  }
+
+  /** Shows rows once they arrive, unless a newer load has started meanwhile. */
+  load(rows: WorktreeRow[] | Promise<WorktreeRow[]>): void {
+    const seq = ++this.loadSeq;
     if (Array.isArray(rows)) {
-      this.setRows(rows);
-      this.notice = null;
+      this.loaded(seq, rows);
       return;
     }
     rows.then(
-      (r) => {
-        this.setRows(r);
-        this.notice = null;
-      },
-      failed,
+      (r) => this.loaded(seq, r),
+      (e: unknown) => this.loadFailed(seq, e),
     ).finally(() => this.opts.requestRender?.());
+  }
+
+  private loaded(seq: number, rows: WorktreeRow[]): void {
+    if (seq !== this.loadSeq) return;
+    this.setRows(rows);
+    this.notice = null;
+  }
+
+  private loadFailed(seq: number, e: unknown): void {
+    if (seq !== this.loadSeq) return;
+    this.notice = { text: `refresh failed: ${e instanceof Error ? e.message : String(e)}`, error: true };
   }
 
   private act(verb: string, run: (row: WorktreeRow) => string): void {

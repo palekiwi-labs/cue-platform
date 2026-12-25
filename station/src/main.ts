@@ -503,10 +503,11 @@ function showPrs(repo: string, project: Project | null): void {
   const source = new PrsSource(repoSlug(repo).toLowerCase());
   const toList = (): void => router.show(tabs);
   const chosen = new Map<string, string>();
-  const loadWorktrees = async (): Promise<WorktreeRow[]> => {
+  const loadWorktrees = (): WorktreeRow[] | Promise<WorktreeRow[]> => {
     if (project === null) return worktreeRows(repo, listWorktrees(repo), repoSlug(repo));
-    const repos = await projectRepos(project, { slug: repoSlug(repo), path: repo });
-    return sortByLastCommit(repos.flatMap((r) => worktreeRows(r.path, listWorktrees(r.path), r.slug, r.links)));
+    return projectRepos(project, { slug: repoSlug(repo), path: repo }).then((repos) =>
+      sortByLastCommit(repos.flatMap((r) => worktreeRows(r.path, listWorktrees(r.path), r.slug, r.links))),
+    );
   };
   const openWorktree = (row: WorktreeRow, sha?: string): void => {
     try {
@@ -630,10 +631,11 @@ function showPrs(repo: string, project: Project | null): void {
     commits: worktreeCommits,
     onOpenCommit: openWorktree,
   });
-  void loadWorktrees().then(
-    (rows) => worktrees.setRows(rows),
-    (e: unknown) => worktrees.setNote(errText(e)),
-  ).finally(() => router.tui.requestRender());
+  try {
+    worktrees.load(loadWorktrees());
+  } catch (e) {
+    worktrees.setNote(errText(e));
+  }
   const quit = (): void => {
     live.dispose();
     statuses.dispose();

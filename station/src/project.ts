@@ -1,5 +1,5 @@
 import { spawn, spawnSync } from "node:child_process";
-import { existsSync, readdirSync } from "node:fs";
+import { existsSync, readdirSync, realpathSync } from "node:fs";
 import { homedir } from "node:os";
 import { join } from "node:path";
 
@@ -28,6 +28,7 @@ export interface DiscoverDeps {
   listDirs: (dir: string) => string[];
   isCheckout: (path: string) => boolean;
   readLinks: (path: string) => Promise<BranchLinks>;
+  realpath: (path: string) => string;
 }
 
 /** True when `name` has the three-segment shape of a canonical context address. */
@@ -98,10 +99,14 @@ export async function discoverRepos(
   extra: readonly Checkout[],
   deps: DiscoverDeps,
 ): Promise<ProjectRepo[]> {
-  const scopes = new Set(parseScopes([...subtree]));
+  const scopes = new Set(parseScopes([...subtree]).map((s) => s.toLowerCase()));
   const candidates: Checkout[] = [];
+  const seen = new Set<string>();
   for (const c of [...scanCheckouts(codeDir, deps), ...extra]) {
-    if (!candidates.some((k) => k.path === c.path)) candidates.push(c);
+    const real = deps.realpath(c.path);
+    if (seen.has(real)) continue;
+    seen.add(real);
+    candidates.push(c);
   }
   const repos = await mapLimit(candidates, 8, async (c): Promise<ProjectRepo> => {
     let links: BranchLinks;
@@ -112,10 +117,13 @@ export async function discoverRepos(
     }
     return { ...c, links };
   });
-  return repos.filter((r) => scopes.has(r.slug) || [...r.links.values()].some((ctx) => subtree.has(ctx)));
+  return repos.filter((r) => scopes.has(r.slug.toLowerCase()) || [...r.links.values()].some((ctx) => subtree.has(ctx)));
 }
 
-/** Branch links of a checkout; a repository without links or a non-repository has none. */
+/**
+ * Branch links of a checkout; a repository without links or a non-repository has none.
+ * Any other git failure rejects.
+ */
 export function readLinks(path: string): Promise<BranchLinks> {
   return new Promise((resolve, reject) => {
     const child = spawn("git", ["-C", path, "config", "--get-regexp", "^branch\\..*\\.cue-context$"], { stdio: ["ignore", "pipe", "ignore"] });
@@ -143,11 +151,24 @@ export function isCheckout(path: string): boolean {
   return existsSync(join(path, ".git"));
 }
 
-const fsDeps: DiscoverDeps = { listDirs, isCheckout, readLinks };
+function realpath(path: string): string {
+  try {
+    return realpathSync(path);
+  } catch {
+    return path;
+  }
+}
 
-/** Repositories of the project under `~/code`, plus `current` when it lives elsewhere. */
-export function projectRepos(project: Project, current: Checkout | null, deps: DiscoverDeps = fsDeps): Promise<ProjectRepo[]> {
-  return discoverRepos(project.subtree, join(homedir(), "code"), current === null ? [] : [current], deps);
+const fsDeps: DiscoverDeps = { listDirs, isCheckout, readLinks, realpath };
+
+/** Repositories of the project under `codeDir` (default `~/code`), plus `current` when it lives elsewhere. */
+export function projectRepos(
+  project: Project,
+  current: Checkout | null,
+  codeDir: string = join(homedir(), "code"),
+  deps: DiscoverDeps = fsDeps,
+): Promise<ProjectRepo[]> {
+  return discoverRepos(project.subtree, codeDir, current === null ? [] : [current], deps);
 }
 
 /** The project to use: the explicit flag, else the tmux session name when it is a project. */
