@@ -27,14 +27,14 @@ describe("ContextTreeView folding", () => {
   ]
   const labels = (v: ContextTreeView) => v.render(60).slice(2, -2).filter((l) => l.trim() !== "").map((l) => l.replace(/^>/, "").replace(/[▾▸]/g, "").replace(/\b(section|text)\b/, "").trim().split(/\s+/)[0])
 
-  test("z opens everything, then closes everything", () => {
+  test("z closes everything while anything is open, then opens everything", () => {
     const v = new ContextTreeView(plain, () => 20, roots, () => "h")
     expect(labels(v)).toEqual(["a", "a1", "b", "b1"])
-    v.toggleAll()
-    expect(labels(v)).toEqual(["a", "a1", "a1x", "b", "b1"])
     v.bottom()
     v.toggleAll()
     expect(labels(v)).toEqual(["a", "b"])
     expect(v.render(60)[3]!.startsWith(">")).toBe(true)
+    v.toggleAll()
+    expect(labels(v)).toEqual(["a", "a1", "a1x", "b", "b1"])
   })
 })

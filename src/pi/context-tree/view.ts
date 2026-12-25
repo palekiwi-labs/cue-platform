@@ -131,7 +131,7 @@ export class ContextTreeView {
     else this.cursor = this.visible().length - 1
   }
 
-  /** Open every node, or close every node when all are already open. */
+  /** Close every node when any is open, otherwise open every node. */
   toggleAll(): void {
     const all: string[] = []
     const walk = (nodes: TreeNode[], prefix: string) =>
@@ -144,7 +144,7 @@ export class ContextTreeView {
       })
     walk(this.roots, "")
     const current = this.visible()[this.cursor]?.path ?? "0"
-    if (all.every((p) => this.open.has(p))) this.open.clear()
+    if (this.open.size > 0) this.open.clear()
     else all.forEach((p) => this.open.add(p))
     const rows = this.visible()
     const keep = rows.findIndex((r) => r.path === current)
