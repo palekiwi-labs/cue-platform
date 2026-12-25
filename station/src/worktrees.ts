@@ -474,7 +474,6 @@ export class WorktreesView implements Component {
       case "\x1b[5~":
         this.move(this.cursor - Math.floor(this.lastHeight / 2));
         return;
-      case "R":
       case "r":
         this.refresh();
         return;
@@ -597,7 +596,7 @@ export class WorktreesView implements Component {
     const pane = this.opts.commits === undefined ? "" : k("C", this.commitsPane ? "hide commits" : "commits");
     const keys = this.paneFocus && this.paneShown()
       ? ` ${k("j/k", "commit")}${k("enter", "show")}${k("y", "copy hash")}${pane}${k("tab/esc", "back")}`
-      : ` ${k("j/k", "move")}${k("enter", "open")}${this.opts.project === undefined ? "" : k("←/→", "fold")}${this.paneShown() ? k("tab", "commits") : ""}${this.opts.onPull === undefined ? "" : k("u", "pull")}${k("y", "copy branch")}${k("p", "copy path")}${k("t", "tmux window")}${this.opts.project === undefined ? "" : k("f", this.onlyProject ? "all" : "project only")}${k("R", "refresh")}${pane}${k("q", "quit")}`;
+      : ` ${k("j/k", "move")}${k("enter", "open")}${this.opts.project === undefined ? "" : k("←/→", "fold")}${this.paneShown() ? k("tab", "commits") : ""}${this.opts.onPull === undefined ? "" : k("u", "pull")}${k("y", "copy branch")}${k("p", "copy path")}${k("t", "tmux window")}${this.opts.project === undefined ? "" : k("f", this.onlyProject ? "all" : "project only")}${k("r", "refresh")}${pane}${k("q", "quit")}`;
     const pos = lines.length > 0 ? `${this.cursor + 1}/${lines.length} ` : "";
     const room = Math.max(1, width - pos.length - 2);
     const left = this.notice === null ? keys : ` ${this.notice.error ? C.del : C.add}${this.notice.text}`;

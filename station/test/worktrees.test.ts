@@ -202,7 +202,7 @@ test("the view keeps the selected worktree across a refresh and opens it on ente
   });
   view.setRows(rows);
   view.handleInput("j");
-  view.handleInput("R");
+  view.handleInput("r");
   assert.equal(refreshes, 1);
   assert.equal(view.selected()?.path, "/w");
   view.handleInput("\r");
@@ -250,7 +250,7 @@ test("render aligns columns, colours the root branch green and omits paths and z
   assert.equal(featX.trimEnd().length, longer.trimEnd().length);
   assert.equal(featX.indexOf("↑1") + 2, longer.indexOf("↑12") + 3);
   assert.equal(root.indexOf("dev"), featX.indexOf("master"));
-  assert.match(text, /j\/k move\s+enter open\s+y copy branch\s+p copy path\s+t tmux window\s+R refresh\s+q quit/);
+  assert.match(text, /j\/k move\s+enter open\s+y copy branch\s+p copy path\s+t tmux window\s+r refresh\s+q quit/);
   assert.match(text, /1\/3/);
 });
 
@@ -332,7 +332,7 @@ test("worktreeCommits lists commits ahead of base, nothing when none are ahead",
   assert.throws(() => worktreeCommits({ ...feat, base: { ref: "gone", source: "broken", rev: null } }), /does not resolve/);
 });
 
-test("commits pane: on by default, C toggles, tab focuses, enter opens the commit, R reloads", () => {
+test("commits pane: on by default, C toggles, tab focuses, enter opens the commit, r reloads", () => {
   const rows = [row("/r", "master", true), row("/w", "feat/x")];
   const commit = (sha: string, subject: string) => ({ sha: sha.repeat(40), subject, author: "t", time: 0, unpushed: false });
   const loads: string[] = [];
@@ -363,7 +363,7 @@ test("commits pane: on by default, C toggles, tab focuses, enter opens the commi
   assert.deepEqual(opened, [["/w", "b".repeat(40)]]);
   assert.equal(view.handleEscape(), true);
   assert.equal(view.handleEscape(), false);
-  view.handleInput("R");
+  view.handleInput("r");
   screen();
   assert.deepEqual(loads, ["/r", "/w", "/w"]);
   view.handleInput("C");
