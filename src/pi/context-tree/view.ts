@@ -24,6 +24,25 @@ const KIND_COLOR: Record<Kind, Color> = {
   call: "warning",
 }
 
+/** Gap between pi's figure and the tree total, as a share of pi's figure. */
+export function gapLevel(share: number): Color {
+  const abs = Math.abs(share)
+  if (abs < 0.03) return "dim"
+  if (abs <= 0.08) return "warning"
+  return "error"
+}
+
+/** One header line: pi's figure, the tree total and the gap between them. */
+export function headerLine(t: Theme, reported: number | undefined, total: number): string {
+  const head = t.fg("accent", t.bold("context tree"))
+  const tree = `tree ${fmtTokens(total)}`
+  if (!reported) return `${head}   ${tree}`
+  const gap = reported - total
+  const share = gap / reported
+  const gapText = `gap ${gap < 0 ? "-" : ""}${fmtTokens(Math.abs(gap))} (${Math.round(share * 100)}%)`
+  return `${head}   pi ${fmtTokens(reported)}   ${tree}   ${t.fg(gapLevel(share), gapText)}`
+}
+
 type Row = { node: TreeNode; depth: number; path: string }
 
 /** Token count with a k suffix from one thousand. */
@@ -49,7 +68,7 @@ export class ContextTreeView {
     private theme: Theme,
     private rows: () => number,
     private roots: TreeNode[],
-    private header: string,
+    private header: (t: Theme) => string,
   ) {
     roots.forEach((_, i) => this.open.add(String(i)))
   }
@@ -175,7 +194,7 @@ export class ContextTreeView {
     const shown = rows.slice(this.top, this.top + body).map((r, i) => this.line(r, this.top + i === this.cursor, width))
     const pad = Array(Math.max(0, body - shown.length)).fill("")
     return [
-      truncateToWidth(t.fg("accent", t.bold(this.header)), width),
+      truncateToWidth(this.header(t), width),
       t.fg("border", "─".repeat(width)),
       ...shown,
       ...pad,
