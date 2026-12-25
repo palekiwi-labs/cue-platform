@@ -100,9 +100,11 @@ orientation commands (`/cue:context:current`, `/cue:context:inject`,
 `/cue:context:pins`), `/cue:idea`, and `/review:run`. It also supplies the
 session state and coordinator injection, the footer and session naming.
 `prompts/pi/` supplies `/cue:init`; `skills/` contains the cue skills loaded
-on demand. `sections/` holds always-on system prompt texts; the home-manager
-module builds them, in the order of `programs.cue-platform.pi.sections`,
-into the global `~/.pi/agent/AGENTS.md`.
+on demand. `sections/cue-platform.md` is an always-on system prompt text,
+exported with the cue manual as the flake outputs `sections.cue-platform`
+and `sections.cue`; the home-manager module builds the entries of
+`programs.cue-platform.pi.sections`, in order, into the global
+`~/.pi/agent/AGENTS.md`.
 `extensions/` holds tmux-state and session-describe
 (`/describe`). Sessions are browsed in the cue browser (ctrl+r).
 

@@ -1,4 +1,4 @@
-{ packages, cuePackages }:
+{ packages, sections }:
 {
   config,
   lib,
@@ -26,42 +26,24 @@ let
 
   inStore = value: lib.hasPrefix "${builtins.storeDir}/" value;
 
-  withoutFrontmatter =
-    name: file:
-    pkgs.runCommand "cue-platform-section-${name}.md" { } ''
-      ${pkgs.gawk}/bin/awk 'NR == 1 && /^---$/ { fm = 1; next } fm && /^---$/ { fm = 0; next } !fm' ${file} > $out
-    '';
-
-  shippedSections = {
-    cue = withoutFrontmatter "cue" "${cuePackages.${pkgs.stdenv.hostPlatform.system}.cue-skills}/cue/SKILL.md";
-    cue-platform = ../sections/cue-platform.md;
-  };
-
-  section = types.either (types.enum (lib.attrNames shippedSections)) (
-    types.submodule {
-      options = {
-        name = mkOption {
-          type = types.strMatching "[a-z][a-z0-9_-]*";
-          description = "Section name, used as the tag wrapping its text.";
-        };
-        source = mkOption {
-          type = types.path;
-          description = "Markdown file holding the section text, without frontmatter.";
-        };
+  section = types.submodule {
+    options = {
+      name = mkOption {
+        type = types.strMatching "[a-z][a-z0-9_-]*";
+        description = "Section name, used as the tag wrapping its text.";
       };
-    }
-  );
-
-  sectionFile =
-    entry: if builtins.isString entry then shippedSections.${entry} else entry.source;
-
-  sectionName = entry: if builtins.isString entry then entry else entry.name;
+      source = mkOption {
+        type = types.path;
+        description = "Markdown file holding the section text.";
+      };
+    };
+  };
 
   agentsMd = pkgs.runCommand "cue-platform-AGENTS.md" { } (
     lib.concatMapStringsSep "\n" (entry: ''
-      { printf '<%s>\n' ${lib.escapeShellArg (sectionName entry)}
-        cat ${sectionFile entry}
-        printf '</%s>\n\n' ${lib.escapeShellArg (sectionName entry)}
+      { printf '<%s>\n' ${lib.escapeShellArg entry.name}
+        cat ${entry.source}
+        printf '</%s>\n\n' ${lib.escapeShellArg entry.name}
       } >> $out
     '') cfg.pi.sections
   );
@@ -461,15 +443,27 @@ in
       sections = mkOption {
         type = types.listOf section;
         default = [
-          "cue"
-          "cue-platform"
+          {
+            name = "cue";
+            source = sections.cue;
+          }
+          {
+            name = "cue-platform";
+            source = sections.cue-platform;
+          }
         ];
-        example = lib.literalExpression ''[ { name = "environment"; source = ./environment.md; } "cue" "cue-platform" ]'';
+        defaultText = lib.literalExpression ''
+          [
+            { name = "cue"; source = cue-platform.sections.cue; }
+            { name = "cue-platform"; source = cue-platform.sections.cue-platform; }
+          ]
+        '';
+        example = lib.literalExpression ''[ { name = "environment"; source = ./environment.md; } ]'';
         description = ''
           Ordered system prompt sections, built read-only into <agentDir>/AGENTS.md, each wrapped
-          in a tag named after it. A string names a section shipped with cue-platform (cue,
-          cue-platform); an attribute set adds one from a file. Isolated supervisor runs get the
-          same file. An empty list leaves AGENTS.md unmanaged.
+          in a tag named after it. The cue-platform flake exports its own texts as
+          `sections.cue` and `sections.cue-platform`. Isolated supervisor runs get the same
+          file. An empty list leaves AGENTS.md unmanaged.
         '';
       };
       settings = mkOption {
@@ -609,7 +603,7 @@ in
         home.file."${cfg.pi.agentDir}/AGENTS.md".source = agentsMd;
         assertions = [
           {
-            assertion = lib.allUnique (map sectionName cfg.pi.sections);
+            assertion = lib.allUnique (map (entry: entry.name) cfg.pi.sections);
             message = "programs.cue-platform.pi.sections names a section twice";
           }
         ];
