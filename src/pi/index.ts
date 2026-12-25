@@ -7,7 +7,6 @@ import { registerContextPinsCommand } from "./commands/context-pins"
 import { registerContextTree } from "./commands/context-tree"
 import { registerIdeaCommand } from "./commands/idea"
 import { registerMemoryMonitor } from "./commands/memory-monitor"
-import { registerPrBrowser } from "./commands/prs"
 import { registerReviewMissCommand } from "./commands/review-miss"
 import { registerReviewRunCommand } from "./commands/review-run"
 import { registerViewsLauncher } from "./commands/views-launcher"
@@ -70,7 +69,6 @@ export default function cuePlatform(pi: ExtensionAPI): void {
   registerContextPinsCommand(pi)
   registerCueBrowser(pi)
   registerMemoryMonitor(pi)
-  registerPrBrowser(pi)
   registerViewsLauncher(pi)
   const speech = registerSpeech(pi)
   registerSessionMenus(pi, speech.setting, speech.voiceSetting)
