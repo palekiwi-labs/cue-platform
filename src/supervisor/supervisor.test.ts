@@ -95,7 +95,7 @@ describe("systemdRunArgv", () => {
     const setenv = argv.filter((arg) => arg.startsWith("--setenv="));
     expect(setenv).toEqual([
       "--setenv=PATH", "--setenv=GEMINI_API_KEY", "--setenv=CUE_CONTEXT=ctx", "--setenv=CUE_AGENT_NAME=explore",
-      "--setenv=CUE_BATCH_ID=b1", "--setenv=CUE_RUN_ID=r1", "--setenv=CUE_REPORT_PATH=/state/runs/r1/report.json",
+      "--setenv=CUE_BATCH_ID=b1", "--setenv=CUE_RUN_ID=r1",
     ]);
     expect(ENV_ALLOWLIST).not.toContain("PI_SESSION_ID");
   });
@@ -109,7 +109,7 @@ describe("systemdRunArgv", () => {
     });
     const setenv = args.filter((arg) => arg.startsWith("--setenv="));
     expect(setenv).toEqual(["--setenv=CUE_CONTEXT=ctx", "--setenv=CUE_AGENT_NAME=builder", "--setenv=CUE_BATCH_ID=b",
-      "--setenv=CUE_RUN_ID=r", "--setenv=CUE_REPORT_PATH=/state/r/report.json"]);
+      "--setenv=CUE_RUN_ID=r"]);
   });
 
   test("forwards service NATS, certificate and tool credentials by name only", () => {

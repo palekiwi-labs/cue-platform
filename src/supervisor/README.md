@@ -114,8 +114,8 @@ replies are JSON. Subjects are:
   creates it; cannot be combined with `worktree`, and the supervisor never
   removes it). A submit naming a session that already has a pending or
   running run, or naming one session twice, is refused with `busy`.
-  Every unit gets `CUE_RUN_ID` and `CUE_REPORT_PATH` (`report.json` in
-  the run directory). For session runs the result carries `report`
+  Every unit gets `CUE_RUN_ID`; session runs also get `CUE_REPORT_PATH`
+  (`report.json` in the run directory). For session runs the result carries `report`
   (`{ "status": "done|blocked|waiting", "note": "..." }`) read from that
   file; a missing or invalid file becomes `blocked` with the note
   `no report` or `invalid report`. An unknown agent or disallowed model is

@@ -119,7 +119,7 @@ export function systemdRunArgv(params: UnitParams): string[] {
     `--setenv=CUE_AGENT_NAME=${params.resolved.agent.name}`,
     `--setenv=CUE_BATCH_ID=${params.batchId}`,
     `--setenv=CUE_RUN_ID=${params.runId}`,
-    `--setenv=CUE_REPORT_PATH=${join(params.runDir, REPORT_FILE)}`,
+    ...(params.spec.session !== undefined ? [`--setenv=CUE_REPORT_PATH=${join(params.runDir, REPORT_FILE)}`] : []),
     ...(params.label !== undefined ? [`--setenv=CUE_BATCH_LABEL=${params.label}`] : []),
     ...(params.job !== undefined ? [`--setenv=CUE_BATCH_JOB=${params.job}`] : []),
     "--property=KillMode=control-group",
