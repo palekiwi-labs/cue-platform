@@ -36,6 +36,7 @@ import { ModalFilter } from "../../lib/tui/modal-filter"
 import { KeyMenu, keyMenuWidth } from "../../lib/tui/key-menu"
 import { clip as cutRow, contextLine, shownContexts, slugWidthFor, treeRows } from "./context-list"
 import type { TaskCounts } from "../lib/task-counts"
+import { CursorShape } from "../../lib/tui/cursor-shape"
 import {
   ancestorsOf,
   artifactFilename,
@@ -274,8 +275,7 @@ const UNWRAPPED_WIDTH = 2000
 export class CueBrowser implements Component {
   private views: View[] = []
   private filter = new ModalFilter(new Input())
-  private barCursor = false
-  private hardwareCursorBefore = false
+  private cursor: CursorShape
   private status = ""
   private previewScroll = 0
   private previewCache: { key: string; lines: string[] } | undefined
@@ -325,6 +325,7 @@ export class CueBrowser implements Component {
     private done: () => void,
     start: BrowserStart,
   ) {
+    this.cursor = new CursorShape(tui)
     const close = done
     this.done = () => {
       this.restoreCursor()
@@ -1292,24 +1293,20 @@ export class CueBrowser implements Component {
     this.updateCursor()
   }
 
-  /**
-   * While the filter is editing in a modal view the terminal's own cursor
-   * is shown as a thin bar (DECSCUSR 6); pi's drawn block cursor is
-   * replaced by it. Outside that, pi's setting and the terminal's default
-   * shape are restored.
-   */
+  /** Bar cursor while any text input of the browser is editing, block otherwise. */
   private updateCursor(): void {
-    const want = this.filter.modal && this.filter.mode === "insert" && !this.wizard
-    if (want === this.barCursor) return
-    this.barCursor = want
-    if (want) this.hardwareCursorBefore = this.tui.getShowHardwareCursor?.() ?? false
-    this.tui.setShowHardwareCursor?.(want ? true : this.hardwareCursorBefore)
-    this.tui.terminal.write?.(want ? "\x1b[6 q" : "\x1b[2 q")
+    this.cursor.set(this.textEditing())
+  }
+
+  private textEditing(): boolean {
+    if (this.describing || this.creating) return true
+    if (this.wizard) return this.wizard.step === "name"
+    return this.filter.modal && this.filter.mode === "insert"
   }
 
   private restoreCursor(): void {
     this.filter.mode = "normal"
-    this.updateCursor()
+    this.cursor.release()
   }
 
   private dispatch(data: string): void {
@@ -1864,6 +1861,7 @@ export class CueBrowser implements Component {
   }
 
   render(width: number): string[] {
+    this.updateCursor()
     const t = this.theme
     const v = this.view
     const height = this.height()
