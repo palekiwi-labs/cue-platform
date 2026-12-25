@@ -3,13 +3,13 @@ import { setKittyProtocolActive } from "@earendil-works/pi-tui"
 import { type ExtensionAPI, type ExtensionContext, initTheme } from "@earendil-works/pi-coding-agent"
 import type { SpeakResult } from "../speech"
 import { COPY_KEY } from "../turn-reader/reader"
-import { type ArtifactWriter, nearestTurn, openTurnReader, resetReaderSpots, READER_SHORTCUT, setArtifactWriter, setTurnEditor, type TurnEditor, READER_SPEAK_KEY, registerTurnReader } from "./turn-reader"
+import { mainViewKeys } from "../lib/main-view-keys"
+import { type ArtifactWriter, nearestTurn, openTurnReader, resetReaderSpots, setArtifactWriter, setTurnEditor, type TurnEditor, READER_SPEAK_KEY, registerTurnReader } from "./turn-reader"
 
 initTheme("dark", false)
 
 afterEach(resetReaderSpots)
 
-const CTRL_U = "\x15"
 const ESC = "\x1b"
 const UP = "\x1b[A"
 const DOWN = "\x1b[B"
@@ -81,7 +81,7 @@ describe("openTurnReader", () => {
     expect(events).toEqual([])
   })
 
-  for (const [name, key] of [["q", "q"], ["the shortcut", CTRL_U], ["escape", ESC]] as const) {
+  for (const [name, key] of [["q", "q"], ["escape", ESC]] as const) {
     test(`renders the turn text and closes on ${name}`, async () => {
       const { ctx, events, keys, rendered } = fakeCtx(turn)
       keys.push("j", key)
@@ -810,7 +810,7 @@ describe("turn navigation in the reader", () => {
 })
 
 describe("registerTurnReader", () => {
-  test("registers the read command and the shortcut", () => {
+  test("registers the read command and the t main view key, no chord", () => {
     const commands: string[] = []
     const shortcuts: string[] = []
     const pi = {
@@ -820,8 +820,8 @@ describe("registerTurnReader", () => {
     } as unknown as ExtensionAPI
     registerTurnReader(pi)
     expect(commands).toEqual(["cue:read"])
-    expect(shortcuts).toEqual([READER_SHORTCUT])
-    expect(READER_SHORTCUT).toBe("ctrl+u")
+    expect(shortcuts).toEqual([])
+    expect(mainViewKeys().get("t")?.label).toBe("turn reader")
   })
 })
 

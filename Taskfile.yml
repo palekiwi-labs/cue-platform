@@ -9,3 +9,17 @@ tasks:
     cmds:
       - '{{.DIR}}/station/bin/station-dev {{.CLI_ARGS}}'
     interactive: true
+
+  pi:
+    desc: Run pi with only this checkout's cue-platform extension (DIR=<worktree>, default this one)
+    vars:
+      DIR: '{{.DIR | default .ROOT_DIR}}'
+    dir: '{{.DIR}}'
+    cmds:
+      - |
+        root="$(git worktree list --porcelain | sed -n '1s/^worktree //p')"
+        if [ ! -e node_modules ] && [ -d "$root/node_modules" ]; then
+          ln -s "$root/node_modules" node_modules
+        fi
+      - pi --no-extensions -e src/pi/index.ts {{.CLI_ARGS}}
+    interactive: true

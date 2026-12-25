@@ -14,6 +14,7 @@ import { join } from "node:path"
 import { editInTerminal, newSession, storeRoot } from "./cue-browser"
 import { defaultTarget, type Target } from "../lib/default-target"
 import { currentWorkdir } from "../lib/session-workdir"
+import { registerMainViewKey } from "../lib/main-view-keys"
 
 /** Reader key that switches between the task list and the task details. */
 export const VIEW_KEY = "tab"
@@ -33,8 +34,6 @@ export const TARGET_KEY = "ctrl+t"
 export const COPY_KEY = "y"
 /** Reader key that folds every status section, or unfolds them all. */
 export const FOLD_ALL_KEY = "z"
-/** Open the task reader. */
-export const TASKS_SHORTCUT = "alt+t"
 
 /** Store-relative path of a link target: a context opens its context.md. */
 export function linkPath(address: string, type: string): string {
@@ -213,8 +212,5 @@ export function registerTaskReader(
     description: "Read the tasks of the linked context",
     handler: async (_args, ctx) => openTaskReader(ctx),
   })
-  pi.registerShortcut(TASKS_SHORTCUT, {
-    description: "Read the tasks of the linked context",
-    handler: (ctx) => openTaskReader(ctx),
-  })
+  registerMainViewKey({ key: "shift+t", label: "tasks", group: "view", run: (ctx) => openTaskReader(ctx) })
 }

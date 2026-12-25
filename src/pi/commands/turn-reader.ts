@@ -43,9 +43,8 @@ import {
 import type { SpeakResult, Speech } from "../speech"
 import { dropBackdrop, releaseBackdrop, showBackdrop } from "../lib/backdrop"
 import { currentWorkdir } from "../lib/session-workdir"
+import { registerMainViewKey } from "../lib/main-view-keys"
 
-/** Open the turn reader on the latest turn. */
-export const READER_SHORTCUT = "ctrl+u"
 /** Reader key that speaks the focused chunk in focus mode, else the displayed text. */
 export const READER_SPEAK_KEY = "s"
 
@@ -368,7 +367,7 @@ export async function openTurnReader(
             const [note, level] = notes[speaker.request(reader.spoken(), ctx)]
             ctx.ui.notify(note, level)
           }
-          else if (kb.matches(data, "tui.select.cancel") || matchesKey(data, READER_SHORTCUT) || data === "q") {
+          else if (kb.matches(data, "tui.select.cancel") || data === "q") {
             return close()
           }
           tui.requestRender()
@@ -405,8 +404,5 @@ export function registerTurnReader(pi: ExtensionAPI, speaker?: TurnSpeaker): voi
     description: "Read the assistant text of the latest turn",
     handler: async (_args, ctx) => openTurnReader(ctx, speaker),
   })
-  pi.registerShortcut(READER_SHORTCUT, {
-    description: "Read the latest turn",
-    handler: async (ctx) => openTurnReader(ctx, speaker),
-  })
+  registerMainViewKey({ key: "t", label: "turn reader", group: "view", run: (ctx) => openTurnReader(ctx, speaker) })
 }
