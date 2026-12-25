@@ -45,7 +45,8 @@ import { delegateStatusTool } from "./tools/delegate-supervisor"
  * Cue integration for the pi harness.
  *
  * Registers the cue tools (thin bridges over the CLI), orientation commands, and
- * Injects the full cue skill into every session's system prompt.
+ * appends the session state (and the coordinator skill in projects) to the
+ * system prompt.
  * Installed via the repo-root `package.json` `pi` manifest.
  */
 export default function cuePlatform(pi: ExtensionAPI): void {

@@ -1,4 +1,4 @@
-{ packages, cuePackages }:
+{ packages, sections }:
 {
   config,
   lib,
@@ -25,6 +25,28 @@ let
   storePath = value: if builtins.isPath value then "${value}" else toString value;
 
   inStore = value: lib.hasPrefix "${builtins.storeDir}/" value;
+
+  section = types.submodule {
+    options = {
+      name = mkOption {
+        type = types.strMatching "[a-z][a-z0-9_-]*";
+        description = "Section name, used as the tag wrapping its text.";
+      };
+      source = mkOption {
+        type = types.path;
+        description = "Markdown file holding the section text.";
+      };
+    };
+  };
+
+  agentsMd = pkgs.runCommand "cue-platform-AGENTS.md" { } (
+    lib.concatMapStringsSep "\n" (entry: ''
+      { printf '<%s>\n' ${lib.escapeShellArg entry.name}
+        cat ${entry.source}
+        printf '</%s>\n\n' ${lib.escapeShellArg entry.name}
+      } >> $out
+    '') cfg.pi.sections
+  );
 
   model = types.submodule {
     options = {
@@ -116,9 +138,12 @@ let
     models = lib.mapAttrs (_: m: { inherit (m) id; } // withValue "thinking" m.thinking) sup.models;
     agents = lib.mapAttrs rosterAgent sup.agents;
   }
-  // lib.optionalAttrs (sup.isolatedSystemPromptFiles != [ ]) {
-    isolatedSystemPromptFiles = map storePath sup.isolatedSystemPromptFiles;
+  // lib.optionalAttrs (isolatedPrompts != [ ]) {
+    isolatedSystemPromptFiles = isolatedPrompts;
   };
+
+  isolatedPrompts =
+    lib.optional (cfg.pi.sections != [ ]) "${agentsMd}" ++ map storePath sup.isolatedSystemPromptFiles;
 
   agentAssertions = lib.flatten (
     lib.mapAttrsToList (
@@ -327,6 +352,12 @@ let
   // sup.environment;
 in
 {
+  imports = [
+    (lib.mkRemovedOptionModule [ "programs" "cue-platform" "pi" "instructions" ]
+      "Add the text as an entry of programs.cue-platform.pi.sections instead."
+    )
+  ];
+
   options.programs.cue-platform = {
     enable = lib.mkEnableOption "the cue-platform tools";
 
@@ -409,10 +440,31 @@ in
           The file lands in the world-readable nix store: reference secrets with "$VAR" or "!command".
         '';
       };
-      instructions = mkOption {
-        type = types.nullOr (types.either types.path types.lines);
-        default = null;
-        description = "Global pi instructions, written read-only to <agentDir>/AGENTS.md: a path or the text itself.";
+      sections = mkOption {
+        type = types.listOf section;
+        default = [
+          {
+            name = "cue";
+            source = sections.cue;
+          }
+          {
+            name = "cue-platform";
+            source = sections.cue-platform;
+          }
+        ];
+        defaultText = lib.literalExpression ''
+          [
+            { name = "cue"; source = cue-platform.sections.cue; }
+            { name = "cue-platform"; source = cue-platform.sections.cue-platform; }
+          ]
+        '';
+        example = lib.literalExpression ''[ { name = "environment"; source = ./environment.md; } ]'';
+        description = ''
+          Ordered system prompt sections, built read-only into <agentDir>/AGENTS.md, each wrapped
+          in a tag named after it. The cue-platform flake exports its own texts as
+          `sections.cue` and `sections.cue-platform`. Isolated supervisor runs get the same
+          file. An empty list leaves AGENTS.md unmanaged.
+        '';
       };
       settings = mkOption {
         type = json.type;
@@ -476,7 +528,7 @@ in
       isolatedSystemPromptFiles = mkOption {
         type = types.listOf types.path;
         default = [ ];
-        description = "System prompt files appended, in order, to every isolated agent run.";
+        description = "System prompt files appended, in order, to every isolated agent run after the AGENTS.md built from pi.sections.";
       };
       rosterFile = mkOption {
         type = types.path;
@@ -489,11 +541,6 @@ in
   config = lib.mkIf cfg.enable (
     lib.mkMerge [
       { home.packages = cfg.packages; }
-      {
-        programs.cue-platform.pi.settings.skills = [
-          "${cuePackages.${pkgs.stdenv.hostPlatform.system}.cue-skills}"
-        ];
-      }
       (lib.mkIf (cfg.settings != { }) {
         xdg.configFile."cue-platform/cue-platform.json".source =
           json.generate "cue-platform.json" cfg.settings;
@@ -552,12 +599,14 @@ in
       (lib.mkIf (cfg.pi.models != { }) {
         home.file."${cfg.pi.agentDir}/models.json".source = json.generate "pi-models.json" cfg.pi.models;
       })
-      (lib.mkIf (cfg.pi.instructions != null) {
-        home.file."${cfg.pi.agentDir}/AGENTS.md" =
-          if builtins.isPath cfg.pi.instructions then
-            { source = cfg.pi.instructions; }
-          else
-            { text = cfg.pi.instructions; };
+      (lib.mkIf (cfg.pi.sections != [ ]) {
+        home.file."${cfg.pi.agentDir}/AGENTS.md".source = agentsMd;
+        assertions = [
+          {
+            assertion = lib.allUnique (map (entry: entry.name) cfg.pi.sections);
+            message = "programs.cue-platform.pi.sections names a section twice";
+          }
+        ];
       })
       (lib.mkIf (cfg.pi.keybindings != { }) {
         home.file."${cfg.pi.agentDir}/keybindings.json".source =

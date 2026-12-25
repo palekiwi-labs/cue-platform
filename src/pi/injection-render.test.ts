@@ -62,7 +62,7 @@ describe("collapsedLines", () => {
     const s = summarizeInjection(INJECTION)
     const lines = collapsedLines(t, s, 9600)
     expect(lines[0]).toBe("cue context  o/r/demo  work")
-    expect(lines[1]).toContain("cue skills in system prompt ~9.6k every turn")
+    expect(lines[1]).toContain("injected skills in system prompt ~9.6k every turn")
     expect(lines).toHaveLength(2 + s.sections.length)
     expect(lines[2]).toMatch(/^ {2}session +\d+ {2}█/)
   })
@@ -74,20 +74,18 @@ describe("collapsedLines", () => {
 })
 
 describe("skillBlockTokens", () => {
-  test("counts every injected skill and undefined when one is missing", () => {
+  test("counts the injected skills and undefined when none is injected", () => {
     const root = mkdtempSync(join(tmpdir(), "skills-"))
     const write = (name: string) => {
       mkdirSync(join(root, name))
       writeFileSync(join(root, name, "SKILL.md"), `---\nname: ${name}\n---\nhello protocol\n`)
       return join(root, name, "SKILL.md")
     }
-    const cue = write("cue")
-    expect(skillBlockTokens([cue])).toBeUndefined()
-    const platform = write("cue-platform")
-    expect(skillBlockTokens([cue, platform])).toBeGreaterThan(20)
+    expect(skillBlockTokens([])).toBeUndefined()
+    expect(skillBlockTokens([write("cue-coordinator")])).toBeGreaterThan(10)
   })
 
   test("undefined when a skill file is unreadable", () => {
-    expect(skillBlockTokens(["/nonexistent/cue/SKILL.md", "/nonexistent/cue-platform/SKILL.md"])).toBeUndefined()
+    expect(skillBlockTokens(["/nonexistent/cue-coordinator/SKILL.md"])).toBeUndefined()
   })
 })
