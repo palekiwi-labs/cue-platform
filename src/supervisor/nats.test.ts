@@ -133,6 +133,22 @@ describe.skipIf(!natsServerBin)("supervisor over nats-server", () => {
     expect(await answers(client)).toBe(true);
   }, 30_000);
 
+  test("stopping the daemon while NATS is down returns promptly", async () => {
+    const port = await freePort();
+    const controller = new AbortController();
+    const served = serveNats({
+      root: tempDir(),
+      piPath: "/bin/false",
+      shPath: "/bin/sh",
+      finalizeCommand: () => ["/bin/true"],
+      env: natsEnv(port),
+    }, controller.signal);
+    await Bun.sleep(300);
+    controller.abort();
+    const outcome = await Promise.race([served.then(() => "returned"), Bun.sleep(2_000).then(() => "hung")]);
+    expect(outcome).toBe("returned");
+  }, 30_000);
+
   test("a client waits a bounded time for the supervisor to come up", async () => {
     const port = await freePort();
     await startServer(port, tempDir());

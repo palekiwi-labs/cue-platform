@@ -1,31 +1,25 @@
-import { connect } from "@nats-io/transport-node";
+import { connect, type NatsConnection } from "@nats-io/transport-node";
+import { setTimeout as sleep } from "node:timers/promises";
 import { jetstream } from "@nats-io/jetstream";
 import { Kvm, type KV } from "@nats-io/kv";
 import { API_PREFIX, HEARTBEAT_BUCKET, HEARTBEAT_KEY, HEARTBEAT_TTL_MS, apiReply } from "./api";
 import type { LaunchEnvironment } from "./run";
 
-export async function serveNats(env: LaunchEnvironment, signal: AbortSignal): Promise<void> {
-  // The daemon outlives NATS outages: wait for the first connection and reconnect without limit.
-  const connecting = connect({
-    servers: env.env.CUE_NATS_URL?.trim() || "nats://127.0.0.1:4222",
-    name: "cue-supervisor",
-    timeout: 2_000,
-    waitOnFirstConnect: true,
-    maxReconnectAttempts: -1,
-    reconnectTimeWait: 1_000,
-  });
-  let resolveAborted: (value: null) => void = () => {};
-  const aborted = new Promise<null>((resolve) => { resolveAborted = resolve; });
-  const onAbort = () => resolveAborted(null);
-  if (signal.aborted) onAbort();
-  signal.addEventListener("abort", onAbort, { once: true });
-  const nc = await Promise.race([connecting, aborted]);
-  signal.removeEventListener("abort", onAbort);
-  if (nc === null) {
-    // Aborted while connecting: close the connection once it is established.
-    void connecting.then((late) => late.close(), () => undefined);
-    return;
+// The daemon outlives NATS outages: it retries the first connection until stopped and reconnects without limit.
+async function connectUntilAborted(servers: string, signal: AbortSignal): Promise<NatsConnection | null> {
+  while (!signal.aborted) {
+    try {
+      return await connect({ servers, name: "cue-supervisor", timeout: 2_000, maxReconnectAttempts: -1, reconnectTimeWait: 1_000 });
+    } catch {
+      await sleep(1_000, undefined, { signal }).catch(() => undefined);
+    }
   }
+  return null;
+}
+
+export async function serveNats(env: LaunchEnvironment, signal: AbortSignal): Promise<void> {
+  const nc = await connectUntilAborted(env.env.CUE_NATS_URL?.trim() || "nats://127.0.0.1:4222", signal);
+  if (nc === null) return;
   let timer: ReturnType<typeof setInterval> | undefined;
   const close = () => { void nc.close(); };
   signal.addEventListener("abort", close, { once: true });
