@@ -19,16 +19,51 @@ export interface SupervisorClient {
 }
 
 const REQUEST_TIMEOUT_MS = 10_000
+const DEFAULT_WAIT_MS = 30_000
+const RETRY_DELAY_MS = 500
 
-/** Connect and fail fast when no live supervisor heartbeat is present. */
+function waitMs(env: NodeJS.ProcessEnv): number {
+  const value = Number(env.CUE_SUPERVISOR_WAIT_MS)
+  return env.CUE_SUPERVISOR_WAIT_MS !== undefined && Number.isFinite(value) && value >= 0 ? value : DEFAULT_WAIT_MS
+}
+
+async function retryUnavailable<T>(waitForMs: number, attempt: () => Promise<T>): Promise<T> {
+  const deadline = Date.now() + waitForMs
+  for (;;) {
+    try {
+      return await attempt()
+    } catch (error) {
+      if (!(error instanceof SupervisorError) || error.code !== "unavailable" || Date.now() >= deadline) throw error
+    }
+    await Bun.sleep(Math.min(RETRY_DELAY_MS, Math.max(0, deadline - Date.now())))
+  }
+}
+
+/**
+ * Connect once a live supervisor heartbeat is present, retrying for up to
+ * CUE_SUPERVISOR_WAIT_MS (default 30s) while NATS or the supervisor is down.
+ */
 export async function connectSupervisor(env: NodeJS.ProcessEnv = process.env): Promise<SupervisorClient> {
+  const wait = waitMs(env)
+  const nc = await retryUnavailable(wait, () => connectOnce(env))
+  return {
+    request<T>(operation: string, body: unknown, timeoutMs = REQUEST_TIMEOUT_MS): Promise<T> {
+      return retryUnavailable(wait, () => requestOnce<T>(nc, operation, body, timeoutMs))
+    },
+    async close() {
+      await nc.close()
+    },
+  }
+}
+
+async function connectOnce(env: NodeJS.ProcessEnv): Promise<NatsConnection> {
   let nc: NatsConnection
   try {
     nc = await connect({
       servers: env.CUE_NATS_URL?.trim() || "nats://127.0.0.1:4222",
       name: "cue-delegate",
       timeout: 2_000,
-      reconnect: false,
+      maxReconnectAttempts: -1,
     })
   } catch (error) {
     throw new SupervisorError("unavailable", `cannot reach NATS: ${(error as Error).message}`)
@@ -46,24 +81,21 @@ export async function connectSupervisor(env: NodeJS.ProcessEnv = process.env): P
     if (error instanceof SupervisorError) throw error
     throw new SupervisorError("unavailable", `supervisor heartbeat unreadable: ${(error as Error).message}`)
   }
-  return {
-    async request<T>(operation: string, body: unknown, timeoutMs = REQUEST_TIMEOUT_MS): Promise<T> {
-      let reply: { ok: boolean; data?: T; error?: { code: string; message: string } }
-      try {
-        const msg = await nc.request(`${API_PREFIX}.${operation}`, JSON.stringify(body), { timeout: timeoutMs })
-        reply = msg.json()
-      } catch (error) {
-        const text = (error as Error).message ?? String(error)
-        const code = /no responders/i.test(text) ? "unavailable" : /timeout/i.test(text) ? "timeout" : "transport"
-        throw new SupervisorError(code, `${operation}: ${text}`)
-      }
-      if (!reply.ok) throw new SupervisorError(reply.error?.code ?? "request_failed", reply.error?.message ?? "request failed")
-      return reply.data as T
-    },
-    async close() {
-      await nc.close()
-    },
+  return nc
+}
+
+async function requestOnce<T>(nc: NatsConnection, operation: string, body: unknown, timeoutMs: number): Promise<T> {
+  let reply: { ok: boolean; data?: T; error?: { code: string; message: string } }
+  try {
+    const msg = await nc.request(`${API_PREFIX}.${operation}`, JSON.stringify(body), { timeout: timeoutMs })
+    reply = msg.json()
+  } catch (error) {
+    const text = (error as Error).message ?? String(error)
+    const code = /no responders/i.test(text) ? "unavailable" : /timeout/i.test(text) ? "timeout" : "transport"
+    throw new SupervisorError(code, `${operation}: ${text}`)
   }
+  if (!reply.ok) throw new SupervisorError(reply.error?.code ?? "request_failed", reply.error?.message ?? "request failed")
+  return reply.data as T
 }
 
 /**

@@ -32,7 +32,7 @@ describe("cue-supervisor agents", () => {
 
 function submit(args: string[], stdin?: string) {
   const proc = Bun.spawnSync([process.execPath, CLI, "submit", ...args], {
-    env: { PATH: process.env.PATH, CUE_NATS_URL: "nats://127.0.0.1:1" },
+    env: { PATH: process.env.PATH, CUE_NATS_URL: "nats://127.0.0.1:1", CUE_SUPERVISOR_WAIT_MS: "0" },
     stdin: stdin === undefined ? "ignore" : Buffer.from(stdin),
     stdout: "pipe",
     stderr: "pipe",
@@ -88,7 +88,7 @@ describe("cue-supervisor submit", () => {
 describe("cue-supervisor status and cancel", () => {
   function runCli(args: string[]) {
     const proc = Bun.spawnSync([process.execPath, CLI, ...args], {
-      env: { PATH: process.env.PATH, CUE_NATS_URL: "nats://127.0.0.1:1" },
+      env: { PATH: process.env.PATH, CUE_NATS_URL: "nats://127.0.0.1:1", CUE_SUPERVISOR_WAIT_MS: "0" },
       stdout: "pipe",
       stderr: "pipe",
     });
