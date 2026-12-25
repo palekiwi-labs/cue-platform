@@ -1,6 +1,6 @@
 import { existsSync } from "node:fs"
 import { homedir } from "node:os"
-import { join } from "node:path"
+import { dirname, join } from "node:path"
 import { worktreeLayout } from "../lib/worktree-paths"
 
 export interface AddOptions {
@@ -77,12 +77,17 @@ function defaultBase(root: string): string {
   throw new AddError("cannot determine the base branch; pass --base")
 }
 
-function ensureConfig(root: string, branch: string, context: string, base: string | undefined): void {
+function nestedIn(path: string, top: string): string | null {
+  for (let dir = dirname(path); dir.startsWith(top) && dir !== top; dir = dirname(dir)) {
+    if (existsSync(join(dir, ".git"))) return dir
+  }
+  return null
+}
+
+function writeConfig(root: string, branch: string, context: string, base: string | null): void {
   must(root, "config", `branch.${branch}.remote`, REMOTE)
   must(root, "config", `branch.${branch}.merge`, `refs/heads/${branch}`)
-  if (config(root, `branch.${branch}.base`) === null) {
-    must(root, "config", `branch.${branch}.base`, base ?? defaultBase(root))
-  }
+  if (base !== null) must(root, "config", `branch.${branch}.base`, base)
   must(root, "config", `branch.${branch}.cue-context`, context)
 }
 
@@ -98,29 +103,38 @@ export function addWorktree(options: AddOptions, env: NodeJS.ProcessEnv = proces
     throw new AddError(`branch ${branch} is already linked to ${linked}, not ${context}`)
   }
 
+  const fetched = git(root, "fetch", "--quiet", REMOTE)
+  if (!fetched.ok) process.stderr.write(`cue-worktree: fetch failed, using local refs: ${fetched.err}\n`)
+  must(root, "worktree", "prune")
+
+  const configuredBase = config(root, `branch.${branch}.base`)
+  const requested = options.base?.startsWith(`${REMOTE}/`) ? options.base.slice(REMOTE.length + 1) : options.base
+  const base = configuredBase ?? requested ?? defaultBase(root)
+  const newBase = configuredBase === null ? base : null
+
   const existing = existingWorktree(root, branch)
   if (existing !== null) {
-    ensureConfig(root, branch, context, options.base)
+    writeConfig(root, branch, context, newBase)
     return { path: existing, created: false }
   }
 
-  const path = worktreeLayout(env).branchWorktree(root, branch)
+  const layout = worktreeLayout(env)
+  const path = layout.branchWorktree(root, branch)
   if (path === null) throw new AddError(`${root} is not under ~/code; it gets no worktree`)
   if (existsSync(path)) throw new AddError(`${path} already exists but is not a worktree of ${branch}`)
+  const top = layout.branchWorktree(root, "")!
+  const outer = nestedIn(path, top)
+  if (outer !== null) throw new AddError(`${path} would be nested inside the worktree ${outer}`)
 
-  must(root, "fetch", "--quiet", REMOTE)
   if (hasRef(root, `refs/heads/${branch}`)) {
     must(root, "worktree", "add", path, branch)
   } else if (hasRef(root, `refs/remotes/${REMOTE}/${branch}`)) {
     must(root, "worktree", "add", "--track", "-b", branch, path, `${REMOTE}/${branch}`)
   } else {
-    const base = options.base ?? config(root, `branch.${branch}.base`) ?? defaultBase(root)
-    const start = hasRef(root, `refs/heads/${base}`) ? base : `${REMOTE}/${base}`
-    if (!hasRef(root, start)) throw new AddError(`base ${base} exists neither locally nor on ${REMOTE}`)
+    const start = [`refs/remotes/${REMOTE}/${base}`, `refs/heads/${base}`].find((ref) => hasRef(root, ref))
+    if (start === undefined) throw new AddError(`base ${base} exists neither on ${REMOTE} nor locally`)
     must(root, "worktree", "add", "--no-track", "-b", branch, path, start)
-    ensureConfig(root, branch, context, base)
-    return { path, created: true }
   }
-  ensureConfig(root, branch, context, options.base)
+  writeConfig(root, branch, context, newBase)
   return { path, created: true }
 }
