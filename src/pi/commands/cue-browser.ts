@@ -455,6 +455,14 @@ export async function openArtifacts(
   })
 }
 
+function newSessionFromMainView(pi: ExtensionAPI, ctx: ExtensionContext, target: Target): void {
+  const address = sessionContext(ctx)
+  if (!address) return ctx.ui.notify("cue: this session has no context", "info")
+  const err = newSession(pi, ctx, address, target)
+  if (err) return ctx.ui.notify(err, "warning")
+  if (target === "tmux") ctx.ui.notify(`started a session for ${slugOf(address)} in tmux`, "info")
+}
+
 /** Register the browser commands and their shortcuts. */
 export function registerCueBrowser(pi: ExtensionAPI): void {
   pi.registerCommand("cue:browse", {
@@ -492,4 +500,6 @@ export function registerCueBrowser(pi: ExtensionAPI): void {
     },
   })
   registerMainViewKey({ key: "a", label: "artifacts", group: "view", run: (ctx) => openArtifacts(pi, ctx) })
+  registerMainViewKey({ key: "n", label: "new session in tmux", group: "act", run: (ctx) => newSessionFromMainView(pi, ctx, "tmux") })
+  registerMainViewKey({ key: "shift+n", label: "new session here", group: "act", run: (ctx) => newSessionFromMainView(pi, ctx, "here") })
 }
