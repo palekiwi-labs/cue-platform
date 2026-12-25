@@ -14,6 +14,7 @@ in
   pi = pkgs.pi-coding-agent;
   cue-review = import ./cue-review { inherit pkgs; };
   inherit cue-supervisor;
+  cue-worktree = import ./cue-worktree.nix { inherit pkgs; };
   cue-log-compaction = import ./cue-log-compaction.nix { inherit pkgs cue-supervisor; };
   # Called by agents over bash; resolves scope through cue.
   cue-recall = import ./cue-recall { inherit pkgs; };
