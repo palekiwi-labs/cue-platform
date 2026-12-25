@@ -297,6 +297,16 @@ let
         "write"
       ];
     };
+    thread = {
+      description = "Works one turn of a persistent task thread in its branch worktree and reports done, blocked or waiting. Run by cue-thread.";
+      models = [
+        "opus"
+        "glm"
+        "helium"
+      ];
+      systemPromptFile = ./agents/thread.md;
+      timeoutSec = 3600;
+    };
     compactor = {
       description = "Distills the older part of a cue context log into summary entries; replies with a compaction proposal JSON. Read-only.";
       models = [ "opus" ];
