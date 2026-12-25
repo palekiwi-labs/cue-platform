@@ -8,6 +8,8 @@ export interface TreeNode {
   kind: Kind
   label: string
   counted?: false
+  /** Where an uncounted node's text already sits, e.g. "in skills". */
+  within?: string
   tokens: number
   content?: string
   marks?: Mark[]
@@ -196,13 +198,28 @@ export function buildTree(capture: Capture, previous?: Capture, extras: Extras =
 
   tree.push(branch("group", "tools", currentTools(msgs).map(toolNode)))
 
+  const sections = [...replaySections(msgs)]
+  const within = (needle: string | undefined): string => {
+    const probe = needle?.trim().slice(0, 200)
+    const hit = probe ? sections.find(([, sec]) => sec.text.includes(probe)) : undefined
+    return hit ? `in ${hit[0]}` : "not found in prompt"
+  }
+  const uncounted = (label: string, kids: TreeNode[]): TreeNode => {
+    const places = [...new Set(kids.map((k) => k.within))]
+    const node = branch("group", label, kids)
+    return { ...node, tokens: kids.reduce((n, k) => n + k.tokens, 0), counted: false, within: places.join(", ") }
+  }
   if (extras.contextFiles?.length) {
-    const files = extras.contextFiles.map((f) => leaf("file", f.path, f.content ?? ""))
-    tree.push({ ...branch("group", "context files", files), tokens: files.reduce((n, f) => n + f.tokens, 0), counted: false })
+    const files = extras.contextFiles.map((f) => ({ ...leaf("file", f.path, f.content ?? ""), counted: false as const, within: within(f.content) }))
+    tree.push(uncounted("context files", files))
   }
   if (extras.skills?.length) {
-    const skills = extras.skills.map((s) => leaf("skill", s.name, `${s.description ?? ""}\n\n${s.filePath ?? ""}`.trim()))
-    tree.push({ ...branch("group", "skills", skills), tokens: skills.reduce((n, f) => n + f.tokens, 0), counted: false })
+    const skills = extras.skills.map((s) => ({
+      ...leaf("skill", s.name, `${s.description ?? ""}\n\n${s.filePath ?? ""}`.trim()),
+      counted: false as const,
+      within: within(s.filePath),
+    }))
+    tree.push(uncounted("skills", skills))
   }
 
   const prevCount = previous?.messages.length ?? msgs.length

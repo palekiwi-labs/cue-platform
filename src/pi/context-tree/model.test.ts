@@ -84,3 +84,22 @@ describe("calibrate", () => {
     expect(node!.children![0]!.tokens).toBe(6)
   })
 })
+
+describe("uncounted groups", () => {
+  test("name the section holding a context file or skill", () => {
+    const messages: WireMessage[] = [{
+      role: "system",
+      content: "",
+      sections: { project_context: "<project_context>\nRULES TEXT\n</project_context>", skills: "<skills>\n/s/a/SKILL.md\n</skills>" },
+    }]
+    const tree = buildTree({ at: 0, messages }, undefined, {
+      contextFiles: [{ path: "/AGENTS.md", content: "RULES TEXT" }],
+      skills: [{ name: "a", filePath: "/s/a/SKILL.md" }, { name: "b", filePath: "/s/b/SKILL.md" }],
+    })
+    const files = tree.find((n) => n.label === "context files")!
+    const skills = tree.find((n) => n.label === "skills")!
+    expect(files.within).toBe("in project_context")
+    expect(skills.children!.map((c) => c.within)).toEqual(["in skills", "not found in prompt"])
+    expect(skills.within).toBe("in skills, not found in prompt")
+  })
+})

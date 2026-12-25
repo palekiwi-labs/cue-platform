@@ -142,7 +142,7 @@ export class ContextTreeView {
       : t.fg(KIND_COLOR[node.kind], node.kind.padEnd(KIND_WIDTH)) + node.label + count
     const left = `${"  ".repeat(depth)}${fold}${name}${marks ? " " + marks : ""}`
     const tok = t.fg(node.counted === false ? "dim" : "muted", fmtTokens(node.tokens).padStart(TOKEN_WIDTH))
-    const note = node.counted === false ? t.fg("dim", " in prompt") : ""
+    const note = node.counted === false ? t.fg("dim", ` ${node.within ?? "in system prompt"}`) : ""
     const nameWidth = Math.max(10, Math.min(NAME_WIDTH, width - TOKEN_WIDTH - 12))
     const cut = truncateToWidth(left, nameWidth, "…")
     const out = truncateToWidth(cut + " ".repeat(Math.max(0, nameWidth - visibleWidth(cut))) + " " + tok + note, width, "", true)
