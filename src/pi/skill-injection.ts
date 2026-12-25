@@ -51,32 +51,42 @@ export function sessionState(
   return `${context}\nactive task: none${projectLine}`
 }
 
-function skillSection(skill: LoadedSkill): string {
+/** Prompt section name carrying an injected skill. */
+export function skillSectionName(name: string): string {
+  return `${name}-skill`
+}
+
+/** Text of an injected skill's prompt section; pi wraps it in its tag. */
+export function skillSectionText(skill: LoadedSkill): string {
   return [
-    `<${skill.name}-skill path="${skill.path}">`,
-    `The \`${skill.name}\` skill below is already loaded in full. Do not read its`,
-    `SKILL.md again; follow it as written.`,
+    `The \`${skill.name}\` skill below (${skill.path}) is already loaded in`,
+    `full. Do not read its SKILL.md again; follow it as written.`,
     "",
     skill.body.trim(),
-    `</${skill.name}-skill>`,
   ].join("\n")
 }
 
+/** Prompt section carrying the live session state. */
+export const SESSION_STATE_SECTION = "cue-session-state"
+
 /**
- * Build the system prompt block carrying the injected skills and the live
- * session state.
- *
- * Skill bodies are injected verbatim (frontmatter stripped): the protocol
- * is essential and agents reading SKILL.md through a generic read tool
- * truncate it.
+ * Prompt sections carrying the injected skills and the live session state,
+ * keyed by section name in prompt order. Skill bodies are injected verbatim
+ * (frontmatter stripped): agents reading SKILL.md through a generic read
+ * tool truncate it.
  */
-export function buildSkillBlock(skills: readonly LoadedSkill[], state: string): string {
-  return [
-    ...skills.map(skillSection).flatMap((s) => [s, ""]),
-    "<cue-session-state>",
-    state,
-    "</cue-session-state>",
-  ].join("\n")
+export function cueSections(skills: readonly LoadedSkill[], state: string): Record<string, string> {
+  const sections: Record<string, string> = {}
+  for (const skill of skills) sections[skillSectionName(skill.name)] = skillSectionText(skill)
+  sections[SESSION_STATE_SECTION] = state
+  return sections
+}
+
+/** Rendered text of the cue sections, as pi wraps them, for token estimates. */
+export function renderSections(sections: Record<string, string>): string {
+  return Object.entries(sections)
+    .map(([name, text]) => `<${name}>\n${text}\n</${name}>`)
+    .join("\n\n")
 }
 
 /** Locate a skill by name among the skills pi has loaded. */
@@ -101,8 +111,8 @@ async function cueStatus(pi: ExtensionAPI, cwd: string): Promise<string | null> 
 }
 
 /**
- * Append the session state, and the coordinator skill in project sessions,
- * to the system prompt on every agent turn. The cue and cue-platform texts
+ * Set the session state, and the coordinator skill in project sessions, as
+ * prompt sections on every agent turn; pi patches only changed sections. The cue and cue-platform texts
  * reach the prompt through the global AGENTS.md built by the home-manager
  * module, not through this extension.
  */
@@ -130,7 +140,11 @@ export function registerCueSkillInjection(pi: ExtensionAPI): void {
     injectedPaths = loaded.map((s) => s.path)
 
     const status = task ? null : await cueStatus(pi, currentWorkdir(ctx))
-    const block = buildSkillBlock(loaded, sessionState(status, task, task ? taskKind(task) : undefined, project))
-    return { systemPrompt: `${event.systemPrompt}\n\n${block}` }
+    const options = event.systemPromptOptions
+    if (!options) return
+    for (const name of Object.keys(options.sections)) {
+      if (name.endsWith("-skill") || name === SESSION_STATE_SECTION) delete options.sections[name]
+    }
+    Object.assign(options.sections, cueSections(loaded, sessionState(status, task, task ? taskKind(task) : undefined, project)))
   })
 }

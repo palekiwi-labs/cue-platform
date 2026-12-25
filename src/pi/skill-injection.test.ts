@@ -1,7 +1,7 @@
 import { describe, expect, test } from "bun:test"
 import type { ExtensionAPI, Skill } from "@earendil-works/pi-coding-agent"
 import {
-  buildSkillBlock,
+  cueSections,
   injectedSkillNames,
   findSkill,
   registerCueSkillInjection,
@@ -36,20 +36,19 @@ function setup(statusCode = 0, branch: unknown[] = []) {
   return { run: (event: any) => handler!(event, ctx), notes }
 }
 
-describe("buildSkillBlock", () => {
-  test("wraps each skill in order and appends the state", () => {
-    const b = buildSkillBlock(
+describe("cueSections", () => {
+  test("names a section per skill, in order, then the state", () => {
+    const s = cueSections(
       [
-        { name: "cue", body: "# cue\nbody", path: "/s/cue/SKILL.md" },
-        { name: "cue-platform", body: "# p\nsteps", path: "/s/p/SKILL.md" },
+        { name: "cue", body: "# cue\nbody\n", path: "/s/cue/SKILL.md" },
+        { name: "cue-coordinator", body: "# c\nsteps", path: "/s/c/SKILL.md" },
       ],
       "active: x",
     )
-    expect(b).toContain('<cue-skill path="/s/cue/SKILL.md">')
-    expect(b).toContain("# cue\nbody\n</cue-skill>")
-    expect(b).toContain("# p\nsteps\n</cue-platform-skill>")
-    expect(b.indexOf("<cue-skill")).toBeLessThan(b.indexOf("<cue-platform-skill"))
-    expect(b.endsWith("<cue-session-state>\nactive: x\n</cue-session-state>")).toBe(true)
+    expect(Object.keys(s)).toEqual(["cue-skill", "cue-coordinator-skill", "cue-session-state"])
+    expect(s["cue-skill"]).toContain("(/s/cue/SKILL.md)")
+    expect(s["cue-skill"].endsWith("\n\n# cue\nbody")).toBe(true)
+    expect(s["cue-session-state"]).toBe("active: x")
   })
 
   test("explains an unresolved context", () => {
@@ -89,11 +88,18 @@ describe("findSkill", () => {
 describe("before_agent_start injection", () => {
   test("appends only the session state outside a project", async () => {
     const { run, notes } = setup()
-    const out = await run({ systemPrompt: "BASE", systemPromptOptions: { skills: [] } })
-    expect(out.systemPrompt.startsWith("BASE\n\n<cue-session-state>\nactive context: demo")).toBe(true)
-    expect(out.systemPrompt.endsWith("active task: none\n</cue-session-state>")).toBe(true)
-    expect(out.systemPrompt).not.toContain("-skill")
+    const event = { systemPrompt: "BASE", systemPromptOptions: { skills: [], sections: {} as Record<string, string> } }
+    expect(await run(event)).toBeUndefined()
+    expect(Object.keys(event.systemPromptOptions.sections)).toEqual(["cue-session-state"])
+    expect(event.systemPromptOptions.sections["cue-session-state"]).toBe("active context: demo\n  kind: work\nactive task: none")
     expect(notes).toHaveLength(0)
+  })
+
+  test("drops a skill section left from an earlier turn", async () => {
+    const { run } = setup()
+    const sections: Record<string, string> = { "cue-coordinator-skill": "old", other: "kept" }
+    await run({ systemPromptOptions: { skills: [], sections } })
+    expect(Object.keys(sections).sort()).toEqual(["cue-session-state", "other"])
   })
 
   test("injects only the active task when one is set", async () => {
@@ -101,17 +107,16 @@ describe("before_agent_start injection", () => {
       { type: "custom", customType: CUE_CONTEXT_TYPE, data: { address: "o/r/c" } },
       { type: "custom", customType: SESSION_TASK_TYPE, data: { address: "o/r/c/task/t.md" } },
     ])
-    const out = await run({ systemPrompt: "BASE", systemPromptOptions: { skills: [] } })
-    expect(out.systemPrompt).toContain(
-      "<cue-session-state>\nactive task: o/r/c/task/t.md\n</cue-session-state>",
-    )
-    expect(out.systemPrompt).not.toContain("active context: demo")
+    const sections: Record<string, string> = {}
+    await run({ systemPromptOptions: { skills: [], sections } })
+    expect(sections["cue-session-state"]).toBe("active task: o/r/c/task/t.md")
   })
 
   test("explains an unresolved context when cue status fails", async () => {
     const { run } = setup(1)
-    const out = await run({ systemPrompt: "BASE", systemPromptOptions: { skills: [] } })
-    expect(out.systemPrompt).toContain("no active context")
+    const sections: Record<string, string> = {}
+    await run({ systemPromptOptions: { skills: [], sections } })
+    expect(sections["cue-session-state"]).toContain("no active context")
   })
 })
 
