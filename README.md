@@ -97,15 +97,18 @@ both versions would register duplicate tools, commands and handlers.
 `cue-session-task`, `cue-handover`, `cue-context-usage`,
 `cue-context-explore`, `save-branch-diff`), `delegate`, context
 orientation commands (`/cue:context:current`, `/cue:context:inject`,
-`/cue:context:pins`), `/cue:idea`, and `/review:run`. It also supplies cue skill
-injection, the footer and session naming.
-`prompts/pi/` supplies `/cue:init`; `skills/` contains the nine cue skills.
+`/cue:context:pins`), `/cue:idea`, and `/review:run`. It also supplies the
+session state and coordinator injection, the footer and session naming.
+`prompts/pi/` supplies `/cue:init`; `skills/` contains the cue skills loaded
+on demand. `sections/` holds always-on system prompt texts; the home-manager
+module builds them, in the order of `programs.cue-platform.pi.sections`,
+into the global `~/.pi/agent/AGENTS.md`.
 `extensions/` holds tmux-state and session-describe
 (`/describe`). Sessions are browsed in the cue browser (ctrl+r).
 
 The extensions call cue, cue-supervisor, git and tmux from PATH;
 the flake bundle provides all but git. Agents write artifacts and log
-entries with the cue CLI over bash, as the injected cue skill teaches.
+entries with the cue CLI over bash, as the cue section of AGENTS.md teaches.
 
 The `cue-recall` binary searches only the default cue query scope of the
 caller's repository (`cue context list`) and ranks candidates with jev,
