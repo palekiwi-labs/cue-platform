@@ -4,6 +4,7 @@ import { registerContextCurrentCommand } from "./commands/context-current"
 import { registerCueBrowser } from "./commands/cue-browser"
 import { registerContextInjectCommand } from "./commands/context-inject"
 import { registerContextPinsCommand } from "./commands/context-pins"
+import { registerContextTree } from "./commands/context-tree"
 import { registerIdeaCommand } from "./commands/idea"
 import { registerMemoryMonitor } from "./commands/memory-monitor"
 import { registerPrBrowser } from "./commands/prs"
@@ -90,4 +91,5 @@ export default function cuePlatform(pi: ExtensionAPI): void {
   registerSessionLabel(pi)
   registerSessionEnv(pi)
   registerSessionTask(pi)
+  registerContextTree(pi)
 }

@@ -1,0 +1,157 @@
+import type { Theme } from "@earendil-works/pi-coding-agent"
+import { truncateToWidth, visibleWidth, wrapTextWithAnsi } from "@earendil-works/pi-tui"
+import type { Mark, TreeNode } from "./model"
+
+type Row = { node: TreeNode; depth: number; path: string }
+
+function fmt(n: number): string {
+  return n >= 1000 ? `${(n / 1000).toFixed(1)}k` : String(n)
+}
+
+const MARK_COLOR: Record<Mark, "accent" | "warning" | "success" | "muted"> = {
+  injected: "accent",
+  patched: "warning",
+  changed: "warning",
+  new: "success",
+}
+
+/** Full-screen tree of one model request; enter opens a node's content. */
+export class ContextTreeView {
+  private open = new Set<string>()
+  private cursor = 0
+  private top = 0
+  private reading?: { node: TreeNode; lines: string[]; top: number; width: number }
+
+  constructor(
+    private theme: Theme,
+    private rows: () => number,
+    private roots: TreeNode[],
+    private header: string,
+  ) {
+    roots.forEach((_, i) => this.open.add(String(i)))
+  }
+
+  private visible(): Row[] {
+    const out: Row[] = []
+    const walk = (nodes: TreeNode[], depth: number, prefix: string) =>
+      nodes.forEach((node, i) => {
+        const path = prefix === "" ? String(i) : `${prefix}.${i}`
+        out.push({ node, depth, path })
+        if (node.children && this.open.has(path)) walk(node.children, depth + 1, path)
+      })
+    walk(this.roots, 0, "")
+    return out
+  }
+
+  isReading(): boolean {
+    return !!this.reading
+  }
+
+  move(d: number): void {
+    if (this.reading) {
+      const max = Math.max(0, this.reading.lines.length - this.body())
+      this.reading.top = Math.min(max, Math.max(0, this.reading.top + d))
+      return
+    }
+    const n = this.visible().length
+    this.cursor = Math.min(n - 1, Math.max(0, this.cursor + d))
+  }
+
+  page(d: number): void {
+    this.move(d * Math.max(1, this.body() - 1))
+  }
+
+  expand(): void {
+    const row = this.visible()[this.cursor]
+    if (row?.node.children?.length) this.open.add(row.path)
+  }
+
+  collapse(): void {
+    const rows = this.visible()
+    const row = rows[this.cursor]
+    if (!row) return
+    if (this.open.has(row.path)) {
+      this.open.delete(row.path)
+      return
+    }
+    const parent = row.path.split(".").slice(0, -1).join(".")
+    const idx = rows.findIndex((r) => r.path === parent)
+    if (idx >= 0) this.cursor = idx
+  }
+
+  toggle(): void {
+    const row = this.visible()[this.cursor]
+    if (!row?.node.children?.length) return
+    if (this.open.has(row.path)) this.open.delete(row.path)
+    else this.open.add(row.path)
+  }
+
+  read(): void {
+    const row = this.visible()[this.cursor]
+    if (!row) return
+    if (row.node.content === undefined) return this.toggle()
+    this.reading = { node: row.node, lines: [], top: 0, width: -1 }
+  }
+
+  back(): boolean {
+    if (!this.reading) return false
+    this.reading = undefined
+    return true
+  }
+
+  invalidate(): void {
+    if (this.reading) this.reading.width = -1
+  }
+
+  private body(): number {
+    return Math.max(3, this.rows() - 4)
+  }
+
+  private line(row: Row, selected: boolean, width: number): string {
+    const t = this.theme
+    const { node, depth, path } = row
+    const icon = node.children?.length ? (this.open.has(path) ? "v " : "> ") : "  "
+    const marks = (node.marks ?? []).map((m) => t.fg(MARK_COLOR[m], `[${m}]`)).join(" ")
+    const left = `${"  ".repeat(depth)}${icon}${node.label}${marks ? " " + marks : ""}`
+    const right = t.fg("dim", fmt(node.tokens).padStart(7))
+    const room = width - visibleWidth(right) - 1
+    const text = truncateToWidth(left, room, "...", true)
+    const out = `${text} ${right}`
+    return selected ? t.bg("selectedBg", out) : out
+  }
+
+  render(width: number): string[] {
+    const t = this.theme
+    const body = this.body()
+    if (this.reading) {
+      const r = this.reading
+      if (r.width !== width) {
+        r.lines = (r.node.content ?? "").split("\n").flatMap((l) => (l === "" ? [""] : wrapTextWithAnsi(l, width)))
+        r.width = width
+      }
+      const shown = r.lines.slice(r.top, r.top + body)
+      const pad = Array(Math.max(0, body - shown.length)).fill("")
+      return [
+        truncateToWidth(t.fg("accent", t.bold(`${r.node.label}  ${fmt(r.node.tokens)} tok`)), width),
+        t.fg("dim", "-".repeat(width)),
+        ...shown.map((l) => truncateToWidth(l, width)),
+        ...pad,
+        t.fg("dim", "-".repeat(width)),
+        t.fg("dim", truncateToWidth(`lines ${r.top + 1}-${r.top + shown.length}/${r.lines.length}  j/k scroll  space/b page  q back`, width)),
+      ]
+    }
+    const rows = this.visible()
+    if (this.cursor < this.top) this.top = this.cursor
+    if (this.cursor >= this.top + body) this.top = this.cursor - body + 1
+    const shown = rows.slice(this.top, this.top + body).map((r, i) => this.line(r, this.top + i === this.cursor, width))
+    const pad = Array(Math.max(0, body - shown.length)).fill("")
+    return [
+      truncateToWidth(t.fg("accent", t.bold(this.header)), width),
+      t.fg("dim", "-".repeat(width)),
+      ...shown,
+      ...pad,
+      t.fg("dim", "-".repeat(width)),
+      t.fg("dim", truncateToWidth("j/k move  l/h open/close  enter read  space fold  q close", width)),
+    ]
+  }
+}
