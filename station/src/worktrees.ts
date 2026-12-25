@@ -233,7 +233,7 @@ export class WorktreesView implements Component {
       this.rows = this.all;
       this.tree = this.all.map((r, index) => ({ kind: "file", depth: 0, name: r.path, index }));
     } else {
-      const shown = this.onlyProject ? this.all.filter((r) => r.root || inProject(r, project)) : this.all;
+      const shown = this.onlyProject ? this.all.filter((r) => inProject(r, project)) : this.all;
       const groups = groupByRepo(shown);
       this.rows = groups.flatMap((g) => g.rows);
       let index = 0;
@@ -493,7 +493,7 @@ export class WorktreesView implements Component {
     const project = this.opts.project;
     const faded = project !== undefined && !row.root && !inProject(row, project);
     const style = (s: string): string => (faded ? C.faint : s);
-    const nameStyle = row.branch === null ? C.dim : row.root ? C.ren : C.text;
+    const nameStyle = row.branch === null ? C.dim : row.root ? C.add : C.text;
     const line =
       marker +
       bg +
@@ -504,7 +504,8 @@ export class WorktreesView implements Component {
       cell(style(row.base.source === "broken" ? C.del : C.dim), rowBase(row), w.base) +
       cell(style(C.dim), countCell("↑", row.ahead), w.ahead, "right") +
       cell(style(C.dim), countCell("↓", row.behind), w.behind, "right") +
-      `${style(C.dim)}${age(row.lastCommit, now).padStart(4)}`;
+      `${style(C.dim)}${age(row.lastCommit, now).padStart(4)}` +
+      (project === undefined || row.context === null ? "" : `  ${style(C.dim)}${row.context}`);
     return `${bg}${fit(line, width)}${RESET}`;
   }
 
@@ -540,7 +541,7 @@ export class WorktreesView implements Component {
     const project = this.opts.project;
     const scope = project === undefined
       ? `${C.dim}${this.opts.repo}   ${C.text}${this.rows.length - this.rows.filter((r) => r.root).length} linked`
-      : `${C.text}${project.address}   ${this.all.filter((r) => !r.root && inProject(r, project)).length} in project   ${C.accent}${this.onlyProject ? "project" : "all"}`;
+      : `${C.text}${project.address}   ${this.all.filter((r) => !r.root && inProject(r, project)).length} in project   ${this.onlyProject ? "project" : "all"}`;
     const meta = ` ${scope}${this.note === "" ? "" : `  ${C.dim}${this.note}`}`;
     out.push(C.barBg + fit(meta, width) + RESET);
 
@@ -555,7 +556,7 @@ export class WorktreesView implements Component {
       const line = lines[i] as TreeRow;
       const on = i === this.cursor;
       body.push(line.kind === "dir"
-        ? treeDirLine(line, this.collapsed.has(line.path), on, on ? `${C.accent}▌` : " ", width)
+        ? treeDirLine(line, this.collapsed.has(line.path), on, on ? `${C.accent}▌` : " ", width, `${C.ren}${BOLD}`)
         : this.renderRow(this.rows[line.index] as WorktreeRow, on, width, now, widths, "  ".repeat(line.depth)));
     }
     while (body.length < bodyH) body.push("");

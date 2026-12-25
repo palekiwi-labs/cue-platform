@@ -134,10 +134,10 @@ export function fit(text: string, width: number): string {
 }
 
 /** Renders a directory row of a tree sidebar: fold marker, indented name with a trailing slash, highlighted when on. */
-export function treeDirLine(row: { depth: number; name: string }, folded: boolean, on: boolean, marker: string, width: number): string {
+export function treeDirLine(row: { depth: number; name: string }, folded: boolean, on: boolean, marker: string, width: number, nameStyle: string = C.dim): string {
   const indent = "  ".repeat(row.depth);
   const nameW = Math.max(4, width - 4 - indent.length);
-  const style = on ? `${C.text}${BOLD}` : C.dim;
+  const style = on ? `${C.text}${BOLD}` : nameStyle;
   const line = `${marker}${indent}${C.dim}${folded ? "▸" : "▾"} ${style}${middleTruncate(`${row.name}/`, nameW)}`;
   return (on ? C.selBg : "") + fit(line, width) + RESET;
 }

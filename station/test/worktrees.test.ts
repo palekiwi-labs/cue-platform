@@ -222,7 +222,7 @@ test("all rows sort by last commit, newest first, the root included", () => {
   assert.deepEqual(sorted.map((r) => r.path), ["/new", "/mid", "/old", "/root"]);
 });
 
-test("render aligns columns, colours the root branch light blue and omits paths and zero counts", () => {
+test("render aligns columns, colours the root branch green and omits paths and zero counts", () => {
   const view = new WorktreesView({ repo: "acme/widgets", onQuit: () => {}, onOpen: () => {}, onRefresh: () => [], onCopy: () => {}, onShell: () => {} });
   const def = { ref: "origin/master", source: "default" as const, rev: "refs/remotes/origin/master" };
   view.setRows([
@@ -231,8 +231,8 @@ test("render aligns columns, colours the root branch light blue and omits paths 
     { ...row("/home/pl/worktrees/acme/widgets/feat/longer", "feat/longer"), base: def, ahead: 12, behind: 340 },
   ]);
   const raw = view.render(140).join("\n");
-  assert.match(raw, /\x1b\[38;2;121;192;255mtrunk/);
-  assert.doesNotMatch(raw, /\x1b\[38;2;121;192;255mfeat\/x/);
+  assert.match(raw, /\x1b\[38;2;126;231;135mtrunk/);
+  assert.doesNotMatch(raw, /\x1b\[38;2;126;231;135mfeat\/x/);
   assert.doesNotMatch(raw, /\x1b\[1mtrunk/);
   const text = raw.replace(/\x1b\[[0-9;]*m/g, "");
   const lines = text.split("\n");
@@ -394,7 +394,7 @@ test("groupByRepo puts roots first and orders groups by newest commit", () => {
   assert.deepEqual(groups.map((g) => g.rows.map((r) => r.path)), [["/w/gears", "/w/a"], ["/w/widgets", "/w/b", "/w/c"]]);
 });
 
-test("project mode groups by repo, filters to project by default and f shows all", () => {
+test("project mode groups by repo, filters to linked branches by default and f shows all", () => {
   const rows = projectRows();
   assert.deepEqual(rows.map((r) => inProject(r, PROJECT)), [false, true, false, false, true]);
   const view = new WorktreesView({
@@ -405,17 +405,16 @@ test("project mode groups by repo, filters to project by default and f shows all
   assert.match(out[1] ?? "", /acme\/widgets\/proj\s+2 in project\s+project$/);
   assert.doesNotMatch(out[1] ?? "", /linked/);
   const body = out.join("\n");
-  assert.match(body, /^ ▾ gears\/\n.{3}master.*\n.{3}feat\/a.*\n ▾ widgets\/\n.{3}main.*\n.{3}feat\/c/m);
-  assert.doesNotMatch(body, /feat\/b/);
-  assert.doesNotMatch(body, /acme\/gears|acme\/other|\bsub\b/);
+  assert.match(body, /^ ▾ gears\/\n.{3}feat\/a.*acme\/gears\/sub\n ▾ widgets\/\n.{3}feat\/c.*acme\/widgets\/proj$/m);
+  assert.doesNotMatch(body, /feat\/b|^.{3}(master|main)\b/m);
   assert.match(out.at(-1) ?? "", /f all/);
-  assert.equal(view.selected()?.path, "/w/gears");
+  assert.equal(view.selected()?.path, "/w/a");
   const seen: string[] = [];
-  for (let i = 0; i < 6; i++) {
+  for (let i = 0; i < 4; i++) {
     view.handleInput("j");
     seen.push(view.selected()?.path ?? "");
   }
-  assert.deepEqual(seen, ["/w/a", "", "/w/widgets", "/w/c", "", "/w/gears"]);
+  assert.deepEqual(seen, ["", "/w/c", "", "/w/a"]);
   view.handleInput("k");
   assert.equal(view.selected(), undefined);
   view.handleInput("k");
@@ -423,7 +422,7 @@ test("project mode groups by repo, filters to project by default and f shows all
   view.handleInput("f");
   out = view.render(200).map((l) => stripTerminalSequences(l).trimEnd());
   assert.match(out[1] ?? "", /2 in project\s+all$/);
-  assert.match(out.join("\n"), /main.*\n.*feat\/b.*\n.*feat\/c/);
+  assert.match(out.join("\n"), /main.*\n.*feat\/b.*acme\/other\/x\n.*feat\/c/);
   assert.equal(view.selected()?.path, "/w/c");
   assert.match(out.at(-1) ?? "", /f project only/);
 });
@@ -489,8 +488,7 @@ test("project mode navigates repo groups like a file tree", () => {
   view.handleInput("\x1b[C");
   assert.match(screen(), /feat\/a/);
   view.handleInput("\x1b[C");
-  assert.equal(view.selected()?.path, "/w/gears");
-  view.handleInput("j");
+  assert.equal(view.selected()?.path, "/w/a");
   view.handleInput("l");
   assert.deepEqual(opened, []);
   view.handleInput("\r");
@@ -500,11 +498,11 @@ test("project mode navigates repo groups like a file tree", () => {
   view.handleInput("\x1b[D");
   assert.equal(view.selected(), undefined);
   view.handleInput("\x1b[C");
-  assert.equal(view.selected()?.path, "/w/gears");
+  assert.equal(view.selected()?.path, "/w/a");
   const lines = view.render(200).map(stripTerminalSequences);
   const col = (name: string): number => {
     const l = lines.find((x) => x.includes(name)) ?? "";
     return l.indexOf(name);
   };
-  assert.equal(col("master"), col("feat/c"));
+  assert.equal(col("feat/a"), col("feat/c"));
 });
