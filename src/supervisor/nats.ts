@@ -4,7 +4,6 @@ import { jetstream } from "@nats-io/jetstream";
 import { Kvm, type KV } from "@nats-io/kv";
 import { API_PREFIX, HEARTBEAT_BUCKET, HEARTBEAT_KEY, HEARTBEAT_TTL_MS, apiReply } from "./api";
 import type { LaunchEnvironment } from "./run";
-import { ensureEventStream, publishFinished } from "./events";
 
 // The daemon outlives NATS outages: it retries the first connection until stopped and reconnects without limit.
 async function connectUntilAborted(servers: string, signal: AbortSignal): Promise<NatsConnection | null> {
@@ -22,13 +21,11 @@ export async function serveNats(env: LaunchEnvironment, signal: AbortSignal): Pr
   const nc = await connectUntilAborted(env.env.CUE_NATS_URL?.trim() || "nats://127.0.0.1:4222", signal);
   if (nc === null) return;
   let timer: ReturnType<typeof setInterval> | undefined;
-  let publishTimer: ReturnType<typeof setInterval> | undefined;
   const close = () => { void nc.close(); };
   signal.addEventListener("abort", close, { once: true });
   try {
     const domain = env.env.CUE_NATS_JS_DOMAIN === undefined ? "pale" : env.env.CUE_NATS_JS_DOMAIN.trim();
-    const js = jetstream(nc, domain ? { domain } : {});
-    const kvm = new Kvm(js);
+    const kvm = new Kvm(jetstream(nc, domain ? { domain } : {}));
     let kv: KV | undefined;
     let beating = false;
     const beat = async () => {
@@ -45,31 +42,10 @@ export async function serveNats(env: LaunchEnvironment, signal: AbortSignal): Pr
         beating = false;
       }
     };
-    let streamReady = false;
-    let publishing = false;
-    const publish = async () => {
-      if (publishing) return;
-      publishing = true;
-      try {
-        if (!streamReady) {
-          await ensureEventStream(nc, domain);
-          streamReady = true;
-        }
-        // A failed publish may mean the stream was removed; ensure it again next pass.
-        if (await publishFinished(env.root, js) > 0) streamReady = false;
-      } catch (error) {
-        streamReady = false;
-        console.error(JSON.stringify({ events: "failed", error: (error as Error).message }));
-      } finally {
-        publishing = false;
-      }
-    };
     const sub = nc.subscribe(`${API_PREFIX}.*`);
     await nc.flush();
     await beat();
     timer = setInterval(() => { void beat(); }, 5_000);
-    void publish();
-    publishTimer = setInterval(() => { void publish(); }, 5_000);
     if (signal.aborted) close();
     for await (const msg of sub) {
       if (!msg.reply) continue;
@@ -86,7 +62,6 @@ export async function serveNats(env: LaunchEnvironment, signal: AbortSignal): Pr
     if (!signal.aborted) throw new Error("supervisor NATS connection closed");
   } finally {
     if (timer) clearInterval(timer);
-    if (publishTimer) clearInterval(publishTimer);
     signal.removeEventListener("abort", close);
     await nc.close();
   }

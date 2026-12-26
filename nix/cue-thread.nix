@@ -15,15 +15,18 @@ let
           "lib/worktree-paths.ts"
           "pi/lib/delegate-helpers.ts"
           "pi/lib/supervisor-client.ts"
+          "nats/client.ts"
         ];
       in
       !(pkgs.lib.hasSuffix ".test.ts" rel)
       && (
         rel == "thread"
         || pkgs.lib.hasPrefix "thread/" rel
+        || rel == "orchestration"
+        || pkgs.lib.hasPrefix "orchestration/" rel
         || rel == "supervisor"
         || pkgs.lib.hasPrefix "supervisor/" rel
-        || (type == "directory" && (rel == "lib" || rel == "pi" || rel == "pi/lib"))
+        || (type == "directory" && (rel == "lib" || rel == "nats" || rel == "pi" || rel == "pi/lib"))
         || builtins.elem rel files
       );
   };
