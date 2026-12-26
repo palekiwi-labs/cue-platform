@@ -117,11 +117,11 @@ export class ModalMainEditor extends CustomEditor {
     this.cursor.release(true)
   }
 
-  protected renderBottomBorder(width: number, hiddenLineCount: number): string {
+  protected renderTopBorder(width: number, hiddenLineCount: number): string {
     const label = this.mode === "normal" ? " NORMAL " : " INSERT "
     const lead = visibleWidth(label) + 2
-    if (width < lead + 2) return super.renderBottomBorder(width, hiddenLineCount)
-    return this.borderColor("──") + label + super.renderBottomBorder(width - lead, hiddenLineCount)
+    if (width < lead + 2) return super.renderTopBorder(width, hiddenLineCount)
+    return this.borderColor("──") + label + super.renderTopBorder(width - lead, hiddenLineCount)
   }
 }
 

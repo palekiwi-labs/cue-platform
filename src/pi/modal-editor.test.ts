@@ -149,16 +149,17 @@ describe("ModalMainEditor", () => {
     expect(hardware()).toBe(false)
   })
 
-  test("mode marker in the bottom border", () => {
+  test("mode marker in the top border", () => {
     const { e } = editor()
-    expect(e.render(40).at(-1)).toContain("NORMAL")
+    expect(e.render(40)[0]).toContain("NORMAL")
+    expect(e.render(40).at(-1)).not.toContain("NORMAL")
     e.handleInput("i")
-    expect(e.render(40).at(-1)).toContain("INSERT")
+    expect(e.render(40)[0]).toContain("INSERT")
   })
 
-  test("mode marker sits at the left of the bottom border", () => {
+  test("mode marker sits at the left of the top border", () => {
     const { e } = editor()
-    const line = stripAnsi(e.render(40).at(-1)!)
+    const line = stripAnsi(e.render(40)[0]!)
     expect(line.startsWith("── NORMAL ")).toBe(true)
     expect(visibleWidth(line)).toBe(40)
   })
