@@ -6,7 +6,7 @@ import { openOrchestration, type Orchestration } from "./infra"
 import type { TurnEndedEvent } from "./schema"
 
 function event(role: string, threadId: string, runId: string): TurnEndedEvent {
-  return { v: 1, type: "turn.ended", role, threadId, runId, outcome: "done", note: "n", endedAt: 0, evidence: null }
+  return { v: 1, type: "turn.ended", role, threadId, runId, session: 1, outcome: "done", note: "n", endedAt: 0, evidence: null }
 }
 
 describe.skipIf(!natsServerBin)("role follower", () => {
@@ -76,8 +76,8 @@ describe.skipIf(!natsServerBin)("role follower", () => {
     expect(got.map((e) => e.runId)).toEqual(["other"])
   }, 20_000)
 
-  test("formatEvents names outcomes and titles", () => {
-    const text = formatEvents([event("r", "t1", "x")], new Map([["t1", "Fix it"]]))
-    expect(text).toContain("t1 (Fix it): done: n")
+  test("formatEvents names outcomes and tasks", () => {
+    const text = formatEvents([event("r", "t1", "x")], new Map([["t1", "o/r/c/task/fix.md"]]))
+    expect(text).toContain("t1 (o/r/c/task/fix.md): done: n")
   })
 })

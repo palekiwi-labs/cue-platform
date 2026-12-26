@@ -2,7 +2,7 @@ import { afterAll, beforeAll, describe, expect, test } from "bun:test"
 import { chmodSync, mkdtempSync, writeFileSync } from "node:fs"
 import { tmpdir } from "node:os"
 import { join } from "node:path"
-import { turnConsumer } from "./test-helpers"
+import { makeWorktree, turnConsumer, uniqueTask } from "./test-helpers"
 import { natsServerBin, startJetStreamServer, waitFor, type TestServer } from "../nats/test-server"
 import { openOrchestration, type Orchestration } from "./infra"
 import type { LaunchConfig } from "./launch"
@@ -13,11 +13,11 @@ import type { TurnEndedEvent } from "./schema"
 const FAKE_PI = `#!/bin/sh
 for last; do :; done
 case "$last" in
-  done) printf '{"status":"done","note":"all good"}' > "$CUE_REPORT_PATH" ;;
-  waiting) printf '{"status":"waiting","note":"which one?"}' > "$CUE_REPORT_PATH" ;;
-  noreport) echo hi ;;
-  crash) kill -9 $$ ;;
-  hang) sleep 60 ;;
+  *done) printf '{"status":"done","note":"all good"}' > "$CUE_REPORT_PATH" ;;
+  *waiting) printf '{"status":"waiting","note":"which one?"}' > "$CUE_REPORT_PATH" ;;
+  *noreport) echo hi ;;
+  *crash) kill -9 $$ ;;
+  *hang) sleep 60 ;;
 esac
 `
 
@@ -64,7 +64,7 @@ describe.skipIf(!enabled)("turn units under systemd", () => {
   }
 
   async function run(prompt: string, timeoutSec?: number) {
-    const { record } = await createThread(ops, { role, cwd: tmpdir(), title: prompt, prompt, timeoutSec })
+    const { record } = await createThread(ops, { role, task: uniqueTask(prompt), worktree: makeWorktree(), prompt, timeoutSec })
     return record.id
   }
 
@@ -100,9 +100,21 @@ describe.skipIf(!enabled)("turn units under systemd", () => {
   test("send runs the next turn in the same session", async () => {
     const id = await run("waiting")
     expect((await ended(id)).outcome).toBe("waiting")
+    await waitFor(async () => (await readRecord(orch.kv, id))!.record.state === "idle", 5_000)
     await sendTurn(ops, id, "done")
     expect((await ended(id, 1)).outcome).toBe("done")
     expect((await readRecord(orch.kv, id))!.record.turns).toBe(2)
+  }, 40_000)
+
+  test("a fresh send runs the next turn in a new session", async () => {
+    const id = await run("waiting")
+    expect((await ended(id)).outcome).toBe("waiting")
+    await waitFor(async () => (await readRecord(orch.kv, id))!.record.state === "idle", 5_000)
+    await sendTurn(ops, id, "done", { fresh: true })
+    const event = await ended(id, 1)
+    expect(event.outcome).toBe("done")
+    expect(event.session).toBe(2)
+    expect((await readRecord(orch.kv, id))!.record.last?.session).toBe(2)
   }, 40_000)
 
   test("killing the unit is a crash ended by the hook", async () => {

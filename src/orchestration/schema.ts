@@ -1,3 +1,5 @@
+import { createHash } from "node:crypto"
+
 export const THREAD_BUCKET = "cue_threads"
 export const TURN_STREAM = "CUE_THREAD_TURNS"
 export const TURN_SUBJECT_ROOT = "cue.thread.v1.turn"
@@ -18,17 +20,20 @@ export type Outcome = (typeof OUTCOMES)[number]
 
 export interface TurnSummary {
   runId: string
+  session: number
   outcome: Outcome
   note: string
   endedAt: number
 }
 
 export interface ThreadRecord {
-  v: 1
+  v: 2
   id: string
   role: string
+  task: string
   cwd: string
-  title: string
+  branch: string
+  session: number
   state: "idle" | "running"
   turns: number
   createdAt: number
@@ -49,6 +54,7 @@ export interface TurnEndedEvent {
   role: string
   threadId: string
   runId: string
+  session: number
   outcome: Outcome
   note: string
   endedAt: number
@@ -79,6 +85,24 @@ export function consumerName(role: string): string {
 
 export function unitName(threadId: string, runId: string): string {
   return `cue-thread-${threadId}-${runId}.service`
+}
+
+const TASK_ADDRESS = /^[^/\s]+\/[^/\s]+\/[^/\s]+\/task\/[^\s]+\.md$/
+
+export function isTaskAddress(value: string): boolean {
+  return TASK_ADDRESS.test(value)
+}
+
+export function taskContext(task: string): string {
+  return task.split("/").slice(0, 3).join("/")
+}
+
+export function threadIdFor(task: string): string {
+  return createHash("sha256").update(task).digest("hex").slice(0, 16)
+}
+
+export function sessionId(threadId: string, session: number): string {
+  return `${threadId}-s${session}`
 }
 
 export function threadKey(threadId: string): string {
