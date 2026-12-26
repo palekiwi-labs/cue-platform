@@ -455,12 +455,17 @@ export async function openArtifacts(
   })
 }
 
+/** Start a session for the session's project, else an unlinked one. */
 function newSessionFromMainView(pi: ExtensionAPI, ctx: ExtensionContext, target: Target): void {
-  const address = sessionContext(ctx)
-  if (!address) return ctx.ui.notify("cue: this session has no context", "info")
-  const err = newSession(pi, ctx, address, target)
+  const project = browserProject(currentTmuxSession(), currentProject(ctx.sessionManager.getBranch()))
+  if (!project) {
+    const err = target === "tmux" ? tmuxWindow("pi", currentWorkdir(ctx), "pi") : pi.sendUserMessage("/resume-open new")
+    if (err) ctx.ui.notify(err, "warning")
+    return
+  }
+  const err = newSession(pi, ctx, project, target)
   if (err) return ctx.ui.notify(err, "warning")
-  if (target === "tmux") ctx.ui.notify(`started a session for ${slugOf(address)} in tmux`, "info")
+  if (target === "tmux") ctx.ui.notify(`started a session for ${slugOf(project)} in tmux`, "info")
 }
 
 /** Register the browser commands and their shortcuts. */
@@ -487,10 +492,9 @@ export function registerCueBrowser(pi: ExtensionAPI): void {
       // Keep the inject args verbatim: a note may span lines.
       const [, verb = "", inject = ""] = /^\s*(\S*)\s*([\s\S]*?)\s*$/.exec(args)!
       if (verb === "new") {
-        if (!inject) return
         await ctx.newSession({
           withSession: async (nctx) => {
-            await nctx.sendUserMessage(`/cue:context:inject ${inject}`, { expandPromptTemplates: true })
+            if (inject) await nctx.sendUserMessage(`/cue:context:inject ${inject}`, { expandPromptTemplates: true })
           },
         })
         return
