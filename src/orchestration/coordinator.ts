@@ -130,11 +130,11 @@ export class RoleFollower {
   }
 }
 
-export function formatEvents(events: TurnEndedEvent[], titles: Map<string, string> = new Map()): string {
+export function formatEvents(events: TurnEndedEvent[], tasks: Map<string, string> = new Map()): string {
   const lines = [`Thread turns ended (${events.length}):`]
   for (const e of events) {
-    const title = titles.get(e.threadId)
-    lines.push(`- ${e.threadId}${title ? ` (${title})` : ""}: ${e.outcome}${e.note ? `: ${e.note}` : ""}`)
+    const task = tasks.get(e.threadId)
+    lines.push(`- ${e.threadId}${task ? ` (${task})` : ""}: ${e.outcome}${e.note ? `: ${e.note}` : ""}`)
   }
   lines.push("", "React with thread_send, thread_cancel or thread_list.")
   return lines.join("\n")
@@ -147,7 +147,7 @@ export function formatSummary(records: ThreadRecord[], now = Date.now()): string
   for (const r of active) {
     const mins = r.run ? Math.round((now - r.run.startedAt) / 60_000) : 0
     // turns counts finished turns; the running one is the next.
-    lines.push(`- ${r.id} (${r.title}): running ${mins} min, turn ${r.turns + 1}`)
+    lines.push(`- ${r.id} (${r.task}): running ${mins} min, turn ${r.turns + 1}`)
   }
   return lines.join("\n")
 }

@@ -11,7 +11,10 @@ export class ThreadConflict extends Error {}
 export async function readRecord(kv: KV, threadId: string): Promise<Versioned | null> {
   const entry = await kv.get(threadKey(threadId))
   if (!entry || entry.operation !== "PUT" || entry.length === 0) return null
-  return { record: entry.json<ThreadRecord>(), revision: entry.revision }
+  const record = entry.json<ThreadRecord>()
+  // Records of an older schema lack the task fields; they are left out, not migrated.
+  if (record.v !== 2) return null
+  return { record, revision: entry.revision }
 }
 
 export async function createRecord(kv: KV, record: ThreadRecord): Promise<number> {

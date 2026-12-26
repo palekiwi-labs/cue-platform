@@ -7,7 +7,7 @@ import type { KV } from "@nats-io/kv"
 import { ENV_ALLOWLIST } from "../supervisor/launch"
 import type { NatsSettings } from "./infra"
 import { mutateRecord } from "./records"
-import { unitName, type ThreadRecord } from "./schema"
+import { sessionId, unitName, type ThreadRecord } from "./schema"
 
 export const DEFAULT_TIMEOUT_SEC = 3_600
 
@@ -40,6 +40,7 @@ export interface LaunchConfig {
 export interface TurnUnit {
   threadId: string
   runId: string
+  session: number
   cwd: string
   prompt: string
   timeoutSec: number
@@ -89,7 +90,7 @@ export function turnArgv(config: LaunchConfig, turn: TurnUnit): string[] {
     "--session-dir",
     join(threadDir(config.root, turn.threadId), "session"),
     "--session-id",
-    turn.threadId,
+    sessionId(turn.threadId, turn.session),
     ...config.piArgs,
     "--",
     turn.prompt,
@@ -111,14 +112,15 @@ export function assertTimeout(value: number): void {
 
 /**
  * Moves the thread from idle to running by compare-and-set and starts the
- * turn unit. A failed systemd-run puts the record back and rethrows.
+ * turn unit; `fresh` starts the turn in a new session in the same write.
+ * A failed systemd-run puts the record back and rethrows.
  */
 export async function startTurn(
   kv: KV,
   config: LaunchConfig,
   threadId: string,
   prompt: string,
-  options: { timeoutSec?: number; now?: () => number; launchUnit?: LaunchUnit } = {},
+  options: { timeoutSec?: number; fresh?: boolean; now?: () => number; launchUnit?: LaunchUnit } = {},
 ): Promise<{ record: ThreadRecord; runId: string }> {
   const now = options.now ?? Date.now
   const runId = newId()
@@ -127,7 +129,13 @@ export async function startTurn(
   assertTimeout(timeoutSec)
   const claimed = await mutateRecord(kv, threadId, (record) =>
     record.state === "idle"
-      ? { ...record, state: "running", updatedAt: now(), run: { runId, unit, startedAt: now(), timeoutSec } }
+      ? {
+          ...record,
+          state: "running",
+          session: options.fresh ? record.session + 1 : record.session,
+          updatedAt: now(),
+          run: { runId, unit, startedAt: now(), timeoutSec },
+        }
       : null,
   )
   if (!claimed) throw new ThreadNotFound(`thread ${threadId} not found`)
@@ -137,11 +145,15 @@ export async function startTurn(
   }
   try {
     mkdirSync(runDir(config.root, threadId, runId), { recursive: true })
-    const argv = turnArgv(config, { threadId, runId, cwd: claimed.record.cwd, prompt, timeoutSec })
+    const argv = turnArgv(config, { threadId, runId, session: claimed.record.session, cwd: claimed.record.cwd, prompt, timeoutSec })
     ;(options.launchUnit ?? systemdRun)(argv, config.env)
   } catch (error) {
+    // The claim already counted a fresh session; undo it so the next turn resumes the old one.
+    const session = claimed.record.session
     await mutateRecord(kv, threadId, (record) =>
-      record.run?.runId === runId ? { ...record, state: "idle", run: undefined, updatedAt: now() } : null,
+      record.run?.runId === runId
+        ? { ...record, state: "idle", run: undefined, session: options.fresh ? session - 1 : session, updatedAt: now() }
+        : null,
     )
     const stderr = (error as { stderr?: string }).stderr?.trim()
     throw new Error(`starting turn of thread ${threadId} failed: ${stderr || (error as Error).message}`)

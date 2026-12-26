@@ -2,9 +2,10 @@ import { execFileSync } from "node:child_process"
 import { mkdirSync, rmSync } from "node:fs"
 import type { Orchestration } from "./infra"
 import { endTurn } from "./hook"
-import { assertTimeout, DEFAULT_TIMEOUT_SEC, newId, startTurn, threadDir, type LaunchConfig, type LaunchUnit } from "./launch"
-import { createRecord, listRecords, mutateRecord, readRecord } from "./records"
-import type { ThreadRecord, TurnEndedEvent } from "./schema"
+import { assertTimeout, DEFAULT_TIMEOUT_SEC, startTurn, threadDir, type LaunchConfig, type LaunchUnit } from "./launch"
+import { createRecord, listRecords, mutateRecord, readRecord, ThreadConflict } from "./records"
+import { isTaskAddress, taskContext, threadIdFor, type ThreadRecord, type TurnEndedEvent } from "./schema"
+import { resolveWorktree } from "./worktree"
 
 export type UnitExists = (unit: string) => boolean
 
@@ -62,47 +63,85 @@ export async function endIfVanished(ops: ThreadReadOps, record: ThreadRecord): P
   })
 }
 
+export class TaskHasThread extends Error {}
+
+export function taskPrompt(record: ThreadRecord, extra?: string): string {
+  const lines = [
+    `Your task is ${record.task}. Read it with \`cue render ${record.task}\` and work on it`,
+    `in this worktree (branch ${record.branch}), passing --context ${taskContext(record.task)} on every cue command.`,
+  ]
+  return extra ? `${lines.join(" ")}\n\n${extra}` : lines.join(" ")
+}
+
+/**
+ * Creates the thread of `task` in an existing worktree and runs its first
+ * turn. The thread id derives from the task, so a task has one thread.
+ */
 export async function createThread(
   ops: ThreadOps,
-  params: { role: string; cwd: string; title: string; prompt: string; timeoutSec?: number },
+  params: { role: string; task: string; worktree: string; prompt?: string; timeoutSec?: number },
 ): Promise<{ record: ThreadRecord; runId: string }> {
   const now = (ops.now ?? Date.now)()
   assertTimeout(params.timeoutSec ?? DEFAULT_TIMEOUT_SEC)
-  const id = newId()
-  mkdirSync(threadDir(ops.config.root, id), { recursive: true })
-  await createRecord(ops.orch.kv, {
-    v: 1,
-    id,
+  if (!isTaskAddress(params.task)) throw new Error(`not a task address: ${params.task}`)
+  const { path, branch } = resolveWorktree(params.worktree)
+  const record: ThreadRecord = {
+    v: 2,
+    id: threadIdFor(params.task),
     role: params.role,
-    cwd: params.cwd,
-    title: params.title,
+    task: params.task,
+    cwd: path,
+    branch,
+    session: 1,
     state: "idle",
     turns: 0,
     createdAt: now,
     updatedAt: now,
-  })
+  }
   try {
-    return await startTurn(ops.orch.kv, ops.config, id, params.prompt, {
+    await createRecord(ops.orch.kv, record)
+  } catch (error) {
+    if (!(error instanceof ThreadConflict)) throw error
+    const existing = (await readRecord(ops.orch.kv, record.id))?.record
+    if (!existing) throw error
+    throw new TaskHasThread(
+      `task ${params.task} already has thread ${record.id} ` +
+        `(coordinator ${existing.role}, ${existing.state}, branch ${existing.branch}, ${existing.cwd}); use thread_send`,
+    )
+  }
+  try {
+    mkdirSync(threadDir(ops.config.root, record.id), { recursive: true })
+    return await startTurn(ops.orch.kv, ops.config, record.id, taskPrompt(record, params.prompt), {
       timeoutSec: params.timeoutSec,
       now: ops.now,
       launchUnit: ops.launchUnit,
     })
   } catch (error) {
-    await ops.orch.kv.purge(id).catch(() => undefined)
-    rmSync(threadDir(ops.config.root, id), { recursive: true, force: true })
+    await ops.orch.kv.purge(record.id).catch(() => undefined)
+    rmSync(threadDir(ops.config.root, record.id), { recursive: true, force: true })
     throw error
   }
 }
 
+/**
+ * Runs the next turn of a thread. `fresh` starts it in a new session whose
+ * first prompt is built from the task again, with `prompt` appended.
+ */
 export async function sendTurn(
   ops: ThreadOps,
   threadId: string,
   prompt: string,
-  timeoutSec?: number,
+  options: { timeoutSec?: number; fresh?: boolean } = {},
 ): Promise<{ record: ThreadRecord; runId: string }> {
   const current = await readRecord(ops.orch.kv, threadId)
   if (current) await endIfVanished(ops, current.record)
-  return startTurn(ops.orch.kv, ops.config, threadId, prompt, { timeoutSec, now: ops.now, launchUnit: ops.launchUnit })
+  const message = options.fresh && current ? taskPrompt(current.record, prompt) : prompt
+  return startTurn(ops.orch.kv, ops.config, threadId, message, {
+    timeoutSec: options.timeoutSec,
+    fresh: options.fresh,
+    now: ops.now,
+    launchUnit: ops.launchUnit,
+  })
 }
 
 export async function cancelTurn(ops: ThreadReadOps, threadId: string): Promise<string> {
