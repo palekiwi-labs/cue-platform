@@ -34,12 +34,12 @@ export function launchConfig(env: NodeJS.ProcessEnv = process.env): LaunchConfig
 }
 
 function roleFor(ctx: ExtensionContext): string | undefined {
-  if (process.env.CUE_COORDINATOR_ROLE) return process.env.CUE_COORDINATOR_ROLE
+  if (process.env.CUE_COORDINATOR_ROLE) return roleOf(process.env.CUE_COORDINATOR_ROLE)
   const project = currentProject(ctx.sessionManager.getBranch())
   return project ? roleOf(project) : undefined
 }
 
-function describe(r: ThreadRecord): string {
+function formatThread(r: ThreadRecord): string {
   const head = `${r.id}  ${r.state}  turns ${r.turns}  ${r.title}`
   const last = r.last ? `\n  last: ${r.last.outcome}${r.last.note ? `: ${r.last.note}` : ""}` : ""
   return `${head}\n  cwd: ${r.cwd}${last}`
@@ -162,7 +162,7 @@ export function registerThreadOrchestration(pi: ExtensionAPI): void {
       const role = roleFor(ctx)
       if (!role) return text("This session is not a coordinator: it has no project.")
       const records = await listThreads(await ops(), role)
-      return text(records.length ? records.map(describe).join("\n") : "No threads.")
+      return text(records.length ? records.map(formatThread).join("\n") : "No threads.")
     },
   })
 }

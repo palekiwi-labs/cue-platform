@@ -3,6 +3,7 @@ import { mkdtempSync } from "node:fs"
 import { tmpdir } from "node:os"
 import { join } from "node:path"
 import { natsServerBin, startJetStreamServer, type TestServer } from "../nats/test-server"
+import { endTurn } from "./hook"
 import { openOrchestration, type Orchestration } from "./infra"
 import { ThreadBusy, turnArgv, type LaunchConfig } from "./launch"
 import { readRecord } from "./records"
@@ -59,6 +60,17 @@ describe.skipIf(!natsServerBin)("thread operations", () => {
     expect((await readRecord(orch.kv, record.id))!.record.turns).toBe(1)
   })
 
+  test("a failed publish leaves the record running for a later end", async () => {
+    const ops: ThreadOps = { orch, config, run: () => {}, unitExists: () => true }
+    const { record, runId } = await createThread(ops, { role: "pubfail", cwd: "/tmp", title: "t", prompt: "p" })
+    const broken = { publish: () => Promise.reject(new Error("no route")) } as unknown as typeof orch.js
+    const derive = () => ({ outcome: "done" as const, note: "" })
+    await expect(endTurn(orch.kv, broken, record.id, runId, { derive, evidence: null, publishAttempts: 1 })).rejects.toThrow("no route")
+    expect((await readRecord(orch.kv, record.id))!.record.state).toBe("running")
+    expect((await endTurn(orch.kv, orch.js, record.id, runId, { derive, evidence: null }))?.outcome).toBe("done")
+    expect((await readRecord(orch.kv, record.id))!.record.state).toBe("idle")
+  })
+
   test("argv forwards only allowlisted env and quotes the hook", () => {
     const argv = turnArgv(config, { threadId: "t1", runId: "r1", cwd: "/w", prompt: "go $HOME", timeoutSec: 5 })
     expect(argv).toContain("--setenv=PATH=/bin")
@@ -66,6 +78,7 @@ describe.skipIf(!natsServerBin)("thread operations", () => {
     expect(argv).toContain("--setenv=CUE_NATS_JS_DOMAIN=")
     expect(argv.find((a) => a.startsWith("--property=ExecStopPost="))).toContain('"/bin/bun" "/src/hook-cli.ts" "t1" "r1"')
     expect(argv.at(-1)).toBe("go $HOME")
+    expect(argv.at(-2)).toBe("--")
     expect(argv).toContain("--session-id")
   })
 })

@@ -45,6 +45,7 @@ export interface TurnUnit {
   timeoutSec: number
 }
 
+/** Quotes one argument for an Exec line: systemd splits on spaces and expands `$` and `%` specifiers. */
 export function quoteExec(arg: string): string {
   return `"${arg.replace(/\\/g, "\\\\").replace(/"/g, '\\"').replace(/\$/g, "$$$$").replace(/%/g, "%%")}"`
 }
@@ -52,6 +53,7 @@ export function quoteExec(arg: string): string {
 export function turnArgv(config: LaunchConfig, turn: TurnUnit): string[] {
   const dir = runDir(config.root, turn.threadId, turn.runId)
   const reportPath = join(dir, "report.json")
+  // The NATS settings are set explicitly below, so the hook reaches the same server and domain as the launcher.
   const forwarded = ENV_ALLOWLIST.filter(
     (name) => name !== "CUE_NATS_URL" && name !== "CUE_NATS_JS_DOMAIN" && config.env[name] !== undefined,
   ).map((name) => `--setenv=${name}=${config.env[name]}`)
@@ -83,6 +85,7 @@ export function turnArgv(config: LaunchConfig, turn: TurnUnit): string[] {
     "--session-id",
     turn.threadId,
     ...config.piArgs,
+    "--",
     turn.prompt,
   ]
 }
@@ -110,28 +113,24 @@ export async function startTurn(
   const runId = newId()
   const timeoutSec = options.timeoutSec ?? DEFAULT_TIMEOUT_SEC
   const unit = unitName(threadId, runId)
-  let busy: string | undefined
-  const claimed = await mutateRecord(kv, threadId, (record) => {
-    if (record.state !== "idle") {
-      busy = record.run?.runId
-      return null
-    }
-    busy = undefined
-    return { ...record, state: "running", updatedAt: now(), run: { runId, unit, startedAt: now(), timeoutSec } }
-  })
+  const claimed = await mutateRecord(kv, threadId, (record) =>
+    record.state === "idle"
+      ? { ...record, state: "running", updatedAt: now(), run: { runId, unit, startedAt: now(), timeoutSec } }
+      : null,
+  )
   if (!claimed) throw new ThreadConflict(`thread ${threadId} not found`)
-  if (busy !== undefined || claimed.record.run?.runId !== runId) {
-    throw new ThreadBusy(`thread ${threadId} is running turn ${busy ?? "?"}`)
+  if (claimed.record.run?.runId !== runId) {
+    throw new ThreadBusy(`thread ${threadId} is running turn ${claimed.record.run?.runId ?? "?"}`)
   }
-  mkdirSync(runDir(config.root, threadId, runId), { recursive: true })
   try {
+    mkdirSync(runDir(config.root, threadId, runId), { recursive: true })
     ;(options.run ?? systemdRun)(turnArgv(config, { threadId, runId, cwd: claimed.record.cwd, prompt, timeoutSec }))
   } catch (error) {
     await mutateRecord(kv, threadId, (record) =>
       record.run?.runId === runId ? { ...record, state: "idle", run: undefined, updatedAt: now() } : null,
     )
     const stderr = (error as { stderr?: string }).stderr?.trim()
-    throw new Error(`systemd-run failed for thread ${threadId}: ${stderr || (error as Error).message}`)
+    throw new Error(`starting turn of thread ${threadId} failed: ${stderr || (error as Error).message}`)
   }
   return { record: claimed.record, runId }
 }

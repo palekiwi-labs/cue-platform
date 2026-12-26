@@ -1,7 +1,7 @@
 import type { JetStreamClient } from "@nats-io/jetstream"
 import type { KV } from "@nats-io/kv"
 import { deriveOutcome, type ExitEvidence, type ReportRead } from "./outcome"
-import { mutateRecord } from "./records"
+import { readRecord, ThreadConflict, writeRecord } from "./records"
 import { turnSubject, type Outcome, type ThreadRecord, type TurnEndedEvent } from "./schema"
 
 export function evidenceFromEnv(env: NodeJS.ProcessEnv): ExitEvidence {
@@ -27,38 +27,55 @@ export async function publishWithRetry(
   throw last
 }
 
+export interface EndTurnOptions {
+  derive: (record: ThreadRecord) => { outcome: Outcome; note: string }
+  evidence: ExitEvidence | null
+  now?: number
+  publishAttempts?: number
+  attempts?: number
+}
+
 /**
- * Ends turn `runId`: sets the record back to idle with the outcome and
- * publishes one turn-ended event. Does nothing when the record no longer
- * carries this run, so a turn is never ended twice.
+ * Ends turn `runId`: publishes one turn-ended event, then sets the record
+ * back to idle by compare-and-set on the revision it was derived from.
+ * Publishing first means a failed publish leaves the record running, so the
+ * lazy check can end it later; a retry after a lost race republishes under
+ * the same message id, which the stream drops as a duplicate. Does nothing
+ * when the record no longer carries this run.
  */
 export async function endTurn(
   kv: KV,
   js: JetStreamClient,
   threadId: string,
   runId: string,
-  derive: (record: ThreadRecord) => { outcome: Outcome; note: string },
-  evidence: ExitEvidence | null,
-  now = Date.now(),
-  publishAttempts?: number,
+  options: EndTurnOptions,
 ): Promise<TurnEndedEvent | null> {
-  let ended: TurnEndedEvent | null = null
-  await mutateRecord(kv, threadId, (record) => {
-    ended = null
+  const now = options.now ?? Date.now()
+  const attempts = options.attempts ?? 5
+  for (let i = 0; ; i++) {
+    const current = await readRecord(kv, threadId)
+    if (!current) return null
+    const { record, revision } = current
     if (record.state !== "running" || record.run?.runId !== runId) return null
-    const { outcome, note } = derive(record)
-    ended = { v: 1, type: "turn.ended", role: record.role, threadId, runId, outcome, note, endedAt: now, evidence }
-    return {
-      ...record,
-      state: "idle",
-      run: undefined,
-      turns: record.turns + 1,
-      updatedAt: now,
-      last: { runId, outcome, note, endedAt: now },
+    const { outcome, note } = options.derive(record)
+    const event: TurnEndedEvent = {
+      v: 1, type: "turn.ended", role: record.role, threadId, runId, outcome, note, endedAt: now, evidence: options.evidence,
     }
-  })
-  if (ended) await publishWithRetry(js, ended, publishAttempts)
-  return ended
+    await publishWithRetry(js, event, options.publishAttempts)
+    try {
+      await writeRecord(kv, {
+        ...record,
+        state: "idle",
+        run: undefined,
+        turns: record.turns + 1,
+        updatedAt: now,
+        last: { runId, outcome, note, endedAt: now },
+      }, revision)
+      return event
+    } catch (error) {
+      if (!(error instanceof ThreadConflict) || i >= attempts - 1) throw error
+    }
+  }
 }
 
 export function hookDerive(evidence: ExitEvidence, report: ReportRead) {

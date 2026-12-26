@@ -17,6 +17,7 @@ export interface NatsSettings {
   domain: string | undefined
 }
 
+/** NATS settings from the environment. Streams and KV live in JetStream domain `pale` on the host hub unless CUE_NATS_JS_DOMAIN says otherwise; an empty value means no domain. */
 export function natsSettings(env: NodeJS.ProcessEnv = process.env): NatsSettings {
   const raw = env.CUE_NATS_JS_DOMAIN
   const domain = raw === undefined ? "pale" : raw.trim()

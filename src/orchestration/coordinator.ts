@@ -5,6 +5,7 @@ import { consumerName, roleSubjects, TURN_STREAM, type ThreadRecord, type TurnEn
 
 export const ACK_WAIT_MS = 30_000
 export const REDELIVER_DELAY_MS = 5_000
+const MAX_BATCH_DELAY_FACTOR = 4
 
 export async function ensureRoleConsumer(orch: Pick<Orchestration, "nc" | "settings">, role: string): Promise<void> {
   const jsm = await jetstreamManager(orch.nc, orch.settings.domain ? { domain: orch.settings.domain } : {})
@@ -29,7 +30,7 @@ export type Deliver = (events: TurnEndedEvent[]) => Promise<void> | void
 
 /**
  * Follows the role's durable consumer. Events arriving within the debounce
- * window are delivered together; their messages are acked once delivery
+ * window are delivered together, a batch waiting at most four windows; their messages are acked once delivery
  * returns. Messages whose delivery failed, or that were still pending at
  * stop, are nak'ed so a successor receives them.
  */
@@ -37,6 +38,7 @@ export class RoleFollower {
   private stopped = false
   private pending: JsMsg[] = []
   private timer: ReturnType<typeof setTimeout> | undefined
+  private firstPendingAt: number | undefined
   private flushing: Promise<void> = Promise.resolve()
   private loop: Promise<void> | undefined
   private seen = new Set<string>()
@@ -75,11 +77,15 @@ export class RoleFollower {
       return
     }
     this.pending.push(msg)
+    const now = Date.now()
+    this.firstPendingAt ??= now
     if (this.timer) clearTimeout(this.timer)
+    const wait = Math.max(0, Math.min(this.debounceMs, this.firstPendingAt + MAX_BATCH_DELAY_FACTOR * this.debounceMs - now))
     this.timer = setTimeout(() => {
       this.timer = undefined
+      this.firstPendingAt = undefined
       this.flushing = this.flushing.then(() => this.flush())
-    }, this.debounceMs)
+    }, wait)
   }
 
   private async flush(): Promise<void> {

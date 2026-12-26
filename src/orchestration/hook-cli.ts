@@ -14,7 +14,7 @@ export async function runHook(argv: string[]): Promise<number> {
   const report = parseReport(existsSync(reportPath) ? readFileSync(reportPath, "utf8") : null)
   const orch = await openOrchestration(natsSettings(process.env), `cue-thread-hook-${runId}`)
   try {
-    const event = await endTurn(orch.kv, orch.js, threadId, runId, hookDerive(evidence, report), evidence)
+    const event = await endTurn(orch.kv, orch.js, threadId, runId, { derive: hookDerive(evidence, report), evidence })
     console.error(JSON.stringify({ hook: "ended", threadId, runId, outcome: event?.outcome ?? "already-ended" }))
     return 0
   } finally {

@@ -33,6 +33,8 @@ function exitDescription(evidence: ExitEvidence): string {
   return `service result ${evidence.serviceResult || "?"}, ${evidence.exitCode || "?"} ${evidence.exitStatus || "?"}`
 }
 
+// systemd reserves exit statuses 200-243 for failures while setting up the
+// process (chdir, exec, credentials), before the command itself runs.
 function failedToStart(evidence: ExitEvidence): boolean {
   if (evidence.exitCode !== "exited") return false
   const status = Number(evidence.exitStatus)

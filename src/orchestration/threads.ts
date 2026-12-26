@@ -35,19 +35,16 @@ export interface ThreadOps {
  * Ends a running turn whose unit is gone without its hook having run, as
  * outcome `vanished`. Returns the event it published, or null.
  */
-export async function checkVanished(ops: ThreadOps, record: ThreadRecord): Promise<TurnEndedEvent | null> {
+export async function endIfVanished(ops: ThreadOps, record: ThreadRecord): Promise<TurnEndedEvent | null> {
   if (record.state !== "running" || !record.run) return null
   if ((ops.unitExists ?? unitExists)(record.run.unit)) return null
-  return endTurn(
-    ops.orch.kv,
-    ops.orch.js,
-    record.id,
-    record.run.runId,
-    () => ({ outcome: "vanished", note: `unit ${record.run!.unit} is gone and its hook did not end the turn` }),
-    null,
-    (ops.now ?? Date.now)(),
-    2,
-  )
+  const unit = record.run.unit
+  return endTurn(ops.orch.kv, ops.orch.js, record.id, record.run.runId, {
+    derive: () => ({ outcome: "vanished", note: `unit ${unit} is gone and its hook did not end the turn` }),
+    evidence: null,
+    now: (ops.now ?? Date.now)(),
+    publishAttempts: 2,
+  })
 }
 
 export async function createThread(
@@ -78,7 +75,7 @@ export async function sendTurn(
   timeoutSec?: number,
 ): Promise<{ record: ThreadRecord; runId: string }> {
   const current = await readRecord(ops.orch.kv, threadId)
-  if (current) await checkVanished(ops, current.record)
+  if (current) await endIfVanished(ops, current.record)
   return startTurn(ops.orch.kv, ops.config, threadId, prompt, { timeoutSec, now: ops.now, run: ops.run })
 }
 
@@ -92,7 +89,7 @@ export async function cancelTurn(ops: ThreadOps, threadId: string): Promise<stri
   if (!marked) throw new Error(`thread ${threadId} not found`)
   const run = marked.record.run
   if (marked.record.state !== "running" || !run) return `thread ${threadId} is idle; nothing to cancel`
-  if (await checkVanished(ops, marked.record)) return `thread ${threadId}: unit was already gone`
+  if (await endIfVanished(ops, marked.record)) return `thread ${threadId}: unit was already gone`
   ;(ops.stopUnit ?? stopUnit)(run.unit)
   return `thread ${threadId}: stopping ${run.unit}; the turn-ended event will follow`
 }
@@ -100,6 +97,6 @@ export async function cancelTurn(ops: ThreadOps, threadId: string): Promise<stri
 export async function listThreads(ops: ThreadOps, role?: string): Promise<ThreadRecord[]> {
   const records = await listRecords(ops.orch.kv, role)
   let changed = false
-  for (const record of records) if (await checkVanished(ops, record)) changed = true
+  for (const record of records) if (await endIfVanished(ops, record)) changed = true
   return changed ? listRecords(ops.orch.kv, role) : records
 }
