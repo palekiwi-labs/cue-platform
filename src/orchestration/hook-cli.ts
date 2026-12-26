@@ -3,10 +3,11 @@ import { evidenceFromEnv, endTurn, hookDerive } from "./hook"
 import { natsSettings, openOrchestration } from "./infra"
 import { parseReport } from "./outcome"
 
-async function main(argv: string[]): Promise<number> {
+/** ExecStopPost entry point of a turn unit: `<thread-id> <run-id> <report-path>`. */
+export async function runHook(argv: string[]): Promise<number> {
   const [threadId, runId, reportPath] = argv
   if (!threadId || !runId || !reportPath) {
-    console.error("usage: hook-cli <thread-id> <run-id> <report-path>")
+    console.error("usage: cue-thread turn-ended <thread-id> <run-id> <report-path>")
     return 2
   }
   const evidence = evidenceFromEnv(process.env)
@@ -20,11 +21,3 @@ async function main(argv: string[]): Promise<number> {
     await orch.close()
   }
 }
-
-main(process.argv.slice(2)).then(
-  (code) => process.exit(code),
-  (error) => {
-    console.error(JSON.stringify({ hook: "failed", error: (error as Error).message }))
-    process.exit(1)
-  },
-)

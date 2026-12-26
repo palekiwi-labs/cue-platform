@@ -1,4 +1,5 @@
 import { connectSupervisor } from "../supervisor/client";
+import { runHook } from "../orchestration/hook-cli";
 import { report, send, start, status, type StartOptions, type ThreadDeps } from "./commands";
 import { ThreadError } from "./registry";
 
@@ -7,6 +8,7 @@ const USAGE = [
   "       cue-thread send <thread> <prompt> [--wait]",
   "       cue-thread status [<thread>] [--project <context-address>]",
   "       cue-thread report done|blocked|waiting --note <text>",
+  "       cue-thread turn-ended <thread-id> <run-id> <report-path>",
 ].join("\n");
 
 function spawnText(cmd: string[]): string {
@@ -48,6 +50,7 @@ function parse(args: string[], valued: string[], booleans: string[]): { position
 async function main(argv: string[]): Promise<number> {
   const [command, ...rest] = argv;
   if (command === "report") return report(deps, rest);
+  if (command === "turn-ended") return runHook(rest);
   if (command === "start") {
     const parsed = parse(rest, ["--repo", "--branch", "--agent", "--model", "--prompt"], ["--wait"]);
     if (parsed && parsed.positional.length === 1) {

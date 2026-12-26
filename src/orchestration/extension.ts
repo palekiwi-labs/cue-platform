@@ -28,7 +28,7 @@ export function launchConfig(env: NodeJS.ProcessEnv = process.env): LaunchConfig
     nats: natsSettings(env),
     piPath: env.CUE_THREAD_PI || which("pi"),
     piArgs: existsSync(prompt) ? ["--append-system-prompt", prompt] : [],
-    hookCommand: [env.CUE_BUN || which("bun"), join(here, "hook-cli.ts")],
+    hookCommand: env.CUE_THREAD_HOOK ? env.CUE_THREAD_HOOK.split(" ") : [which("cue-thread"), "turn-ended"],
     env,
   }
 }

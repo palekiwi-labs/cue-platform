@@ -41,7 +41,7 @@ describe.skipIf(!enabled)("turn units under systemd", () => {
       nats: { url: server.url, domain: undefined },
       piPath: pi,
       piArgs: [],
-      hookCommand: [process.execPath, join(import.meta.dir, "hook-cli.ts")],
+      hookCommand: [process.execPath, join(import.meta.dir, "hook-main.ts")],
       env: { PATH: process.env.PATH },
     }
     ops = { orch, config }
