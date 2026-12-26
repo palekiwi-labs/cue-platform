@@ -1,0 +1,105 @@
+import { execFileSync } from "node:child_process"
+import { mkdirSync } from "node:fs"
+import type { Orchestration } from "./infra"
+import { endTurn } from "./hook"
+import { newId, startTurn, threadDir, type LaunchConfig, type SystemdRun } from "./launch"
+import { createRecord, listRecords, mutateRecord, readRecord } from "./records"
+import type { ThreadRecord, TurnEndedEvent } from "./schema"
+
+export type UnitExists = (unit: string) => boolean
+
+export const unitExists: UnitExists = (unit) => {
+  const out = execFileSync("systemctl", ["--user", "show", "--property=LoadState", "--value", unit], {
+    encoding: "utf8",
+    stdio: ["ignore", "pipe", "pipe"],
+  }).trim()
+  return out !== "not-found"
+}
+
+export type StopUnit = (unit: string) => void
+
+export const stopUnit: StopUnit = (unit) => {
+  execFileSync("systemctl", ["--user", "stop", "--no-block", unit], { stdio: ["ignore", "ignore", "pipe"] })
+}
+
+export interface ThreadOps {
+  orch: Pick<Orchestration, "kv" | "js">
+  config: LaunchConfig
+  unitExists?: UnitExists
+  stopUnit?: StopUnit
+  run?: SystemdRun
+  now?: () => number
+}
+
+/**
+ * Ends a running turn whose unit is gone without its hook having run, as
+ * outcome `vanished`. Returns the event it published, or null.
+ */
+export async function checkVanished(ops: ThreadOps, record: ThreadRecord): Promise<TurnEndedEvent | null> {
+  if (record.state !== "running" || !record.run) return null
+  if ((ops.unitExists ?? unitExists)(record.run.unit)) return null
+  return endTurn(
+    ops.orch.kv,
+    ops.orch.js,
+    record.id,
+    record.run.runId,
+    () => ({ outcome: "vanished", note: `unit ${record.run!.unit} is gone and its hook did not end the turn` }),
+    null,
+    (ops.now ?? Date.now)(),
+    2,
+  )
+}
+
+export async function createThread(
+  ops: ThreadOps,
+  params: { role: string; cwd: string; title: string; prompt: string; timeoutSec?: number },
+): Promise<{ record: ThreadRecord; runId: string }> {
+  const now = (ops.now ?? Date.now)()
+  const id = newId()
+  mkdirSync(threadDir(ops.config.root, id), { recursive: true })
+  await createRecord(ops.orch.kv, {
+    v: 1,
+    id,
+    role: params.role,
+    cwd: params.cwd,
+    title: params.title,
+    state: "idle",
+    turns: 0,
+    createdAt: now,
+    updatedAt: now,
+  })
+  return startTurn(ops.orch.kv, ops.config, id, params.prompt, { timeoutSec: params.timeoutSec, now: ops.now, run: ops.run })
+}
+
+export async function sendTurn(
+  ops: ThreadOps,
+  threadId: string,
+  prompt: string,
+  timeoutSec?: number,
+): Promise<{ record: ThreadRecord; runId: string }> {
+  const current = await readRecord(ops.orch.kv, threadId)
+  if (current) await checkVanished(ops, current.record)
+  return startTurn(ops.orch.kv, ops.config, threadId, prompt, { timeoutSec, now: ops.now, run: ops.run })
+}
+
+export async function cancelTurn(ops: ThreadOps, threadId: string): Promise<string> {
+  const now = (ops.now ?? Date.now)()
+  const marked = await mutateRecord(ops.orch.kv, threadId, (record) =>
+    record.state === "running" && record.run && !record.run.cancelRequested
+      ? { ...record, updatedAt: now, run: { ...record.run, cancelRequested: true } }
+      : null,
+  )
+  if (!marked) throw new Error(`thread ${threadId} not found`)
+  const run = marked.record.run
+  if (marked.record.state !== "running" || !run) return `thread ${threadId} is idle; nothing to cancel`
+  if (await checkVanished(ops, marked.record)) return `thread ${threadId}: unit was already gone`
+  ;(ops.stopUnit ?? stopUnit)(run.unit)
+  return `thread ${threadId}: stopping ${run.unit}; the turn-ended event will follow`
+}
+
+export async function listThreads(ops: ThreadOps, role?: string): Promise<ThreadRecord[]> {
+  const records = await listRecords(ops.orch.kv, role)
+  let changed = false
+  for (const record of records) if (await checkVanished(ops, record)) changed = true
+  return changed ? listRecords(ops.orch.kv, role) : records
+}

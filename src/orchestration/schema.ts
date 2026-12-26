@@ -1,0 +1,86 @@
+export const THREAD_BUCKET = "cue_threads"
+export const TURN_STREAM = "CUE_THREAD_TURNS"
+export const TURN_SUBJECT_ROOT = "cue.thread.v1.turn"
+
+export const OUTCOMES = [
+  "done",
+  "blocked",
+  "waiting",
+  "no_report",
+  "crashed",
+  "timed_out",
+  "cancelled",
+  "failed_to_start",
+  "vanished",
+] as const
+
+export type Outcome = (typeof OUTCOMES)[number]
+
+export interface TurnSummary {
+  runId: string
+  outcome: Outcome
+  note: string
+  endedAt: number
+}
+
+export interface ThreadRecord {
+  v: 1
+  id: string
+  role: string
+  cwd: string
+  title: string
+  state: "idle" | "running"
+  turns: number
+  createdAt: number
+  updatedAt: number
+  run?: {
+    runId: string
+    unit: string
+    startedAt: number
+    timeoutSec: number
+    cancelRequested?: boolean
+  }
+  last?: TurnSummary
+}
+
+export interface TurnEndedEvent {
+  v: 1
+  type: "turn.ended"
+  role: string
+  threadId: string
+  runId: string
+  outcome: Outcome
+  note: string
+  endedAt: number
+  evidence: { serviceResult: string; exitCode: string; exitStatus: string } | null
+}
+
+const TOKEN = /^[A-Za-z0-9_-]+$/
+
+export function isToken(value: string): boolean {
+  return TOKEN.test(value)
+}
+
+export function roleOf(project: string): string {
+  return project.replace(/[^A-Za-z0-9_-]+/g, "_")
+}
+
+export function turnSubject(role: string, threadId: string): string {
+  return `${TURN_SUBJECT_ROOT}.${role}.${threadId}`
+}
+
+export function roleSubjects(role: string): string {
+  return `${TURN_SUBJECT_ROOT}.${role}.>`
+}
+
+export function consumerName(role: string): string {
+  return `coord_${role}`
+}
+
+export function unitName(threadId: string, runId: string): string {
+  return `cue-thread-${threadId}-${runId}.service`
+}
+
+export function threadKey(threadId: string): string {
+  return threadId
+}

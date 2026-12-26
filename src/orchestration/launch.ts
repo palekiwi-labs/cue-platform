@@ -1,0 +1,137 @@
+import { execFileSync } from "node:child_process"
+import { randomBytes } from "node:crypto"
+import { mkdirSync } from "node:fs"
+import { homedir } from "node:os"
+import { join } from "node:path"
+import type { KV } from "@nats-io/kv"
+import { ENV_ALLOWLIST } from "../supervisor/launch"
+import type { NatsSettings } from "./infra"
+import { mutateRecord, ThreadConflict } from "./records"
+import { unitName, type ThreadRecord } from "./schema"
+
+export const DEFAULT_TIMEOUT_SEC = 3_600
+
+export function stateRoot(env: NodeJS.ProcessEnv = process.env): string {
+  if (env.CUE_THREAD_STATE) return env.CUE_THREAD_STATE
+  return join(env.XDG_STATE_HOME || join(homedir(), ".local", "state"), "cue-threads")
+}
+
+export function threadDir(root: string, threadId: string): string {
+  return join(root, threadId)
+}
+
+export function runDir(root: string, threadId: string, runId: string): string {
+  return join(threadDir(root, threadId), "runs", runId)
+}
+
+export function newId(): string {
+  return `${Date.now().toString(36)}${randomBytes(3).toString("hex")}`
+}
+
+export interface LaunchConfig {
+  root: string
+  nats: NatsSettings
+  piPath: string
+  piArgs: string[]
+  hookCommand: string[]
+  env: NodeJS.ProcessEnv
+}
+
+export interface TurnUnit {
+  threadId: string
+  runId: string
+  cwd: string
+  prompt: string
+  timeoutSec: number
+}
+
+export function quoteExec(arg: string): string {
+  return `"${arg.replace(/\\/g, "\\\\").replace(/"/g, '\\"').replace(/\$/g, "$$$$").replace(/%/g, "%%")}"`
+}
+
+export function turnArgv(config: LaunchConfig, turn: TurnUnit): string[] {
+  const dir = runDir(config.root, turn.threadId, turn.runId)
+  const reportPath = join(dir, "report.json")
+  const forwarded = ENV_ALLOWLIST.filter(
+    (name) => name !== "CUE_NATS_URL" && name !== "CUE_NATS_JS_DOMAIN" && config.env[name] !== undefined,
+  ).map((name) => `--setenv=${name}=${config.env[name]}`)
+  const hook = [...config.hookCommand, turn.threadId, turn.runId, reportPath].map(quoteExec).join(" ")
+  return [
+    "systemd-run",
+    "--user",
+    "--quiet",
+    "--collect",
+    "--expand-environment=no",
+    `--unit=${unitName(turn.threadId, turn.runId)}`,
+    `--working-directory=${turn.cwd}`,
+    ...forwarded,
+    `--setenv=CUE_THREAD_ID=${turn.threadId}`,
+    `--setenv=CUE_RUN_ID=${turn.runId}`,
+    `--setenv=CUE_REPORT_PATH=${reportPath}`,
+    `--setenv=CUE_NATS_URL=${config.nats.url}`,
+    `--setenv=CUE_NATS_JS_DOMAIN=${config.nats.domain ?? ""}`,
+    "--property=KillMode=control-group",
+    "--property=TimeoutStopSec=30",
+    `--property=RuntimeMaxSec=${turn.timeoutSec}`,
+    `--property=StandardOutput=file:${join(dir, "stdout.log")}`,
+    `--property=StandardError=file:${join(dir, "stderr.log")}`,
+    `--property=ExecStopPost=${hook}`,
+    config.piPath,
+    "--print",
+    "--session-dir",
+    join(threadDir(config.root, turn.threadId), "session"),
+    "--session-id",
+    turn.threadId,
+    ...config.piArgs,
+    turn.prompt,
+  ]
+}
+
+export type SystemdRun = (argv: string[]) => void
+
+export const systemdRun: SystemdRun = (argv) => {
+  execFileSync(argv[0]!, argv.slice(1), { stdio: ["ignore", "ignore", "pipe"], encoding: "utf8" })
+}
+
+export class ThreadBusy extends Error {}
+
+/**
+ * Moves the thread from idle to running by compare-and-set and starts the
+ * turn unit. A failed systemd-run puts the record back and rethrows.
+ */
+export async function startTurn(
+  kv: KV,
+  config: LaunchConfig,
+  threadId: string,
+  prompt: string,
+  options: { timeoutSec?: number; now?: () => number; run?: SystemdRun } = {},
+): Promise<{ record: ThreadRecord; runId: string }> {
+  const now = options.now ?? Date.now
+  const runId = newId()
+  const timeoutSec = options.timeoutSec ?? DEFAULT_TIMEOUT_SEC
+  const unit = unitName(threadId, runId)
+  let busy: string | undefined
+  const claimed = await mutateRecord(kv, threadId, (record) => {
+    if (record.state !== "idle") {
+      busy = record.run?.runId
+      return null
+    }
+    busy = undefined
+    return { ...record, state: "running", updatedAt: now(), run: { runId, unit, startedAt: now(), timeoutSec } }
+  })
+  if (!claimed) throw new ThreadConflict(`thread ${threadId} not found`)
+  if (busy !== undefined || claimed.record.run?.runId !== runId) {
+    throw new ThreadBusy(`thread ${threadId} is running turn ${busy ?? "?"}`)
+  }
+  mkdirSync(runDir(config.root, threadId, runId), { recursive: true })
+  try {
+    ;(options.run ?? systemdRun)(turnArgv(config, { threadId, runId, cwd: claimed.record.cwd, prompt, timeoutSec }))
+  } catch (error) {
+    await mutateRecord(kv, threadId, (record) =>
+      record.run?.runId === runId ? { ...record, state: "idle", run: undefined, updatedAt: now() } : null,
+    )
+    const stderr = (error as { stderr?: string }).stderr?.trim()
+    throw new Error(`systemd-run failed for thread ${threadId}: ${stderr || (error as Error).message}`)
+  }
+  return { record: claimed.record, runId }
+}

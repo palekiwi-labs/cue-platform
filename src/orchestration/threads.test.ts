@@ -1,0 +1,71 @@
+import { afterAll, beforeAll, describe, expect, test } from "bun:test"
+import { mkdtempSync } from "node:fs"
+import { tmpdir } from "node:os"
+import { join } from "node:path"
+import { natsServerBin, startJetStreamServer, type TestServer } from "../nats/test-server"
+import { openOrchestration, type Orchestration } from "./infra"
+import { ThreadBusy, turnArgv, type LaunchConfig } from "./launch"
+import { readRecord } from "./records"
+import { consumerOpts } from "./test-helpers"
+import { createThread, listThreads, sendTurn, type ThreadOps } from "./threads"
+import type { TurnEndedEvent } from "./schema"
+
+describe.skipIf(!natsServerBin)("thread operations", () => {
+  let server: TestServer
+  let orch: Orchestration
+  let config: LaunchConfig
+  const role = "unit"
+
+  beforeAll(async () => {
+    server = await startJetStreamServer()
+    orch = await openOrchestration({ url: server.url, domain: undefined })
+    config = {
+      root: join(mkdtempSync(join(tmpdir(), "thread-ops-")), "state"),
+      nats: { url: server.url, domain: undefined },
+      piPath: "/bin/pi",
+      piArgs: ["--append-system-prompt", "/p/thread.md"],
+      hookCommand: ["/bin/bun", "/src/hook-cli.ts"],
+      env: { PATH: "/bin", SECRET: "no" },
+    }
+  })
+
+  afterAll(async () => {
+    await orch?.close()
+    await server?.stop()
+  })
+
+  test("a failed systemd-run sets the record back to idle and rethrows", async () => {
+    const ops: ThreadOps = { orch, config, run: () => { throw Object.assign(new Error("x"), { stderr: "boom" }) } }
+    await expect(createThread(ops, { role, cwd: "/tmp", title: "t", prompt: "p" })).rejects.toThrow("boom")
+  })
+
+  test("a running thread refuses a second turn", async () => {
+    const ops: ThreadOps = { orch, config, run: () => {}, unitExists: () => true }
+    const { record } = await createThread(ops, { role, cwd: "/tmp", title: "t", prompt: "p" })
+    await expect(sendTurn(ops, record.id, "again")).rejects.toBeInstanceOf(ThreadBusy)
+  })
+
+  test("lazy check ends a running record whose unit vanished, once", async () => {
+    const ops: ThreadOps = { orch, config, run: () => {}, unitExists: () => false }
+    const { record, runId } = await createThread(ops, { role: "lazy", cwd: "/tmp", title: "t", prompt: "p" })
+    const listed = await listThreads(ops, "lazy")
+    expect(listed[0]!.state).toBe("idle")
+    expect(listed[0]!.last?.outcome).toBe("vanished")
+    await listThreads(ops, "lazy")
+    const consumer = await consumerOpts(orch, "lazy", record.id)
+    const msg = await consumer.next({ expires: 2_000 })
+    expect(msg!.json<TurnEndedEvent>().runId).toBe(runId)
+    expect(await consumer.next({ expires: 1_000 })).toBeNull()
+    expect((await readRecord(orch.kv, record.id))!.record.turns).toBe(1)
+  })
+
+  test("argv forwards only allowlisted env and quotes the hook", () => {
+    const argv = turnArgv(config, { threadId: "t1", runId: "r1", cwd: "/w", prompt: "go $HOME", timeoutSec: 5 })
+    expect(argv).toContain("--setenv=PATH=/bin")
+    expect(argv.some((a) => a.includes("SECRET"))).toBe(false)
+    expect(argv).toContain("--setenv=CUE_NATS_JS_DOMAIN=")
+    expect(argv.find((a) => a.startsWith("--property=ExecStopPost="))).toContain('"/bin/bun" "/src/hook-cli.ts" "t1" "r1"')
+    expect(argv.at(-1)).toBe("go $HOME")
+    expect(argv).toContain("--session-id")
+  })
+})
