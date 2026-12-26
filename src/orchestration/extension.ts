@@ -1,0 +1,168 @@
+import { execFileSync } from "node:child_process"
+import { existsSync } from "node:fs"
+import { dirname, join } from "node:path"
+import { fileURLToPath } from "node:url"
+import type { ExtensionAPI, ExtensionContext } from "@earendil-works/pi-coding-agent"
+import { Type } from "typebox"
+import { currentProject } from "../pi/lib/session-project"
+import { currentWorkdir } from "../pi/lib/session-workdir"
+import { formatEvents, formatSummary, RoleFollower } from "./coordinator"
+import { natsSettings, openOrchestration, type Orchestration } from "./infra"
+import { stateRoot, type LaunchConfig } from "./launch"
+import { listRecords } from "./records"
+import { roleOf, type ThreadRecord, type TurnEndedEvent } from "./schema"
+import { cancelTurn, createThread, listThreads, sendTurn, type ThreadOps } from "./threads"
+
+export const THREAD_EVENTS_TYPE = "cue-thread-events"
+
+const here = dirname(fileURLToPath(import.meta.url))
+
+function which(name: string): string {
+  return execFileSync("sh", ["-c", `command -v ${name}`], { encoding: "utf8" }).trim()
+}
+
+export function launchConfig(env: NodeJS.ProcessEnv = process.env): LaunchConfig {
+  const prompt = join(here, "..", "..", "nix", "agents", "thread.md")
+  return {
+    root: stateRoot(env),
+    nats: natsSettings(env),
+    piPath: env.CUE_THREAD_PI || which("pi"),
+    piArgs: existsSync(prompt) ? ["--append-system-prompt", prompt] : [],
+    hookCommand: [env.CUE_BUN || which("bun"), join(here, "hook-cli.ts")],
+    env,
+  }
+}
+
+function roleFor(ctx: ExtensionContext): string | undefined {
+  if (process.env.CUE_COORDINATOR_ROLE) return process.env.CUE_COORDINATOR_ROLE
+  const project = currentProject(ctx.sessionManager.getBranch())
+  return project ? roleOf(project) : undefined
+}
+
+function describe(r: ThreadRecord): string {
+  const head = `${r.id}  ${r.state}  turns ${r.turns}  ${r.title}`
+  const last = r.last ? `\n  last: ${r.last.outcome}${r.last.note ? `: ${r.last.note}` : ""}` : ""
+  return `${head}\n  cwd: ${r.cwd}${last}`
+}
+
+export function registerThreadOrchestration(pi: ExtensionAPI): void {
+  let orch: Orchestration | undefined
+  let opening: Promise<Orchestration> | undefined
+  let follower: RoleFollower | undefined
+  let titles = new Map<string, string>()
+
+  const open = async (): Promise<Orchestration> => {
+    if (orch) return orch
+    opening ??= openOrchestration(natsSettings(), "pi coordinator").then((o) => (orch = o)).finally(() => (opening = undefined))
+    return opening
+  }
+
+  const ops = async (): Promise<ThreadOps> => ({ orch: await open(), config: launchConfig() })
+
+  const deliver = async (events: TurnEndedEvent[]) => {
+    const o = await open()
+    for (const r of await listRecords(o.kv)) titles.set(r.id, r.title)
+    pi.sendMessage(
+      { customType: THREAD_EVENTS_TYPE, content: formatEvents(events, titles), display: true, details: { events } },
+      { triggerTurn: true, deliverAs: "followUp" },
+    )
+  }
+
+  const follow = async (ctx: ExtensionContext): Promise<string> => {
+    const role = roleFor(ctx)
+    if (!role) throw new Error("this session is not a coordinator: it has no project")
+    if (follower?.role === role) return role
+    await follower?.stop()
+    const o = await open()
+    follower = new RoleFollower(o, role, deliver)
+    await follower.start()
+    return role
+  }
+
+  pi.on("session_start", async (event, ctx) => {
+    if (!roleFor(ctx)) return
+    try {
+      const role = await follow(ctx)
+      if (event.reason !== "startup" && event.reason !== "new" && event.reason !== "resume") return
+      const summary = formatSummary(await listThreads(await ops(), role))
+      if (summary) pi.sendMessage({ customType: THREAD_EVENTS_TYPE, content: summary, display: true }, { deliverAs: "nextTurn" })
+    } catch (error) {
+      if (ctx.hasUI) ctx.ui.notify(`thread orchestration: ${(error as Error).message}`, "warning")
+    }
+  })
+
+  pi.on("before_agent_start", async (_event, ctx) => {
+    if (!roleFor(ctx) || follower?.role === roleFor(ctx)) return
+    await follow(ctx).catch(() => undefined)
+  })
+
+  pi.on("session_shutdown", async () => {
+    await follower?.stop()
+    follower = undefined
+    await orch?.close().catch(() => undefined)
+    orch = undefined
+  })
+
+  const text = (t: string) => ({ content: [{ type: "text" as const, text: t }], details: {} })
+
+  pi.registerTool({
+    name: "thread_start",
+    label: "thread start",
+    description:
+      "Start a thread: a persistent headless pi session working in a directory, " +
+      "running its first turn now as a systemd unit. When the turn ends, this " +
+      "session receives a message with the outcome; do not poll.",
+    parameters: Type.Object({
+      title: Type.String({ description: "Short title of the thread's work." }),
+      prompt: Type.String({ description: "First message; self-contained: goal, task address, what to report." }),
+      cwd: Type.Optional(Type.String({ description: "Working directory. Default: the session's workdir." })),
+      timeoutSec: Type.Optional(Type.Number({ description: "Runtime limit of the turn. Default 3600." })),
+    }),
+    async execute(_id, args, _signal, _update, ctx) {
+      const role = await follow(ctx)
+      const cwd = args.cwd ?? currentWorkdir(ctx)
+      const { record, runId } = await createThread(await ops(), { role, cwd, title: args.title, prompt: args.prompt, timeoutSec: args.timeoutSec })
+      titles.set(record.id, record.title)
+      return text(`Thread ${record.id} started (run ${runId}) in ${cwd}.`)
+    },
+  })
+
+  pi.registerTool({
+    name: "thread_send",
+    label: "thread send",
+    description: "Run the next turn of an idle thread with a message: an answer, a correction or the next step.",
+    parameters: Type.Object({
+      thread: Type.String({ description: "Thread id." }),
+      prompt: Type.String({ description: "Message for the next turn." }),
+      timeoutSec: Type.Optional(Type.Number({ description: "Runtime limit of the turn. Default 3600." })),
+    }),
+    async execute(_id, args, _signal, _update, ctx) {
+      await follow(ctx)
+      const { runId } = await sendTurn(await ops(), args.thread, args.prompt, args.timeoutSec)
+      return text(`Thread ${args.thread}: turn ${runId} started.`)
+    },
+  })
+
+  pi.registerTool({
+    name: "thread_cancel",
+    label: "thread cancel",
+    description: "Stop the running turn of a thread. A turn-ended message with outcome cancelled follows.",
+    parameters: Type.Object({ thread: Type.String({ description: "Thread id." }) }),
+    async execute(_id, args) {
+      return text(await cancelTurn(await ops(), args.thread))
+    },
+  })
+
+  pi.registerTool({
+    name: "thread_list",
+    label: "thread list",
+    description: "List this coordinator's threads with state and last outcome.",
+    parameters: Type.Object({}),
+    async execute(_id, _args, _signal, _update, ctx) {
+      const role = roleFor(ctx)
+      if (!role) return text("This session is not a coordinator: it has no project.")
+      const records = await listThreads(await ops(), role)
+      return text(records.length ? records.map(describe).join("\n") : "No threads.")
+    },
+  })
+}
