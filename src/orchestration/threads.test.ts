@@ -7,7 +7,7 @@ import { endTurn } from "./hook"
 import { openOrchestration, type Orchestration } from "./infra"
 import { ThreadBusy, turnArgv, type LaunchConfig } from "./launch"
 import { readRecord } from "./records"
-import { consumerOpts } from "./test-helpers"
+import { turnConsumer } from "./test-helpers"
 import { createThread, listThreads, sendTurn, type ThreadOps } from "./threads"
 import type { TurnEndedEvent } from "./schema"
 
@@ -53,7 +53,7 @@ describe.skipIf(!natsServerBin)("thread operations", () => {
     expect(listed[0]!.state).toBe("idle")
     expect(listed[0]!.last?.outcome).toBe("vanished")
     await listThreads(ops, "lazy")
-    const consumer = await consumerOpts(orch, "lazy", record.id)
+    const consumer = await turnConsumer(orch, "lazy", record.id)
     const msg = await consumer.next({ expires: 2_000 })
     expect(msg!.json<TurnEndedEvent>().runId).toBe(runId)
     expect(await consumer.next({ expires: 1_000 })).toBeNull()

@@ -30,8 +30,9 @@ export type Deliver = (events: TurnEndedEvent[]) => Promise<void> | void
 
 /**
  * Follows the role's durable consumer. Events arriving within the debounce
- * window are delivered together, a batch waiting at most four windows; their messages are acked once delivery
- * returns. Messages whose delivery failed, or that were still pending at
+ * window are delivered together; a batch waits at most
+ * MAX_BATCH_DELAY_FACTOR windows. Their messages are acked once
+ * delivery returns. Messages whose delivery failed, or that were still pending at
  * stop, are nak'ed so a successor receives them.
  */
 export class RoleFollower {
@@ -48,6 +49,7 @@ export class RoleFollower {
     private readonly orch: Pick<Orchestration, "nc" | "js" | "settings">,
     readonly role: string,
     private readonly deliver: Deliver,
+    // Long enough to gather threads ending in the same few seconds into one coordinator turn.
     private readonly debounceMs = 1_500,
   ) {}
 
@@ -143,6 +145,7 @@ export function formatSummary(records: ThreadRecord[], now = Date.now()): string
   const lines = [`Threads of this coordinator still running (${active.length}):`]
   for (const r of active) {
     const mins = r.run ? Math.round((now - r.run.startedAt) / 60_000) : 0
+    // turns counts finished turns; the running one is the next.
     lines.push(`- ${r.id} (${r.title}): running ${mins} min, turn ${r.turns + 1}`)
   }
   return lines.join("\n")

@@ -2,7 +2,7 @@ import { afterAll, beforeAll, describe, expect, test } from "bun:test"
 import { chmodSync, mkdtempSync, writeFileSync } from "node:fs"
 import { tmpdir } from "node:os"
 import { join } from "node:path"
-import { consumerOpts } from "./test-helpers"
+import { turnConsumer } from "./test-helpers"
 import { natsServerBin, startJetStreamServer, waitFor, type TestServer } from "../nats/test-server"
 import { openOrchestration, type Orchestration } from "./infra"
 import type { LaunchConfig } from "./launch"
@@ -53,7 +53,7 @@ describe.skipIf(!enabled)("turn units under systemd", () => {
   })
 
   async function ended(threadId: string, index = 0): Promise<TurnEndedEvent> {
-    const consumer = await consumerOpts(orch, role, threadId)
+    const consumer = await turnConsumer(orch, role, threadId)
     for (let i = 0; ; i++) {
       const msg = await consumer.next({ expires: 20_000 })
       if (!msg) throw new Error("no turn-ended event")

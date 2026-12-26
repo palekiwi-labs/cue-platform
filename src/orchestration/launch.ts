@@ -6,7 +6,7 @@ import { join } from "node:path"
 import type { KV } from "@nats-io/kv"
 import { ENV_ALLOWLIST } from "../supervisor/launch"
 import type { NatsSettings } from "./infra"
-import { mutateRecord, ThreadConflict } from "./records"
+import { mutateRecord } from "./records"
 import { unitName, type ThreadRecord } from "./schema"
 
 export const DEFAULT_TIMEOUT_SEC = 3_600
@@ -45,7 +45,11 @@ export interface TurnUnit {
   timeoutSec: number
 }
 
-/** Quotes one argument for an Exec line: systemd splits on spaces and expands `$` and `%` specifiers. */
+/**
+ * Quotes one argument for an Exec line: systemd splits on spaces and expands
+ * `$` and `%` specifiers, so both are doubled. In a replacement string `$$`
+ * is one literal `$`, hence `$$$$` for `$$`.
+ */
 export function quoteExec(arg: string): string {
   return `"${arg.replace(/\\/g, "\\\\").replace(/"/g, '\\"').replace(/\$/g, "$$$$").replace(/%/g, "%%")}"`
 }
@@ -97,6 +101,11 @@ export const systemdRun: SystemdRun = (argv) => {
 }
 
 export class ThreadBusy extends Error {}
+export class ThreadNotFound extends Error {}
+
+function timeoutOk(value: number): boolean {
+  return Number.isInteger(value) && value > 0
+}
 
 /**
  * Moves the thread from idle to running by compare-and-set and starts the
@@ -113,12 +122,14 @@ export async function startTurn(
   const runId = newId()
   const timeoutSec = options.timeoutSec ?? DEFAULT_TIMEOUT_SEC
   const unit = unitName(threadId, runId)
+  if (!timeoutOk(timeoutSec)) throw new Error(`timeoutSec must be a positive integer, got ${timeoutSec}`)
   const claimed = await mutateRecord(kv, threadId, (record) =>
     record.state === "idle"
       ? { ...record, state: "running", updatedAt: now(), run: { runId, unit, startedAt: now(), timeoutSec } }
       : null,
   )
-  if (!claimed) throw new ThreadConflict(`thread ${threadId} not found`)
+  if (!claimed) throw new ThreadNotFound(`thread ${threadId} not found`)
+  // mutateRecord returns the record unchanged when it was not idle, so another run id means busy.
   if (claimed.record.run?.runId !== runId) {
     throw new ThreadBusy(`thread ${threadId} is running turn ${claimed.record.run?.runId ?? "?"}`)
   }

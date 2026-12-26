@@ -10,15 +10,19 @@ import { formatEvents, formatSummary, RoleFollower } from "./coordinator"
 import { natsSettings, openOrchestration, type Orchestration } from "./infra"
 import { stateRoot, type LaunchConfig } from "./launch"
 import { listRecords } from "./records"
-import { roleOf, type ThreadRecord, type TurnEndedEvent } from "./schema"
-import { cancelTurn, createThread, listThreads, sendTurn, type ThreadOps } from "./threads"
+import { sanitizeRole, type ThreadRecord, type TurnEndedEvent } from "./schema"
+import { cancelTurn, createThread, listThreads, sendTurn, type ThreadOps, type ThreadReadOps } from "./threads"
 
 export const THREAD_EVENTS_TYPE = "cue-thread-events"
 
 const here = dirname(fileURLToPath(import.meta.url))
 
 function which(name: string): string {
-  return execFileSync("sh", ["-c", `command -v ${name}`], { encoding: "utf8" }).trim()
+  try {
+    return execFileSync("sh", ["-c", `command -v ${name}`], { encoding: "utf8" }).trim()
+  } catch {
+    throw new Error(`${name} is not on PATH; thread turns need it`)
+  }
 }
 
 export function launchConfig(env: NodeJS.ProcessEnv = process.env): LaunchConfig {
@@ -34,9 +38,9 @@ export function launchConfig(env: NodeJS.ProcessEnv = process.env): LaunchConfig
 }
 
 function roleFor(ctx: ExtensionContext): string | undefined {
-  if (process.env.CUE_COORDINATOR_ROLE) return roleOf(process.env.CUE_COORDINATOR_ROLE)
+  if (process.env.CUE_COORDINATOR_ROLE) return sanitizeRole(process.env.CUE_COORDINATOR_ROLE)
   const project = currentProject(ctx.sessionManager.getBranch())
-  return project ? roleOf(project) : undefined
+  return project ? sanitizeRole(project) : undefined
 }
 
 function formatThread(r: ThreadRecord): string {
@@ -49,6 +53,7 @@ export function registerThreadOrchestration(pi: ExtensionAPI): void {
   let orch: Orchestration | undefined
   let opening: Promise<Orchestration> | undefined
   let follower: RoleFollower | undefined
+  let following: Promise<string> | undefined
   let titles = new Map<string, string>()
 
   const open = async (): Promise<Orchestration> => {
@@ -58,6 +63,7 @@ export function registerThreadOrchestration(pi: ExtensionAPI): void {
   }
 
   const ops = async (): Promise<ThreadOps> => ({ orch: await open(), config: launchConfig() })
+  const readOps = async (): Promise<ThreadReadOps> => ({ orch: await open() })
 
   const deliver = async (events: TurnEndedEvent[]) => {
     const o = await open()
@@ -68,15 +74,21 @@ export function registerThreadOrchestration(pi: ExtensionAPI): void {
     )
   }
 
+  const bind = async (role: string): Promise<string> => {
+    await follower?.stop()
+    follower = undefined
+    const next = new RoleFollower(await open(), role, deliver)
+    await next.start()
+    follower = next
+    return role
+  }
+
   const follow = async (ctx: ExtensionContext): Promise<string> => {
     const role = roleFor(ctx)
     if (!role) throw new Error("this session is not a coordinator: it has no project")
     if (follower?.role === role) return role
-    await follower?.stop()
-    const o = await open()
-    follower = new RoleFollower(o, role, deliver)
-    await follower.start()
-    return role
+    following ??= bind(role).finally(() => (following = undefined))
+    return following
   }
 
   pi.on("session_start", async (event, ctx) => {
@@ -84,7 +96,7 @@ export function registerThreadOrchestration(pi: ExtensionAPI): void {
     try {
       const role = await follow(ctx)
       if (event.reason !== "startup" && event.reason !== "new" && event.reason !== "resume") return
-      const summary = formatSummary(await listThreads(await ops(), role))
+      const summary = formatSummary(await listThreads(await readOps(), role))
       if (summary) pi.sendMessage({ customType: THREAD_EVENTS_TYPE, content: summary, display: true }, { deliverAs: "nextTurn" })
     } catch (error) {
       if (ctx.hasUI) ctx.ui.notify(`thread orchestration: ${(error as Error).message}`, "warning")
@@ -103,7 +115,7 @@ export function registerThreadOrchestration(pi: ExtensionAPI): void {
     orch = undefined
   })
 
-  const text = (t: string) => ({ content: [{ type: "text" as const, text: t }], details: {} })
+  const textResult = (t: string) => ({ content: [{ type: "text" as const, text: t }], details: {} })
 
   pi.registerTool({
     name: "thread_start",
@@ -116,14 +128,14 @@ export function registerThreadOrchestration(pi: ExtensionAPI): void {
       title: Type.String({ description: "Short title of the thread's work." }),
       prompt: Type.String({ description: "First message; self-contained: goal, task address, what to report." }),
       cwd: Type.Optional(Type.String({ description: "Working directory. Default: the session's workdir." })),
-      timeoutSec: Type.Optional(Type.Number({ description: "Runtime limit of the turn. Default 3600." })),
+      timeoutSec: Type.Optional(Type.Integer({ minimum: 1, description: "Runtime limit of the turn. Default 3600." })),
     }),
     async execute(_id, args, _signal, _update, ctx) {
       const role = await follow(ctx)
       const cwd = args.cwd ?? currentWorkdir(ctx)
       const { record, runId } = await createThread(await ops(), { role, cwd, title: args.title, prompt: args.prompt, timeoutSec: args.timeoutSec })
       titles.set(record.id, record.title)
-      return text(`Thread ${record.id} started (run ${runId}) in ${cwd}.`)
+      return textResult(`Thread ${record.id} started (run ${runId}) in ${cwd}.`)
     },
   })
 
@@ -134,12 +146,12 @@ export function registerThreadOrchestration(pi: ExtensionAPI): void {
     parameters: Type.Object({
       thread: Type.String({ description: "Thread id." }),
       prompt: Type.String({ description: "Message for the next turn." }),
-      timeoutSec: Type.Optional(Type.Number({ description: "Runtime limit of the turn. Default 3600." })),
+      timeoutSec: Type.Optional(Type.Integer({ minimum: 1, description: "Runtime limit of the turn. Default 3600." })),
     }),
     async execute(_id, args, _signal, _update, ctx) {
       await follow(ctx)
       const { runId } = await sendTurn(await ops(), args.thread, args.prompt, args.timeoutSec)
-      return text(`Thread ${args.thread}: turn ${runId} started.`)
+      return textResult(`Thread ${args.thread}: turn ${runId} started.`)
     },
   })
 
@@ -149,7 +161,7 @@ export function registerThreadOrchestration(pi: ExtensionAPI): void {
     description: "Stop the running turn of a thread. A turn-ended message with outcome cancelled follows.",
     parameters: Type.Object({ thread: Type.String({ description: "Thread id." }) }),
     async execute(_id, args) {
-      return text(await cancelTurn(await ops(), args.thread))
+      return textResult(await cancelTurn(await readOps(), args.thread))
     },
   })
 
@@ -160,9 +172,9 @@ export function registerThreadOrchestration(pi: ExtensionAPI): void {
     parameters: Type.Object({}),
     async execute(_id, _args, _signal, _update, ctx) {
       const role = roleFor(ctx)
-      if (!role) return text("This session is not a coordinator: it has no project.")
-      const records = await listThreads(await ops(), role)
-      return text(records.length ? records.map(formatThread).join("\n") : "No threads.")
+      if (!role) return textResult("This session is not a coordinator: it has no project.")
+      const records = await listThreads(await readOps(), role)
+      return textResult(records.length ? records.map(formatThread).join("\n") : "No threads.")
     },
   })
 }

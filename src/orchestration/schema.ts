@@ -61,7 +61,7 @@ export function isToken(value: string): boolean {
   return TOKEN.test(value)
 }
 
-export function roleOf(project: string): string {
+export function sanitizeRole(project: string): string {
   return project.replace(/[^A-Za-z0-9_-]+/g, "_")
 }
 

@@ -52,12 +52,14 @@ export async function endTurn(
 ): Promise<TurnEndedEvent | null> {
   const now = options.now ?? Date.now()
   const attempts = options.attempts ?? 5
+  let derived: { outcome: Outcome; note: string } | undefined
   for (let i = 0; ; i++) {
     const current = await readRecord(kv, threadId)
     if (!current) return null
     const { record, revision } = current
     if (record.state !== "running" || record.run?.runId !== runId) return null
-    const { outcome, note } = options.derive(record)
+    derived ??= options.derive(record)
+    const { outcome, note } = derived
     const event: TurnEndedEvent = {
       v: 1, type: "turn.ended", role: record.role, threadId, runId, outcome, note, endedAt: now, evidence: options.evidence,
     }

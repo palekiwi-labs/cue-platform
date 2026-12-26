@@ -8,11 +8,17 @@ import type { ThreadRecord, TurnEndedEvent } from "./schema"
 
 export type UnitExists = (unit: string) => boolean
 
+/** True unless systemd reports the unit unknown; an unreadable state counts as present. */
 export const unitExists: UnitExists = (unit) => {
-  const out = execFileSync("systemctl", ["--user", "show", "--property=LoadState", "--value", unit], {
+  let out: string
+  try {
+    out = execFileSync("systemctl", ["--user", "show", "--property=LoadState", "--value", unit], {
     encoding: "utf8",
     stdio: ["ignore", "pipe", "pipe"],
-  }).trim()
+    }).trim()
+  } catch {
+    return true
+  }
   return out !== "not-found"
 }
 
@@ -22,20 +28,23 @@ export const stopUnit: StopUnit = (unit) => {
   execFileSync("systemctl", ["--user", "stop", "--no-block", unit], { stdio: ["ignore", "ignore", "pipe"] })
 }
 
-export interface ThreadOps {
+export interface ThreadReadOps {
   orch: Pick<Orchestration, "kv" | "js">
-  config: LaunchConfig
   unitExists?: UnitExists
   stopUnit?: StopUnit
-  run?: SystemdRun
   now?: () => number
+}
+
+export interface ThreadOps extends ThreadReadOps {
+  config: LaunchConfig
+  run?: SystemdRun
 }
 
 /**
  * Ends a running turn whose unit is gone without its hook having run, as
  * outcome `vanished`. Returns the event it published, or null.
  */
-export async function endIfVanished(ops: ThreadOps, record: ThreadRecord): Promise<TurnEndedEvent | null> {
+export async function endIfVanished(ops: ThreadReadOps, record: ThreadRecord): Promise<TurnEndedEvent | null> {
   if (record.state !== "running" || !record.run) return null
   if ((ops.unitExists ?? unitExists)(record.run.unit)) return null
   const unit = record.run.unit
@@ -79,7 +88,7 @@ export async function sendTurn(
   return startTurn(ops.orch.kv, ops.config, threadId, prompt, { timeoutSec, now: ops.now, run: ops.run })
 }
 
-export async function cancelTurn(ops: ThreadOps, threadId: string): Promise<string> {
+export async function cancelTurn(ops: ThreadReadOps, threadId: string): Promise<string> {
   const now = (ops.now ?? Date.now)()
   const marked = await mutateRecord(ops.orch.kv, threadId, (record) =>
     record.state === "running" && record.run && !record.run.cancelRequested
@@ -94,7 +103,7 @@ export async function cancelTurn(ops: ThreadOps, threadId: string): Promise<stri
   return `thread ${threadId}: stopping ${run.unit}; the turn-ended event will follow`
 }
 
-export async function listThreads(ops: ThreadOps, role?: string): Promise<ThreadRecord[]> {
+export async function listThreads(ops: ThreadReadOps, role?: string): Promise<ThreadRecord[]> {
   const records = await listRecords(ops.orch.kv, role)
   let changed = false
   for (const record of records) if (await endIfVanished(ops, record)) changed = true
