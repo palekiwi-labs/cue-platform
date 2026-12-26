@@ -61,7 +61,16 @@ export async function endTurn(
     derived ??= options.derive(record)
     const { outcome, note } = derived
     const event: TurnEndedEvent = {
-      v: 1, type: "turn.ended", role: record.role, threadId, runId, session: record.session, outcome, note, endedAt: now, evidence: options.evidence,
+      v: 1,
+      type: "turn.ended",
+      role: record.role,
+      threadId,
+      runId,
+      session: record.session,
+      outcome,
+      note,
+      endedAt: now,
+      evidence: options.evidence,
     }
     await publishWithRetry(js, event, options.publishAttempts)
     try {

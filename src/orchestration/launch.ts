@@ -148,6 +148,7 @@ export async function startTurn(
     const argv = turnArgv(config, { threadId, runId, session: claimed.record.session, cwd: claimed.record.cwd, prompt, timeoutSec })
     ;(options.launchUnit ?? systemdRun)(argv, config.env)
   } catch (error) {
+    // The claim already counted a fresh session; undo it so the next turn resumes the old one.
     const session = claimed.record.session
     await mutateRecord(kv, threadId, (record) =>
       record.run?.runId === runId

@@ -10,6 +10,7 @@ import { readRecord } from "./records"
 import { createThread, cancelTurn, listThreads, sendTurn, type ThreadOps } from "./threads"
 import type { TurnEndedEvent } from "./schema"
 
+// The prompt is the task prompt with the test's word appended, so cases match on the suffix.
 const FAKE_PI = `#!/bin/sh
 for last; do :; done
 case "$last" in
@@ -100,6 +101,7 @@ describe.skipIf(!enabled)("turn units under systemd", () => {
   test("send runs the next turn in the same session", async () => {
     const id = await run("waiting")
     expect((await ended(id)).outcome).toBe("waiting")
+    // The hook publishes before it sets the record idle.
     await waitFor(async () => (await readRecord(orch.kv, id))!.record.state === "idle", 5_000)
     await sendTurn(ops, id, "done")
     expect((await ended(id, 1)).outcome).toBe("done")
@@ -109,6 +111,7 @@ describe.skipIf(!enabled)("turn units under systemd", () => {
   test("a fresh send runs the next turn in a new session", async () => {
     const id = await run("waiting")
     expect((await ended(id)).outcome).toBe("waiting")
+    // The hook publishes before it sets the record idle.
     await waitFor(async () => (await readRecord(orch.kv, id))!.record.state === "idle", 5_000)
     await sendTurn(ops, id, "done", { fresh: true })
     const event = await ended(id, 1)

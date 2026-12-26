@@ -97,6 +97,7 @@ export function taskContext(task: string): string {
   return task.split("/").slice(0, 3).join("/")
 }
 
+/** Derives the thread id from the task alone, so the bucket holds one thread per task across coordinators. */
 export function threadIdFor(task: string): string {
   return createHash("sha256").update(task).digest("hex").slice(0, 16)
 }

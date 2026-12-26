@@ -98,6 +98,7 @@ describe.skipIf(!natsServerBin)("thread operations", () => {
     const prompts: string[] = []
     const ops: ThreadOps = { orch, config, launchUnit: (argv) => { prompts.push(argv.at(-1)!) }, unitExists: () => true }
     const task = uniqueTask()
+    // A trailing slash still resolves to the worktree root.
     const { record } = await createThread(ops, { role: "fields", task, worktree: `${worktree}/`, prompt: "extra" })
     expect(record).toMatchObject({ v: 2, task, cwd: worktree, branch: "feature/x", session: 1, role: "fields" })
     expect(prompts[0]).toContain(`Your task is ${task}`)
@@ -114,6 +115,13 @@ describe.skipIf(!natsServerBin)("thread operations", () => {
     await expect(again).rejects.toBeInstanceOf(TaskHasThread)
     await expect(createThread(ops, { role: "dup", task, worktree })).rejects.toThrow(record.id)
     expect(await listThreads({ orch }, "dup")).toHaveLength(1)
+    await expect(createThread(ops, { role: "other", task, worktree })).rejects.toThrow("coordinator dup")
+  })
+
+  test("records of an older schema are ignored", async () => {
+    await orch.kv.put("oldthread", JSON.stringify({ v: 1, id: "oldthread", role: "old", cwd: "/tmp", title: "t" }))
+    expect(await readRecord(orch.kv, "oldthread")).toBeNull()
+    expect(await listThreads({ orch }, "old")).toEqual([])
   })
 
   test("a task can start again after its first start failed", async () => {

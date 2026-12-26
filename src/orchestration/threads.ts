@@ -103,8 +103,11 @@ export async function createThread(
   } catch (error) {
     if (!(error instanceof ThreadConflict)) throw error
     const existing = (await readRecord(ops.orch.kv, record.id))?.record
-    const where = existing ? ` (${existing.state}, branch ${existing.branch}, ${existing.cwd})` : ""
-    throw new TaskHasThread(`task ${params.task} already has thread ${record.id}${where}; use thread_send`)
+    if (!existing) throw error
+    throw new TaskHasThread(
+      `task ${params.task} already has thread ${record.id} ` +
+        `(coordinator ${existing.role}, ${existing.state}, branch ${existing.branch}, ${existing.cwd}); use thread_send`,
+    )
   }
   try {
     mkdirSync(threadDir(ops.config.root, record.id), { recursive: true })
