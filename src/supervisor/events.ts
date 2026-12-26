@@ -19,10 +19,10 @@ interface BatchRecord {
   runIds: string[];
 }
 
-export type PublishFailure = (subject: string, error: Error) => void;
+export type PublishFailure = (target: string, error: Error) => void;
 
-const logFailure: PublishFailure = (subject, error) => {
-  console.error(JSON.stringify({ publish: "failed", subject, error: error.message }));
+const logFailure: PublishFailure = (target, error) => {
+  console.error(JSON.stringify({ publish: "failed", target, error: error.message }));
 };
 
 export async function ensureEventStream(nc: NatsConnection, domain?: string): Promise<void> {
@@ -86,27 +86,28 @@ function readSafely<T>(path: string, onFailure: PublishFailure): T | null {
 /**
  * Publishes run.finished for every run with a result and batch.finished for
  * every batch whose runs all have one, skipping those already marked.
+ * Returns the number of failed publishes; unreadable files are only reported.
  */
 export async function publishFinished(root: string, js: JetStreamClient, onFailure: PublishFailure = logFailure): Promise<number> {
   let failures = 0;
-  const fail: PublishFailure = (subject, error) => { failures++; onFailure(subject, error); };
+  const failPublish: PublishFailure = (subject, error) => { failures++; onFailure(subject, error); };
   const runs = runsDir(root);
   const batches = batchesDir(root);
   const batchRecords = new Map<string, BatchRecord>();
   for (const file of existsSync(batches) ? readdirSync(batches) : []) {
     if (!file.endsWith(".json")) continue;
-    const batch = readSafely<BatchRecord>(join(batches, file), fail);
+    const batch = readSafely<BatchRecord>(join(batches, file), onFailure);
     if (batch !== null && Array.isArray(batch.runIds)) batchRecords.set(batch.batchId, batch);
   }
   const outcomes = new Map<string, RunOutcomeKind>();
   for (const runId of existsSync(runs) ? readdirSync(runs) : []) {
     const runDir = join(runs, runId);
-    const result = readSafely<RunResult>(join(runDir, "result.json"), fail);
+    const result = readSafely<RunResult>(join(runDir, "result.json"), onFailure);
     if (result === null) continue;
     // Batches need the outcomes of runs that were already published.
     outcomes.set(runId, result.outcome);
     if (existsSync(join(runDir, RUN_MARKER))) continue;
-    const record = readSafely<RunRecord>(join(runDir, "run.json"), fail);
+    const record = readSafely<RunRecord>(join(runDir, "run.json"), onFailure);
     const note = result.report?.note ?? "";
     await publishOnce(js, `${EVENT_PREFIX}.run.${runId}.finished`, runId, {
       v: 1,
@@ -119,7 +120,7 @@ export async function publishFinished(root: string, js: JetStreamClient, onFailu
         ? { status: result.report.status, note: note.slice(0, NOTE_LIMIT), truncated: note.length > NOTE_LIMIT }
         : null,
       reportPath: sessionReportPath(runDir, record),
-    }, join(runDir, RUN_MARKER), fail);
+    }, join(runDir, RUN_MARKER), failPublish);
   }
 
   for (const [batchId, batch] of batchRecords) {
@@ -138,9 +139,9 @@ export async function publishFinished(root: string, js: JetStreamClient, onFailu
       counts,
       runs: batch.runIds.map((runId) => {
         const runDir = join(runs, runId);
-        return { runId, outcome: outcomes.get(runId)!, reportPath: sessionReportPath(runDir, readSafely<RunRecord>(join(runDir, "run.json"), fail)) };
+        return { runId, outcome: outcomes.get(runId)!, reportPath: sessionReportPath(runDir, readSafely<RunRecord>(join(runDir, "run.json"), onFailure)) };
       }),
-    }, marker, fail);
+    }, marker, failPublish);
   }
   return failures;
 }

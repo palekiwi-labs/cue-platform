@@ -160,7 +160,7 @@ test.skipIf(!natsServerBin)("a corrupt file does not block other events", async 
   const nc = await connectTo(port);
   await ensureEventStream(nc);
   const failures: string[] = [];
-  expect(await publishFinished(root, jetstream(nc), (subject) => failures.push(subject))).toBe(2);
+  expect(await publishFinished(root, jetstream(nc), (target) => failures.push(target))).toBe(0);
   expect(failures.length).toBe(2);
   expect(existsSync(join(runsDir(root), "b3-thread-1", "published.json"))).toBe(true);
   expect(existsSync(join(batchesDir(root), "b3.published"))).toBe(true);

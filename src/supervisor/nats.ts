@@ -55,7 +55,7 @@ export async function serveNats(env: LaunchEnvironment, signal: AbortSignal): Pr
           await ensureEventStream(nc, domain);
           streamReady = true;
         }
-        // Re-create the stream on the next pass if it was removed while running.
+        // A failed publish may mean the stream was removed; ensure it again next pass.
         if (await publishFinished(env.root, js) > 0) streamReady = false;
       } catch (error) {
         streamReady = false;
