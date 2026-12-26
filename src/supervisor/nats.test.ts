@@ -6,6 +6,11 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { connectSupervisor, SupervisorError, type SupervisorClient } from "./client";
 import { serveNats } from "./nats";
+import { connect } from "@nats-io/transport-node";
+import { jetstreamManager } from "@nats-io/jetstream";
+import { existsSync, mkdirSync } from "node:fs";
+import { EVENT_STREAM } from "./events";
+import { runsDir, writeJsonAtomic } from "./store";
 
 const natsServerBin = Bun.which("nats-server");
 
@@ -166,5 +171,21 @@ describe.skipIf(!natsServerBin)("supervisor over nats-server", () => {
     expect(error).toBeInstanceOf(SupervisorError);
     expect(error.code).toBe("unavailable");
     expect(Date.now() - started).toBeLessThan(5_000);
+  }, 30_000);
+
+  test("the daemon publishes finished runs to the event stream", async () => {
+    const port = await freePort();
+    await startServer(port, tempDir());
+    const root = tempDir();
+    const runDir = join(runsDir(root), "b-explore-1");
+    mkdirSync(runDir, { recursive: true });
+    writeJsonAtomic(join(runDir, "run.json"), { runId: "b-explore-1", batchId: "b", spec: { agent: "explore" } });
+    writeJsonAtomic(join(runDir, "result.json"), { outcome: "succeeded" });
+    startDaemon(port, root);
+    await waitFor(() => existsSync(join(runDir, "published.json")));
+    const nc = await connect({ servers: `nats://127.0.0.1:${port}` });
+    cleanups.push(() => nc.close());
+    const info = await (await jetstreamManager(nc)).streams.info(EVENT_STREAM);
+    expect(info.state.messages).toBe(1);
   }, 30_000);
 });
