@@ -1,6 +1,6 @@
 import { afterEach, expect, test } from "bun:test";
 import { spawn, type ChildProcess } from "node:child_process";
-import { existsSync, mkdirSync, mkdtempSync, rmSync } from "node:fs";
+import { existsSync, mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
 import { createServer, Socket } from "node:net";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
@@ -146,4 +146,22 @@ test.skipIf(!natsServerBin)("a failed publish leaves no marker", async () => {
   const nc = await connectTo(port);
   await publishFinished(root, jetstream(nc), () => {});
   expect(existsSync(join(runsDir(root), "b2-thread-1", "published.json"))).toBe(false);
+});
+
+test.skipIf(!natsServerBin)("a corrupt file does not block other events", async () => {
+  const port = await startServer();
+  const root = tempDir();
+  mkdirSync(batchesDir(root), { recursive: true });
+  writeRun(root, "b3", "b3-thread-1", "succeeded");
+  mkdirSync(join(runsDir(root), "a-broken"), { recursive: true });
+  writeFileSync(join(runsDir(root), "a-broken", "result.json"), "{");
+  writeFileSync(join(batchesDir(root), "a.json"), "{");
+  writeJsonAtomic(join(batchesDir(root), "b3.json"), { batchId: "b3", runIds: ["b3-thread-1"] });
+  const nc = await connectTo(port);
+  await ensureEventStream(nc);
+  const failures: string[] = [];
+  expect(await publishFinished(root, jetstream(nc), (subject) => failures.push(subject))).toBe(2);
+  expect(failures.length).toBe(2);
+  expect(existsSync(join(runsDir(root), "b3-thread-1", "published.json"))).toBe(true);
+  expect(existsSync(join(batchesDir(root), "b3.published"))).toBe(true);
 });
