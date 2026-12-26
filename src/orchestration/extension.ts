@@ -26,12 +26,12 @@ function which(name: string): string {
 }
 
 export function launchConfig(env: NodeJS.ProcessEnv = process.env): LaunchConfig {
-  const prompt = join(here, "..", "..", "nix", "agents", "thread.md")
+  const systemPromptPath = join(here, "..", "..", "nix", "agents", "thread.md")
   return {
     root: stateRoot(env),
     nats: natsSettings(env),
     piPath: env.CUE_THREAD_PI || which("pi"),
-    piArgs: existsSync(prompt) ? ["--append-system-prompt", prompt] : [],
+    piArgs: existsSync(systemPromptPath) ? ["--append-system-prompt", systemPromptPath] : [],
     hookCommand: env.CUE_THREAD_HOOK ? env.CUE_THREAD_HOOK.split(" ") : [which("cue-thread"), "turn-ended"],
     env,
   }
@@ -74,7 +74,7 @@ export function registerThreadOrchestration(pi: ExtensionAPI): void {
     )
   }
 
-  const bind = async (role: string): Promise<string> => {
+  const switchFollower = async (role: string): Promise<string> => {
     await follower?.stop()
     follower = undefined
     const next = new RoleFollower(await open(), role, deliver)
@@ -87,7 +87,7 @@ export function registerThreadOrchestration(pi: ExtensionAPI): void {
     const role = roleFor(ctx)
     if (!role) throw new Error("this session is not a coordinator: it has no project")
     if (follower?.role === role) return role
-    following ??= bind(role).finally(() => (following = undefined))
+    following ??= switchFollower(role).finally(() => (following = undefined))
     return following
   }
 

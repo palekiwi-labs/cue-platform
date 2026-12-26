@@ -21,6 +21,7 @@ case "$last" in
 esac
 `
 
+// Opt-in: the suite starts real systemd user units, which CI and sandboxes may lack.
 const enabled = Boolean(process.env.THREAD_SYSTEMD && natsServerBin)
 
 describe.skipIf(!enabled)("turn units under systemd", () => {
@@ -52,12 +53,13 @@ describe.skipIf(!enabled)("turn units under systemd", () => {
     await server?.stop()
   })
 
-  async function ended(threadId: string, index = 0): Promise<TurnEndedEvent> {
+  // nth: position of the wanted turn-ended event in this thread's stream, from 0.
+  async function ended(threadId: string, nth = 0): Promise<TurnEndedEvent> {
     const consumer = await turnConsumer(orch, role, threadId)
     for (let i = 0; ; i++) {
       const msg = await consumer.next({ expires: 20_000 })
       if (!msg) throw new Error("no turn-ended event")
-      if (i === index) return msg.json<TurnEndedEvent>()
+      if (i === nth) return msg.json<TurnEndedEvent>()
     }
   }
 

@@ -36,19 +36,22 @@ describe.skipIf(!natsServerBin)("thread operations", () => {
   })
 
   test("a failed systemd-run sets the record back to idle and rethrows", async () => {
-    const ops: ThreadOps = { orch, config, run: () => { throw Object.assign(new Error("x"), { stderr: "boom" }) } }
-    await expect(createThread(ops, { role, cwd: "/tmp", title: "t", prompt: "p" })).rejects.toThrow("boom")
+    const ops: ThreadOps = { orch, config, launchUnit: () => { throw Object.assign(new Error("x"), { stderr: "boom" }) } }
+    await expect(createThread(ops, { role: "failed", cwd: "/tmp", title: "t", prompt: "p" })).rejects.toThrow("boom")
+    expect(await listThreads({ orch }, "failed")).toEqual([])
   })
 
   test("a running thread refuses a second turn", async () => {
-    const ops: ThreadOps = { orch, config, run: () => {}, unitExists: () => true }
+    const ops: ThreadOps = { orch, config, launchUnit: () => {}, unitExists: () => true }
     const { record } = await createThread(ops, { role, cwd: "/tmp", title: "t", prompt: "p" })
     await expect(sendTurn(ops, record.id, "again")).rejects.toBeInstanceOf(ThreadBusy)
   })
 
   test("lazy check ends a running record whose unit vanished, once", async () => {
-    const ops: ThreadOps = { orch, config, run: () => {}, unitExists: () => false }
+    let clock = Date.now()
+    const ops: ThreadOps = { orch, config, launchUnit: () => {}, unitExists: () => false, now: () => clock }
     const { record, runId } = await createThread(ops, { role: "lazy", cwd: "/tmp", title: "t", prompt: "p" })
+    clock += 60_000
     const listed = await listThreads(ops, "lazy")
     expect(listed[0]!.state).toBe("idle")
     expect(listed[0]!.last?.outcome).toBe("vanished")
@@ -61,7 +64,7 @@ describe.skipIf(!natsServerBin)("thread operations", () => {
   })
 
   test("a failed publish leaves the record running for a later end", async () => {
-    const ops: ThreadOps = { orch, config, run: () => {}, unitExists: () => true }
+    const ops: ThreadOps = { orch, config, launchUnit: () => {}, unitExists: () => true }
     const { record, runId } = await createThread(ops, { role: "pubfail", cwd: "/tmp", title: "t", prompt: "p" })
     const broken = { publish: () => Promise.reject(new Error("no route")) } as unknown as typeof orch.js
     const derive = () => ({ outcome: "done" as const, note: "" })
@@ -71,9 +74,15 @@ describe.skipIf(!natsServerBin)("thread operations", () => {
     expect((await readRecord(orch.kv, record.id))!.record.state).toBe("idle")
   })
 
+  test("a freshly claimed turn is not ended as vanished", async () => {
+    const ops: ThreadOps = { orch, config, launchUnit: () => {}, unitExists: () => false }
+    await createThread(ops, { role: "grace", cwd: "/tmp", title: "t", prompt: "p" })
+    expect((await listThreads(ops, "grace"))[0]!.state).toBe("running")
+  })
+
   test("argv forwards only allowlisted env and quotes the hook", () => {
     const argv = turnArgv(config, { threadId: "t1", runId: "r1", cwd: "/w", prompt: "go $HOME", timeoutSec: 5 })
-    expect(argv).toContain("--setenv=PATH=/bin")
+    expect(argv).toContain("--setenv=PATH")
     expect(argv.some((a) => a.includes("SECRET"))).toBe(false)
     expect(argv).toContain("--setenv=CUE_NATS_JS_DOMAIN=")
     expect(argv.find((a) => a.startsWith("--property=ExecStopPost="))).toContain('"/bin/bun" "/src/hook-cli.ts" "t1" "r1"')

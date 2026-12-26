@@ -57,10 +57,11 @@ export function quoteExec(arg: string): string {
 export function turnArgv(config: LaunchConfig, turn: TurnUnit): string[] {
   const dir = runDir(config.root, turn.threadId, turn.runId)
   const reportPath = join(dir, "report.json")
+  // Name-only --setenv copies values from systemd-run's environment, keeping keys off the command line.
   // The NATS settings are set explicitly below, so the hook reaches the same server and domain as the launcher.
   const forwarded = ENV_ALLOWLIST.filter(
     (name) => name !== "CUE_NATS_URL" && name !== "CUE_NATS_JS_DOMAIN" && config.env[name] !== undefined,
-  ).map((name) => `--setenv=${name}=${config.env[name]}`)
+  ).map((name) => `--setenv=${name}`)
   const hook = [...config.hookCommand, turn.threadId, turn.runId, reportPath].map(quoteExec).join(" ")
   return [
     "systemd-run",
@@ -77,6 +78,7 @@ export function turnArgv(config: LaunchConfig, turn: TurnUnit): string[] {
     `--setenv=CUE_NATS_URL=${config.nats.url}`,
     `--setenv=CUE_NATS_JS_DOMAIN=${config.nats.domain ?? ""}`,
     "--property=KillMode=control-group",
+    // Bounds the stop phase, including the hook's publish retries.
     "--property=TimeoutStopSec=30",
     `--property=RuntimeMaxSec=${turn.timeoutSec}`,
     `--property=StandardOutput=file:${join(dir, "stdout.log")}`,
@@ -94,17 +96,17 @@ export function turnArgv(config: LaunchConfig, turn: TurnUnit): string[] {
   ]
 }
 
-export type SystemdRun = (argv: string[]) => void
+export type LaunchUnit = (argv: string[], env: NodeJS.ProcessEnv) => void
 
-export const systemdRun: SystemdRun = (argv) => {
-  execFileSync(argv[0]!, argv.slice(1), { stdio: ["ignore", "ignore", "pipe"], encoding: "utf8" })
+export const systemdRun: LaunchUnit = (argv, env) => {
+  execFileSync(argv[0]!, argv.slice(1), { env: { ...process.env, ...env }, stdio: ["ignore", "ignore", "pipe"], encoding: "utf8" })
 }
 
 export class ThreadBusy extends Error {}
 export class ThreadNotFound extends Error {}
 
-function timeoutOk(value: number): boolean {
-  return Number.isInteger(value) && value > 0
+export function assertTimeout(value: number): void {
+  if (!Number.isInteger(value) || value <= 0) throw new Error(`timeoutSec must be a positive integer, got ${value}`)
 }
 
 /**
@@ -116,13 +118,13 @@ export async function startTurn(
   config: LaunchConfig,
   threadId: string,
   prompt: string,
-  options: { timeoutSec?: number; now?: () => number; run?: SystemdRun } = {},
+  options: { timeoutSec?: number; now?: () => number; launchUnit?: LaunchUnit } = {},
 ): Promise<{ record: ThreadRecord; runId: string }> {
   const now = options.now ?? Date.now
   const runId = newId()
   const timeoutSec = options.timeoutSec ?? DEFAULT_TIMEOUT_SEC
   const unit = unitName(threadId, runId)
-  if (!timeoutOk(timeoutSec)) throw new Error(`timeoutSec must be a positive integer, got ${timeoutSec}`)
+  assertTimeout(timeoutSec)
   const claimed = await mutateRecord(kv, threadId, (record) =>
     record.state === "idle"
       ? { ...record, state: "running", updatedAt: now(), run: { runId, unit, startedAt: now(), timeoutSec } }
@@ -135,7 +137,8 @@ export async function startTurn(
   }
   try {
     mkdirSync(runDir(config.root, threadId, runId), { recursive: true })
-    ;(options.run ?? systemdRun)(turnArgv(config, { threadId, runId, cwd: claimed.record.cwd, prompt, timeoutSec }))
+    const argv = turnArgv(config, { threadId, runId, cwd: claimed.record.cwd, prompt, timeoutSec })
+    ;(options.launchUnit ?? systemdRun)(argv, config.env)
   } catch (error) {
     await mutateRecord(kv, threadId, (record) =>
       record.run?.runId === runId ? { ...record, state: "idle", run: undefined, updatedAt: now() } : null,

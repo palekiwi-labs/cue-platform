@@ -1,8 +1,8 @@
 import { execFileSync } from "node:child_process"
-import { mkdirSync } from "node:fs"
+import { mkdirSync, rmSync } from "node:fs"
 import type { Orchestration } from "./infra"
 import { endTurn } from "./hook"
-import { newId, startTurn, threadDir, type LaunchConfig, type SystemdRun } from "./launch"
+import { assertTimeout, DEFAULT_TIMEOUT_SEC, newId, startTurn, threadDir, type LaunchConfig, type LaunchUnit } from "./launch"
 import { createRecord, listRecords, mutateRecord, readRecord } from "./records"
 import type { ThreadRecord, TurnEndedEvent } from "./schema"
 
@@ -22,6 +22,8 @@ export const unitExists: UnitExists = (unit) => {
   return out !== "not-found"
 }
 
+export const LAUNCH_GRACE_MS = 30_000
+
 export type StopUnit = (unit: string) => void
 
 export const stopUnit: StopUnit = (unit) => {
@@ -37,7 +39,7 @@ export interface ThreadReadOps {
 
 export interface ThreadOps extends ThreadReadOps {
   config: LaunchConfig
-  run?: SystemdRun
+  launchUnit?: LaunchUnit
 }
 
 /**
@@ -46,12 +48,16 @@ export interface ThreadOps extends ThreadReadOps {
  */
 export async function endIfVanished(ops: ThreadReadOps, record: ThreadRecord): Promise<TurnEndedEvent | null> {
   if (record.state !== "running" || !record.run) return null
+  const now = (ops.now ?? Date.now)()
+  // A turn is claimed before its unit is started; give systemd-run time to create it.
+  if (now - record.run.startedAt < LAUNCH_GRACE_MS) return null
   if ((ops.unitExists ?? unitExists)(record.run.unit)) return null
   const unit = record.run.unit
   return endTurn(ops.orch.kv, ops.orch.js, record.id, record.run.runId, {
     derive: () => ({ outcome: "vanished", note: `unit ${unit} is gone and its hook did not end the turn` }),
     evidence: null,
-    now: (ops.now ?? Date.now)(),
+    now,
+    // Few attempts: a failed publish leaves the record running for the next lazy check.
     publishAttempts: 2,
   })
 }
@@ -61,6 +67,7 @@ export async function createThread(
   params: { role: string; cwd: string; title: string; prompt: string; timeoutSec?: number },
 ): Promise<{ record: ThreadRecord; runId: string }> {
   const now = (ops.now ?? Date.now)()
+  assertTimeout(params.timeoutSec ?? DEFAULT_TIMEOUT_SEC)
   const id = newId()
   mkdirSync(threadDir(ops.config.root, id), { recursive: true })
   await createRecord(ops.orch.kv, {
@@ -74,7 +81,17 @@ export async function createThread(
     createdAt: now,
     updatedAt: now,
   })
-  return startTurn(ops.orch.kv, ops.config, id, params.prompt, { timeoutSec: params.timeoutSec, now: ops.now, run: ops.run })
+  try {
+    return await startTurn(ops.orch.kv, ops.config, id, params.prompt, {
+      timeoutSec: params.timeoutSec,
+      now: ops.now,
+      launchUnit: ops.launchUnit,
+    })
+  } catch (error) {
+    await ops.orch.kv.purge(id).catch(() => undefined)
+    rmSync(threadDir(ops.config.root, id), { recursive: true, force: true })
+    throw error
+  }
 }
 
 export async function sendTurn(
@@ -85,7 +102,7 @@ export async function sendTurn(
 ): Promise<{ record: ThreadRecord; runId: string }> {
   const current = await readRecord(ops.orch.kv, threadId)
   if (current) await endIfVanished(ops, current.record)
-  return startTurn(ops.orch.kv, ops.config, threadId, prompt, { timeoutSec, now: ops.now, run: ops.run })
+  return startTurn(ops.orch.kv, ops.config, threadId, prompt, { timeoutSec, now: ops.now, launchUnit: ops.launchUnit })
 }
 
 export async function cancelTurn(ops: ThreadReadOps, threadId: string): Promise<string> {

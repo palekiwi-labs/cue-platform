@@ -43,6 +43,7 @@ export async function ensureTurnStream(nc: NatsConnection, domain: string | unde
     subjects: [`${TURN_SUBJECT_ROOT}.>`],
     storage: StorageType.File,
     max_age: nanos(30 * 24 * 60 * 60 * 1_000),
+    // Longer than any retry of a turn-ended publish, so a republished event is dropped.
     duplicate_window: nanos(10 * 60 * 1_000),
   }
   try {

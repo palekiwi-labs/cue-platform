@@ -22,6 +22,7 @@ export async function ensureRoleConsumer(orch: Pick<Orchestration, "nc" | "setti
     ack_policy: AckPolicy.Explicit,
     deliver_policy: DeliverPolicy.New,
     ack_wait: nanos(ACK_WAIT_MS),
+    // No delivery limit: an event stays queued until a coordinator acks it.
     max_deliver: -1,
   })
 }
@@ -42,7 +43,7 @@ export class RoleFollower {
   private firstPendingAt: number | undefined
   private flushing: Promise<void> = Promise.resolve()
   private loop: Promise<void> | undefined
-  private seen = new Set<string>()
+  private delivered = new Set<string>()
   private batch: { stop(): void } | undefined
 
   constructor(
@@ -103,7 +104,7 @@ export class RoleFollower {
         msg.term()
         continue
       }
-      if (this.seen.has(event.runId)) continue
+      if (this.delivered.has(event.runId)) continue
       events.push(event)
     }
     if (events.length > 0) {
@@ -113,7 +114,7 @@ export class RoleFollower {
         for (const msg of msgs) msg.nak(REDELIVER_DELAY_MS)
         return
       }
-      for (const event of events) this.seen.add(event.runId)
+      for (const event of events) this.delivered.add(event.runId)
     }
     for (const msg of msgs) msg.ack()
   }
