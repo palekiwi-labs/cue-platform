@@ -3,6 +3,7 @@ import { createHash } from "node:crypto"
 export const THREAD_BUCKET = "cue_threads"
 export const TURN_STREAM = "CUE_THREAD_TURNS"
 export const THREAD_SUBJECT_ROOT = "cue.thread.v1"
+// Subject token of turn-ended events; the event type is "turn.ended".
 export const TURN_ENDED = "turn_ended"
 
 export const OUTCOMES = [
@@ -73,14 +74,14 @@ export function sanitizeRole(project: string): string {
   return project.replace(/[^A-Za-z0-9_-]+/g, "_")
 }
 
-function token(value: string): string {
+function base64urlToken(value: string): string {
   return Buffer.from(value, "utf8").toString("base64url")
 }
 
 /** Subject prefix of one task: base64url tokens, since addresses may contain dots. */
 export function taskSubjectPrefix(task: string): string {
   const name = task.split("/").slice(4).join("/").replace(/\.md$/, "")
-  return `${THREAD_SUBJECT_ROOT}.${token(taskContext(task))}.${token(name)}`
+  return `${THREAD_SUBJECT_ROOT}.${base64urlToken(taskContext(task))}.${base64urlToken(name)}`
 }
 
 export function turnSubject(task: string): string {

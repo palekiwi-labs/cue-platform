@@ -3,7 +3,7 @@ import { natsServerBin, startJetStreamServer, waitFor, type TestServer } from ".
 import {
   formatEvents,
   SessionFollower,
-  SessionFollowing,
+  SessionFollowController,
   sessionFilters,
   subscribeTask,
   unsubscribeTask,
@@ -13,9 +13,11 @@ import { openOrchestration, type Orchestration } from "./infra"
 import { taskFilter, turnSubject, type TurnEndedEvent } from "./schema"
 import { uniqueTask } from "./test-helpers"
 
+const THREAD = "t"
+
 function event(task: string, runId: string): TurnEndedEvent {
   return {
-    v: 1, type: "turn.ended", role: "r", task, threadId: "t", runId, session: 1, outcome: "done", note: "n", endedAt: 0, evidence: null,
+    v: 1, type: "turn.ended", role: "r", task, threadId: THREAD, runId, session: 1, outcome: "done", note: "n", endedAt: 0, evidence: null,
   }
 }
 
@@ -89,6 +91,21 @@ describe.skipIf(!natsServerBin)("session subscriptions", () => {
     expect(got[0]!.task).toBe(t2)
   }, 20_000)
 
+  test("older events of a task added later are not replayed", async () => {
+    const s = newSession()
+    const [t1, t2] = [uniqueTask(), uniqueTask()]
+    await subscribeTask(orch, s, t1)
+    await publishWithRetry(orch.js, event(t2, `old-${s}`))
+    await subscribeTask(orch, s, t2)
+    await publishWithRetry(orch.js, event(t2, `new-${s}`))
+    const got: TurnEndedEvent[] = []
+    const f = await follow(s, got)
+    await waitFor(() => got.length >= 1, 10_000)
+    await Bun.sleep(500)
+    await f.stop()
+    expect(got.map((e) => e.runId)).toEqual([`new-${s}`])
+  }, 20_000)
+
   test("four threads ending together are delivered as one injection", async () => {
     const s = newSession()
     const tasks = [uniqueTask(), uniqueTask(), uniqueTask(), uniqueTask()]
@@ -147,7 +164,7 @@ describe.skipIf(!natsServerBin)("session subscriptions", () => {
 
   test("a session switch follows only a session that has a consumer", async () => {
     const got: TurnEndedEvent[] = []
-    const following = new SessionFollowing(async () => orch, (e) => { got.push(...e) }, 100)
+    const following = new SessionFollowController(async () => orch, (e) => { got.push(...e) }, 100)
     const [subscribed, fresh] = [newSession(), newSession()]
     const task = uniqueTask()
     await following.subscribe(subscribed, task)
@@ -165,6 +182,6 @@ describe.skipIf(!natsServerBin)("session subscriptions", () => {
   }, 20_000)
 
   test("formatEvents names outcomes and tasks", () => {
-    expect(formatEvents([event("o/r/c/task/fix.md", "x")])).toContain("t (o/r/c/task/fix.md): done: n")
+    expect(formatEvents([event("o/r/c/task/fix.md", "x")])).toContain(`${THREAD} (o/r/c/task/fix.md): done: n`)
   })
 })

@@ -1,4 +1,4 @@
-import { AckPolicy, DeliverPolicy, JetStreamApiCodes, JetStreamApiError, jetstreamManager, type JsMsg } from "@nats-io/jetstream"
+import { AckPolicy, DeliverPolicy, JetStreamApiCodes, JetStreamApiError, jetstreamManager, type Consumer, type JsMsg } from "@nats-io/jetstream"
 import { nanos } from "@nats-io/transport-node"
 import type { Orchestration } from "./infra"
 import { sessionConsumerName, taskFilter, TURN_STREAM, type ThreadRecord, type TurnEndedEvent } from "./schema"
@@ -20,40 +20,70 @@ function isNotFound(error: unknown): boolean {
   return error instanceof JetStreamApiError && error.code === JetStreamApiCodes.ConsumerNotFound
 }
 
-/** Filters of the session's consumer, or null when it has none. */
-export async function sessionFilters(orch: Orch, sessionId: string): Promise<string[] | null> {
+function filtersOf(config: { filter_subjects?: string[]; filter_subject?: string }): string[] {
+  // The server reports a consumer with a single filter under filter_subject.
+  return config.filter_subjects ?? (config.filter_subject ? [config.filter_subject] : [])
+}
+
+/**
+ * Consumer metadata key holding the stream sequence at which a filter was
+ * added: a widened filter does not move the consumer's position, so older
+ * events of that task would otherwise be delivered.
+ */
+function sinceKey(filter: string): string {
+  return `since:${filter}`
+}
+
+async function sessionConsumer(orch: Orch, sessionId: string) {
   try {
-    const info = await (await manager(orch)).consumers.info(TURN_STREAM, sessionConsumerName(sessionId))
-    return info.config.filter_subjects ?? (info.config.filter_subject ? [info.config.filter_subject] : [])
+    return await (await manager(orch)).consumers.info(TURN_STREAM, sessionConsumerName(sessionId))
   } catch (error) {
     if (isNotFound(error)) return null
     throw error
   }
 }
 
+/** Filters of the session's consumer, or null when it has none. */
+export async function sessionFilters(orch: Orch, sessionId: string): Promise<string[] | null> {
+  const info = await sessionConsumer(orch, sessionId)
+  return info ? filtersOf(info.config) : null
+}
+
 /**
  * Adds the task's filter to the session's consumer, creating the consumer
  * on its first subscription. Returns false when it was already subscribed.
  */
-export async function subscribeTask(orch: Orch, sessionId: string, task: string): Promise<boolean> {
+export async function subscribeTask(orch: Orch, sessionId: string, task: string, attempts = 3): Promise<boolean> {
   const jsm = await manager(orch)
   const name = sessionConsumerName(sessionId)
   const filter = taskFilter(task)
-  const filters = await sessionFilters(orch, sessionId)
+  const info = await sessionConsumer(orch, sessionId)
+  const filters = info ? filtersOf(info.config) : null
   if (filters?.includes(filter)) return false
-  if (filters === null) {
-    await jsm.consumers.add(TURN_STREAM, {
-      durable_name: name,
-      filter_subjects: [filter],
-      ack_policy: AckPolicy.Explicit,
-      deliver_policy: DeliverPolicy.New,
-      ack_wait: nanos(ACK_WAIT_MS),
-      // No delivery limit: an event stays queued until the session acks it.
-      max_deliver: -1,
-      inactive_threshold: nanos(CONSUMER_INACTIVE_MS),
-    })
+  const since = String((await jsm.streams.info(TURN_STREAM)).state.last_seq)
+  if (!info || filters === null) {
+    try {
+      await jsm.consumers.add(TURN_STREAM, {
+        durable_name: name,
+        filter_subjects: [filter],
+        ack_policy: AckPolicy.Explicit,
+        deliver_policy: DeliverPolicy.New,
+        ack_wait: nanos(ACK_WAIT_MS),
+        // No delivery limit: an event stays queued until the session acks it.
+        max_deliver: -1,
+        inactive_threshold: nanos(CONSUMER_INACTIVE_MS),
+        metadata: { [sinceKey(filter)]: since },
+      })
+    } catch (error) {
+      // Another process created the consumer first; add the filter to it instead.
+      if (attempts <= 1) throw error
+      return subscribeTask(orch, sessionId, task, attempts - 1)
+    }
   } else {
-    await jsm.consumers.update(TURN_STREAM, name, { filter_subjects: [...filters, filter] })
+    await jsm.consumers.update(TURN_STREAM, name, {
+      filter_subjects: [...filters, filter],
+      metadata: { ...info.config.metadata, [sinceKey(filter)]: since },
+    })
   }
   return true
 }
@@ -66,15 +96,18 @@ export async function subscribeTask(orch: Orch, sessionId: string, task: string)
 export async function unsubscribeTask(orch: Orch, sessionId: string, task: string): Promise<string[] | null> {
   const jsm = await manager(orch)
   const name = sessionConsumerName(sessionId)
-  const filters = await sessionFilters(orch, sessionId)
-  if (filters === null) return null
+  const info = await sessionConsumer(orch, sessionId)
+  if (!info) return null
+  const filters = filtersOf(info.config)
   const rest = filters.filter((f) => f !== taskFilter(task))
   if (rest.length === filters.length) return rest
   if (rest.length === 0) {
     await jsm.consumers.delete(TURN_STREAM, name)
     return null
   }
-  await jsm.consumers.update(TURN_STREAM, name, { filter_subjects: rest })
+  const metadata = { ...info.config.metadata }
+  delete metadata[sinceKey(taskFilter(task))]
+  await jsm.consumers.update(TURN_STREAM, name, { filter_subjects: rest, metadata })
   return rest
 }
 
@@ -95,6 +128,7 @@ export class SessionFollower {
   private flushing: Promise<void> = Promise.resolve()
   private loop: Promise<void> | undefined
   private delivered = new Set<string>()
+  private since: Record<string, string> = {}
   private batch: { stop(): void } | undefined
 
   constructor(
@@ -105,8 +139,25 @@ export class SessionFollower {
     private readonly debounceMs = 1_500,
   ) {}
 
+  private consumer: Consumer | undefined
+
+  /** Acks and drops messages from before their task's subscription. */
+  private async dropOlder(msgs: JsMsg[]): Promise<JsMsg[]> {
+    const keyOf = (msg: JsMsg) => sinceKey(`${msg.subject.slice(0, msg.subject.lastIndexOf("."))}.*`)
+    if (msgs.some((msg) => this.since[keyOf(msg)] === undefined) && this.consumer) {
+      this.since = (await this.consumer.info()).config.metadata ?? {}
+    }
+    return msgs.filter((msg) => {
+      const since = this.since[keyOf(msg)]
+      if (since === undefined || msg.seq > Number(since)) return true
+      msg.ack()
+      return false
+    })
+  }
+
   async start(): Promise<void> {
     const consumer = await this.orch.js.consumers.get(TURN_STREAM, sessionConsumerName(this.sessionId))
+    this.consumer = consumer
     this.loop = (async () => {
       while (!this.stopped) {
         try {
@@ -147,9 +198,16 @@ export class SessionFollower {
   }
 
   private async flush(): Promise<void> {
-    const msgs = this.pending
+    const taken = this.pending
     this.pending = []
-    if (msgs.length === 0 || this.stopped) return
+    if (taken.length === 0 || this.stopped) return
+    let msgs: JsMsg[]
+    try {
+      msgs = await this.dropOlder(taken)
+    } catch {
+      for (const msg of taken) msg.nak(REDELIVER_DELAY_MS)
+      return
+    }
     const events: TurnEndedEvent[] = []
     for (const msg of msgs) {
       let event: TurnEndedEvent
@@ -210,7 +268,7 @@ export function formatSummary(records: ThreadRecord[], now = Date.now()): string
  * The follower of the current pi session. A session switch stops the old
  * follower; the new session is followed only once it has a consumer.
  */
-export class SessionFollowing {
+export class SessionFollowController {
   private follower: SessionFollower | undefined
   private queue: Promise<unknown> = Promise.resolve()
 

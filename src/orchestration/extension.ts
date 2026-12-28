@@ -5,7 +5,7 @@ import { fileURLToPath } from "node:url"
 import type { ExtensionAPI, ExtensionContext } from "@earendil-works/pi-coding-agent"
 import { Type } from "typebox"
 import { currentProject } from "../pi/lib/session-project"
-import { formatEvents, formatSummary, sessionFilters, SessionFollowing } from "./coordinator"
+import { formatEvents, formatSummary, sessionFilters, SessionFollowController } from "./coordinator"
 import { natsSettings, openOrchestration, type Orchestration } from "./infra"
 import { stateRoot, type LaunchConfig } from "./launch"
 import { readRecord } from "./records"
@@ -71,7 +71,7 @@ export function registerThreadOrchestration(pi: ExtensionAPI): void {
   const ops = async (): Promise<ThreadOps> => ({ orch: await open(), config: launchConfig() })
   const readOps = async (): Promise<ThreadReadOps> => ({ orch: await open() })
 
-  const following = new SessionFollowing(open, (events) => {
+  const following = new SessionFollowController(open, (events) => {
     pi.sendMessage(
       { customType: THREAD_EVENTS_TYPE, content: formatEvents(events), display: true, details: { events } },
       { triggerTurn: true, deliverAs: "followUp" },
@@ -173,10 +173,12 @@ export function registerThreadOrchestration(pi: ExtensionAPI): void {
     async execute(_id, args, _signal, _update, ctx) {
       if (!isTaskAddress(args.task)) throw new Error(`not a task address: ${args.task}`)
       await following.subscribe(sessionIdFor(ctx), args.task)
-      const current = await readRecord((await open()).kv, threadIdFor(args.task))
-      if (!current) return textResult(`Subscribed to ${args.task}; it has no thread yet.`)
-      const vanished = await endIfVanished(await readOps(), current.record)
-      const record = (await readRecord((await open()).kv, current.record.id))?.record ?? current.record
+      const kv = (await open()).kv
+      const stored = await readRecord(kv, threadIdFor(args.task))
+      if (!stored) return textResult(`Subscribed to ${args.task}; it has no thread yet.`)
+      const vanished = await endIfVanished(await readOps(), stored.record)
+      const record = (await readRecord(kv, stored.record.id))?.record ?? stored.record
+      // The outcome shown in this result must not arrive again as an event.
       if (record.last) following.current?.markDelivered(record.last.runId)
       if (vanished) following.current?.markDelivered(vanished.runId)
       return textResult(`Subscribed to ${args.task}.\n${formatThread(record, true)}`)

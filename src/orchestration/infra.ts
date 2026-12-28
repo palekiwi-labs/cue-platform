@@ -54,6 +54,10 @@ export async function ensureTurnStream(nc: NatsConnection, domain: string | unde
     return
   }
   await jsm.streams.update(TURN_STREAM, config)
+  // Consumers of the former per-project routing never expire on their own.
+  for await (const consumer of jsm.consumers.list(TURN_STREAM)) {
+    if (consumer.name.startsWith("coord_")) await jsm.consumers.delete(TURN_STREAM, consumer.name).catch(() => undefined)
+  }
 }
 
 export async function openOrchestration(settings: NatsSettings = natsSettings(), name = "cue-threads"): Promise<Orchestration> {
