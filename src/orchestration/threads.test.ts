@@ -147,7 +147,7 @@ describe.skipIf(!natsServerBin)("thread operations", () => {
     expect(await listThreads({ orch }, "bad")).toEqual([])
   })
 
-  test("a fresh send starts a new session with the task prompt", async () => {
+  test("a newSession send starts a new session with the task prompt", async () => {
     const argvs: string[][] = []
     let clock = Date.now()
     const ops: ThreadOps = { orch, config, launchUnit: (argv) => { argvs.push(argv) }, unitExists: () => true, now: () => clock }
@@ -155,7 +155,7 @@ describe.skipIf(!natsServerBin)("thread operations", () => {
     const { record, runId } = await createThread(ops, { role: "fresh", task, worktree })
     await endTurn(orch.kv, orch.js, record.id, runId, { derive: () => ({ outcome: "done", note: "" }), evidence: null })
     clock += 1
-    const { record: next } = await sendTurn(ops, record.id, "go on", { fresh: true })
+    const { record: next } = await sendTurn(ops, record.id, "go on", { newSession: true })
     expect(next.session).toBe(2)
     const argv = argvs[1]!
     expect(argv[argv.indexOf("--session-id") + 1]).toBe(`${record.id}-s2`)
@@ -163,13 +163,30 @@ describe.skipIf(!natsServerBin)("thread operations", () => {
     expect(argv.at(-1)!.endsWith("go on")).toBe(true)
   })
 
-  test("a failed fresh start keeps the old session", async () => {
+  test("a failed newSession start keeps the old session", async () => {
     const task = uniqueTask()
     const ok: ThreadOps = { orch, config, launchUnit: () => {}, unitExists: () => true }
     const { record, runId } = await createThread(ok, { role: "freshfail", task, worktree })
     await endTurn(orch.kv, orch.js, record.id, runId, { derive: () => ({ outcome: "done", note: "" }), evidence: null })
     const failing: ThreadOps = { ...ok, launchUnit: () => { throw new Error("x") } }
-    await expect(sendTurn(failing, record.id, "p", { fresh: true })).rejects.toThrow()
+    await expect(sendTurn(failing, record.id, "p", { newSession: true })).rejects.toThrow()
     expect((await readRecord(orch.kv, record.id))!.record).toMatchObject({ state: "idle", session: 1 })
+  })
+
+  test("a turn records its start head; the hook stores report and facts on the event and the record", async () => {
+    const ops: ThreadOps = { orch, config, launchUnit: () => {}, unitExists: () => true }
+    const task = uniqueTask()
+    const { record, runId } = await createThread(ops, { role: "facts", task, worktree })
+    const head = execFileSync("git", ["-C", worktree, "rev-parse", "HEAD"], { encoding: "utf8" }).trim()
+    expect((await readRecord(orch.kv, record.id))?.record.run?.startHead).toBe(head)
+    const report = { status: "waiting" as const, summary: "s", questions: ["q?"], blockers: [] }
+    const facts = { head, commits: ["abc c"], dirty: false, artifacts: ["org/repo/ctx/note/n.md"] }
+    const event = await endTurn(orch.kv, orch.js, record.id, runId, {
+      derive: () => ({ outcome: "waiting", note: "s", report }),
+      facts: (r) => (expect(r.run?.startHead).toBe(head), facts),
+      evidence: null,
+    })
+    expect(event).toMatchObject({ report, facts })
+    expect((await readRecord(orch.kv, record.id))?.record.last).toMatchObject({ report, facts })
   })
 })

@@ -14,8 +14,8 @@ import type { TurnEndedEvent } from "./schema"
 const FAKE_PI = `#!/bin/sh
 for last; do :; done
 case "$last" in
-  *done) printf '{"status":"done","note":"all good"}' > "$CUE_REPORT_PATH" ;;
-  *waiting) printf '{"status":"waiting","note":"which one?"}' > "$CUE_REPORT_PATH" ;;
+  *done) printf '{"status":"done","summary":"all good"}' > "$CUE_REPORT_PATH" ;;
+  *waiting) printf '{"status":"waiting","summary":"which one?","questions":["which one?"]}' > "$CUE_REPORT_PATH" ;;
   *noreport) echo hi ;;
   *crash) kill -9 $$ ;;
   *hang) sleep 60 ;;
@@ -108,12 +108,12 @@ describe.skipIf(!enabled)("turn units under systemd", () => {
     await waitFor(async () => (await readRecord(orch.kv, id))!.record.turns === 2, 5_000)
   }, 40_000)
 
-  test("a fresh send runs the next turn in a new session", async () => {
+  test("a newSession send runs the next turn in a new session", async () => {
     const id = await run("waiting")
     expect((await ended(id)).outcome).toBe("waiting")
     // The hook publishes before it sets the record idle.
     await waitFor(async () => (await readRecord(orch.kv, id))!.record.state === "idle", 5_000)
-    await sendTurn(ops, id, "done", { fresh: true })
+    await sendTurn(ops, id, "done", { newSession: true })
     const event = await ended(id, 1)
     expect(event.outcome).toBe("done")
     expect(event.session).toBe(2)

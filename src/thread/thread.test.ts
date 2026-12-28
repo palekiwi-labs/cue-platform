@@ -4,7 +4,7 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { SupervisorError, type SupervisorClient } from "../supervisor/client";
 import { parseTaskAddress } from "./address";
-import { report, send, start, status, type ThreadDeps } from "./commands";
+import { send, start, status, type ThreadDeps } from "./commands";
 import { listThreads, resolveThread, ThreadError, threadDirName } from "./registry";
 
 const TASK = "acme/webapp/auth/task/fix-login.md";
@@ -206,38 +206,5 @@ describe("status", () => {
     ]);
     expect(await status(h.deps, { project: "acme/webapp/au" })).toBe(0);
     expect(JSON.parse(h.out[h.out.length - 1])).toEqual([]);
-  });
-});
-
-describe("report", () => {
-  let dir: string;
-  beforeEach(() => {
-    dir = mkdtempSync(join(tmpdir(), "cue-report-"));
-  });
-
-  test("writes the report file", () => {
-    const path = join(dir, "report.json");
-    const h = harness();
-    h.deps.env = { CUE_REPORT_PATH: path, CUE_RUN_ID: "r1" };
-    expect(report(h.deps, ["waiting", "--note", "which db?"])).toBe(0);
-    expect(JSON.parse(readFileSync(path, "utf8"))).toEqual({ status: "waiting", note: "which db?" });
-  });
-
-  test("rejects bad status or missing note", () => {
-    const h = harness();
-    h.deps.env = { CUE_REPORT_PATH: join(dir, "r.json"), CUE_RUN_ID: "r1" };
-    expect(report(h.deps, ["finished", "--note", "x"])).toBe(2);
-    expect(report(h.deps, ["done"])).toBe(2);
-    expect(report(h.deps, ["done", "--note", ""])).toBe(2);
-    expect(existsSync(join(dir, "r.json"))).toBe(false);
-  });
-
-  test("fails without the run environment", () => {
-    const h = harness();
-    h.deps.env = { CUE_RUN_ID: "r1" };
-    expect(report(h.deps, ["done", "--note", "x"])).toBe(2);
-    h.deps.env = { CUE_REPORT_PATH: join(dir, "r.json") };
-    expect(report(h.deps, ["done", "--note", "x"])).toBe(2);
-    expect(h.err.join("\n")).toContain("CUE_RUN_ID");
   });
 });

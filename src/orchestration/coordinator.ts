@@ -248,6 +248,14 @@ export function formatEvents(events: TurnEndedEvent[]): string {
   const lines = [`Thread turns ended (${events.length}):`]
   for (const e of events) {
     lines.push(`- ${e.threadId} (${e.task}): ${e.outcome}${e.note ? `: ${e.note}` : ""}`)
+    for (const q of e.report?.questions ?? []) lines.push(`  question: ${q}`)
+    for (const b of e.report?.blockers ?? []) lines.push(`  blocker: ${b}`)
+    if (e.facts) {
+      const { head, commits, dirty, artifacts } = e.facts
+      lines.push(`  head: ${head ?? "?"}${dirty ? " (uncommitted changes)" : ""}, ${commits.length} new commit(s)`)
+      for (const c of commits) lines.push(`    ${c}`)
+      for (const a of artifacts) lines.push(`  artifact: ${a}`)
+    }
   }
   lines.push("", "React with thread_send, thread_cancel or thread_list.")
   return lines.join("\n")

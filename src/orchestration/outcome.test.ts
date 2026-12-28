@@ -2,11 +2,15 @@ import { describe, expect, test } from "bun:test"
 import { deriveOutcome, parseReport } from "./outcome"
 
 const clean = { serviceResult: "success", exitCode: "exited", exitStatus: "0" }
-const done = parseReport(JSON.stringify({ status: "done", note: "ok" }))
+const done = parseReport(JSON.stringify({ status: "done", summary: "ok" }))
 
 describe("deriveOutcome", () => {
   test("clean exit takes the report status", () => {
-    expect(deriveOutcome(clean, done, false)).toEqual({ outcome: "done", note: "ok" })
+    expect(deriveOutcome(clean, done, false)).toEqual({
+      outcome: "done",
+      note: "ok",
+      report: { status: "done", summary: "ok", questions: [], blockers: [] },
+    })
   })
   test("missing and invalid reports are no_report", () => {
     expect(deriveOutcome(clean, parseReport(null), false).outcome).toBe("no_report")
