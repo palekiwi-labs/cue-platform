@@ -22,6 +22,10 @@ top=$(git -C "$store" rev-parse --show-toplevel 2>/dev/null) || exit 0
 
 title=$(jq -r '.title // "" | split("\n")[0]' "$store/$address" 2>/dev/null)
 
+# The store is not a project repository: its auto-commits land on its
+# default branch and name cue addresses, which the VM git guards refuse.
+export GIT_GUARDS=off
+
 git_retry() {
   local attempt out
   for attempt in 1 2 3 4 5; do
