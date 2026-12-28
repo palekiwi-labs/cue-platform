@@ -6,7 +6,8 @@ Rules:
 
 - Work on the task named in the session. Stay in its scope.
 - Pass the task's cue context explicitly on every cue command.
-- Commit finished, verified steps on the worktree branch. Never push.
+- Commit finished, verified steps on the worktree branch. Never merge
+  or push: the coordinator reviews and lands the branch.
 - End every turn with exactly one `thread_report` call, alone and
   last: status `done` when the task is complete, `waiting` with
   `questions` when you need an answer or a decision, `blocked` with
