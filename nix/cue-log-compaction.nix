@@ -14,10 +14,14 @@ let
         || pkgs.lib.hasPrefix "compaction/" rel
         || (type == "directory" && rel == "lib")
         || rel == "lib/supervisor-cli.ts"
+        || rel == "lib/store-fields.ts"
+        || rel == "lib/metadata.ts"
       );
   };
+  dependencies = import ./npm-deps.nix { inherit pkgs; };
   bundle = pkgs.runCommand "cue-log-compaction-bundle" { nativeBuildInputs = [ pkgs.bun ]; } ''
-    mkdir -p $out
+    mkdir -p node_modules $out
+    cp -R ${dependencies.yaml} node_modules/yaml
     cp -R ${source} pi
     bun build --target=bun pi/compaction/hook.ts --outfile=$out/hook.js
   '';

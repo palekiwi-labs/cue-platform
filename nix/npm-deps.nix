@@ -22,5 +22,6 @@ in
     npm "@nats-io/nkeys" "2.0.3"
       "sha256-PGlY1hFAlA+8UiZkZAHLF6VsnXxn6D361OkeqyrV3pk=";
   "@nats-io/nuid" = npm "@nats-io/nuid" "3.0.0" "sha256-Zx8enKVumSJpP0jlzxtrlPQymisgNOh8rsQXaV7tjyA=";
+  "yaml" = npm "yaml" "2.9.0" "sha256-QJxmt2NjQxHyPOE30xecm8jWSkLJ0VKb8l/XDi28h3U=";
   "tweetnacl" = npm "tweetnacl" "1.0.3" "sha256-6/GZEseS2C21pAvNOmJ5wBokji7Yd8bAuHnxPrYJAiU=";
 }
