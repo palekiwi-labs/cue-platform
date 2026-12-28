@@ -13,9 +13,9 @@ const task = (name: string, status: string, priority: string, extra: Record<stri
   frontmatter: { metadata: { status, priority, kind: "build" }, ...extra },
 })
 const artifacts: StoreArtifact[] = [
-  task("done-high", "complete", "high"),
+  task("done-high", "done", "high"),
   task("low", "open", "low"),
-  task("high", "in-progress", "high", { refs: [`${C}/note/n.md`, "o/r/other/task/x.md"] }),
+  task("high", "wip", "high", { refs: [`${C}/note/n.md`, "o/r/other/task/x.md"] }),
   { address: `${C}/note/n.md`, type: "note", name: "n", frontmatter: {} },
   { address: `${C}/plan/p.md`, type: "plan", name: "p", frontmatter: { parent: `${C}/task/high.md`, metadata: { status: "open" } } },
   task("other-ctx", "open", "high"),
@@ -40,7 +40,7 @@ describe("TaskReader", () => {
     expect(lines.find((l) => l.includes(" low"))).toMatch(/│\s+low\s+build\s+│$/)
     expect(lines.find((l) => l.includes(" high"))).toMatch(/│\s+› high\s+build\s+│$/)
     const heads = lines.filter((l) => /[▸▾]/.test(l)).map((l) => l.replace(/[│\s]+/g, " ").trim())
-    expect(heads).toEqual(["▾ in-progress 1", "▾ open 1", "▸ complete 1"])
+    expect(heads).toEqual(["▾ wip 1", "▾ open 1", "▸ done 1"])
     expect(lines.some((l) => l.includes("done-high"))).toBe(false)
     expect(lines.some((l) => l.includes("n.md") || l.includes("note"))).toBe(false)
   })
@@ -52,7 +52,7 @@ describe("TaskReader", () => {
   test("an active finished task opens its section", () => {
     const g = reader(`${C}/task/done-high.md`)
     expect(g.current()?.name).toBe("done-high")
-    expect(g.render(60).map(plain).some((l) => l.includes("▾ complete"))).toBe(true)
+    expect(g.render(60).map(plain).some((l) => l.includes("▾ done"))).toBe(true)
   })
 
   test("left goes to the section then folds it, right unfolds", () => {
@@ -60,7 +60,7 @@ describe("TaskReader", () => {
     g.close()
     expect(g.onSection()).toBe(true)
     g.close()
-    expect(g.render(60).map(plain).some((l) => l.includes("▸ in-progress"))).toBe(true)
+    expect(g.render(60).map(plain).some((l) => l.includes("▸ wip"))).toBe(true)
     expect(g.render(60).map(plain).some((l) => /\bhigh\s+build/.test(l))).toBe(false)
     g.open()
     g.move(1)
@@ -113,9 +113,9 @@ describe("TaskReader", () => {
     g.openPicker()
     expect(g.isPicking()).toBe(true)
     const lines = g.render(60).map(plain)
-    expect(lines.some((l) => /in-progress ✓/.test(l))).toBe(true)
+    expect(lines.some((l) => /wip ✓/.test(l))).toBe(true)
     g.movePicker(1)
-    expect(g.closePicker(true)).toBe("complete")
+    expect(g.closePicker(true)).toBe("done")
     expect(g.isPicking()).toBe(false)
     g.openPicker()
     expect(g.closePicker(false)).toBeUndefined()
@@ -145,10 +145,10 @@ describe("TaskReader", () => {
   test("reload keeps the highlighted task after it re-sorts", () => {
     const g = reader()
     expect(g.current()?.name).toBe("high")
-    const changed = artifacts.map((a) => (a.name === "high" ? { ...a, frontmatter: { ...a.frontmatter, metadata: { ...(a.frontmatter.metadata as object), status: "complete" } } } : a))
+    const changed = artifacts.map((a) => (a.name === "high" ? { ...a, frontmatter: { ...a.frontmatter, metadata: { ...(a.frontmatter.metadata as object), status: "done" } } } : a))
     g.reload(contextTasks(changed, C), changed)
     expect(g.current()?.name).toBe("high")
-    expect(g.current()?.status).toBe("complete")
+    expect(g.current()?.status).toBe("done")
   })
 
   test("switching task in details skips sections, resets the cursor and keeps the view", () => {

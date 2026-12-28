@@ -18,10 +18,10 @@ export interface TaskCounts {
 
 export type TaskState = "open" | "wip" | "done"
 
-/** Complete and closed are done; in-progress is wip; anything else is open. */
+/** Done and closed are done; wip is wip; anything else is open. */
 export function taskState(status: string | null | undefined): TaskState {
-  if (status === "complete" || status === "closed") return "done"
-  if (status === "in-progress") return "wip"
+  if (status === "done" || status === "closed") return "done"
+  if (status === "wip") return "wip"
   return "open"
 }
 

@@ -119,12 +119,12 @@ describe("exploreContext", () => {
   test("brief attributes the body, lists outstanding tasks and document addresses", async () => {
     fake.artifacts = [
       art("task", "b.md", { metadata: { status: "open", priority: "low" } }),
-      art("task", "a.md", { metadata: { status: "in-progress", priority: "high" } }),
-      art("task", "c.md", { metadata: { status: "complete" } }),
+      art("task", "a.md", { metadata: { status: "wip", priority: "high" } }),
+      art("task", "c.md", { metadata: { status: "done" } }),
       art("spec", "index.md"),
       art("plan", "index.md"),
       art("plan", "open.md", { metadata: { status: "open" } }),
-      art("plan", "done.md", { metadata: { status: "complete" } }),
+      art("plan", "done.md", { metadata: { status: "done" } }),
       art("trace", "handoff-new.md", { created_at: 1767225600 }),
       art("trace", "handoff-old.md", { created_at: 1 }),
       art("trace", "handoff-mid.md", { created_at: 1767139200 }),
@@ -140,7 +140,7 @@ describe("exploreContext", () => {
     const out = await exploreContext(fakeExec(store, fake), "/w", A, "brief", NOW)
     expect(out).toContain(`<context-body address="${A}">\nDo X here.\n</context-body>`)
     expect(out).toContain(
-      `in-progress  high  ${A}/task/a.md\nopen  low  ${A}/task/b.md\n</tasks>`,
+      `wip  high  ${A}/task/a.md\nopen  low  ${A}/task/b.md\n</tasks>`,
     )
     expect(out).not.toContain("task/c.md")
     expect(out).toContain('<log latest="3" total="4">')

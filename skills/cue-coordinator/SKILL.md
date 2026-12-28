@@ -29,7 +29,7 @@ does not obviously fit what you know, read the project before acting:
 - The subtree: `cue context tree --root <project>`.
 - Outstanding tasks across the subtree:
   `cue list --root <project> --type task
-  --filter "metadata.status!=complete" --filter "metadata.status!=closed"`.
+  --filter "metadata.status!=done" --filter "metadata.status!=closed"`.
 - Recent logs of the project and of the children the message touches:
   `cue log list --context <address> --format md --limit 5`.
 

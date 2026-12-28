@@ -4,7 +4,7 @@ import { execFile } from "node:child_process"
 export const OPERATOR_ACTOR = "operator"
 
 /** Task statuses in the order the status picker offers them. */
-export const STATUSES = ["open", "in-progress", "complete", "closed"] as const
+export const STATUSES = ["open", "wip", "done", "closed"] as const
 
 /** Task priorities in the order the priority picker offers them. */
 export const PRIORITIES = ["critical", "high", "normal", "low"] as const

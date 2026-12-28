@@ -11,7 +11,7 @@ export type Detail = (typeof DETAILS)[number]
 
 const LOG_TAIL: Record<Detail, number> = { identity: 0, brief: 3, working: 10 }
 const DOC_MAX_LINES = 300
-const OPEN = new Set(["open", "in-progress"])
+const OPEN = new Set(["open", "wip"])
 const PRIORITY_ORDER = ["critical", "high", "normal", "low"]
 
 export class ExploreError extends Error {}
@@ -135,7 +135,7 @@ function tasksBlock(address: string, artifacts: ArtifactRecord[]): string {
     .filter((a) => a.type === "task")
     .filter((a) => {
       const s = meta(a.frontmatter, "status") ?? "open"
-      return s !== "complete" && s !== "closed"
+      return s !== "done" && s !== "closed"
     })
     .sort(
       (a, b) =>

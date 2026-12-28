@@ -140,7 +140,7 @@ export function parseArtifacts(stdout: string): ArtifactRow[] {
 }
 
 export const isFinished = (status: string | null): boolean =>
-  status === "complete" || status === "closed"
+  status === "done" || status === "closed"
 
 /** Compact age: now, 12m, 3h, 6d, 1y; "—" when unknown. */
 export function relativeAge(ts: number | null, now: number): string {

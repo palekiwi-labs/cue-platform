@@ -8,11 +8,11 @@ describe("updateStatus", () => {
     let seen: string[] = []
     const run: CueRunner = async (_cwd, args) => {
       seen = args
-      return { code: 0, stdout: JSON.stringify({ address: A, changes: [{ field: "metadata.status", old: "open", new: "complete" }] }), stderr: "" }
+      return { code: 0, stdout: JSON.stringify({ address: A, changes: [{ field: "metadata.status", old: "open", new: "done" }] }), stderr: "" }
     }
-    const r = await updateStatus("/w", A, "complete", run)
-    expect(seen).toEqual(["update", A, "--set", "status=complete", "--json"])
-    expect(describeResult(r)).toBe("status: open -> complete")
+    const r = await updateStatus("/w", A, "done", run)
+    expect(seen).toEqual(["update", A, "--set", "status=done", "--json"])
+    expect(describeResult(r)).toBe("status: open -> done")
   })
 
   test("returns cue's error text without the Error prefix", async () => {
@@ -39,9 +39,9 @@ describe("updateStatus", () => {
       ran = true
       return { code: 0, stdout: "{}", stderr: "" }
     }
-    const r = await updateStatus("/w", A, "done", run)
+    const r = await updateStatus("/w", A, "complete", run)
     expect(ran).toBe(false)
-    expect("error" in r && r.error).toContain("invalid status 'done'")
+    expect("error" in r && r.error).toContain("invalid status 'complete'")
   })
 
   test("an invalid priority is refused without running cue", async () => {

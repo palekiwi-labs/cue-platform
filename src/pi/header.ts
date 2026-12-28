@@ -54,9 +54,9 @@ export interface HeaderTask {
   createdAt: number
 }
 
-const STATUS_LABELS: Record<string, string> = { "in-progress": "wip", open: "open" }
+const STATUS_LABELS: Record<string, string> = { wip: "wip", open: "open" }
 
-/** Open and in-progress tasks from `cue list --frontmatter` JSON: wip first, each newest first. */
+/** Open and wip tasks from `cue list --frontmatter` JSON: wip first, each newest first. */
 export function headerTasks(json: string, limit: number): HeaderTask[] {
   let rows: unknown
   try {
@@ -78,7 +78,7 @@ export function headerTasks(json: string, limit: number): HeaderTask[] {
         createdAt: Number(fm.created_at) || 0,
       }]
     })
-    .sort((a, b) => (a.status === b.status ? b.createdAt - a.createdAt : a.status === "in-progress" ? -1 : 1))
+    .sort((a, b) => (a.status === b.status ? b.createdAt - a.createdAt : a.status === "wip" ? -1 : 1))
     .slice(0, limit)
 }
 

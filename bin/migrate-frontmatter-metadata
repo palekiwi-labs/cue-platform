@@ -1,7 +1,8 @@
 #!/usr/bin/env bun
 // Moves every top-level frontmatter key other than created_at, updated_at,
 // archived_at, parent and refs under a `metadata:` map, in every markdown
-// file of a cue store.
+// file of a cue store, renaming statuses in-progress and complete to wip
+// and done.
 //
 // Usage: migrate-frontmatter-metadata [--dry-run] [--store PATH]
 //

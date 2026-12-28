@@ -6,6 +6,9 @@ import { acquireLock, cacheRoot, COMPACTOR_TIMEOUT_SEC, lockPath } from "./lock"
 import { BUNDLE_FILE, contextDir, prepare } from "./prepare"
 import { parseProposal } from "./proposal"
 import { type CompactionLimits, DEFAULT_LIMITS } from "./split"
+import { parseMetadataField } from "../lib/store-fields"
+
+const OPEN_STATUSES = new Set(["open", "wip"])
 
 /**
  * Background compaction of one context's log: lock, prepare, compactor
@@ -38,7 +41,6 @@ export interface PipelineArgs {
 
 export type PipelineOutcome = "locked" | "nothing" | "compacted" | "failed"
 
-const OPEN_STATUS = /^status:\s*(open|in-progress)\s*$/m
 
 /** Spec, plans and open tasks of a context, as absolute paths. */
 export function contextFiles(dir: string): string[] {
@@ -52,7 +54,7 @@ export function contextFiles(dir: string): string[] {
       return []
     }
   }
-  const tasks = md("task").filter((p) => OPEN_STATUS.test(readFileSync(p, "utf8")))
+  const tasks = md("task").filter((p) => OPEN_STATUSES.has(parseMetadataField(readFileSync(p, "utf8"), "status") ?? "open"))
   return [...md("spec"), ...md("plan"), ...tasks]
 }
 

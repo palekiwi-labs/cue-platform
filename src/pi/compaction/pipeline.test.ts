@@ -118,8 +118,8 @@ describe("contextFiles", () => {
     for (const sub of ["spec", "plan", "task"]) mkdirSync(join(ctx, sub))
     writeFileSync(join(ctx, "spec", "index.md"), "x")
     writeFileSync(join(ctx, "plan", "p.md"), "x")
-    writeFileSync(join(ctx, "task", "a.md"), "---\nstatus: open\n---\n")
-    writeFileSync(join(ctx, "task", "b.md"), "---\nstatus: complete\n---\n")
+    writeFileSync(join(ctx, "task", "a.md"), "---\nmetadata:\n  status: open\n---\n")
+    writeFileSync(join(ctx, "task", "b.md"), "---\nmetadata:\n  status: done\n---\n")
     expect(contextFiles(ctx)).toEqual([
       join(ctx, "spec", "index.md"),
       join(ctx, "plan", "p.md"),

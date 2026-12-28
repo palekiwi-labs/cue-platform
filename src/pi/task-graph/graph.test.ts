@@ -23,7 +23,7 @@ describe("taskGraph", () => {
     task,
     art(`${C}/note/n.md`),
     art(`${C}/task/sub.md`, { parent: task.address, metadata: { status: "open" } }),
-    art(`${C}/plan/p.md`, { parent: task.address, metadata: { status: "complete" } }),
+    art(`${C}/plan/p.md`, { parent: task.address, metadata: { status: "done" } }),
     art(`${C}/trace/handoff-main.md`, { parent: task.address }),
     art("o/r/other/note/about.md", { refs: [task.address] }),
     art(`${C}/plan/unrelated.md`, { parent: `${C}/task/x.md` }),
@@ -34,7 +34,7 @@ describe("taskGraph", () => {
     expect(g.parent.address).toBe(C)
     expect(g.implicitParent).toBe(true)
     expect(g.children.map((l) => l.name)).toEqual(["sub"])
-    expect(g.plans.map((l) => [l.name, l.status])).toEqual([["p", "complete"]])
+    expect(g.plans.map((l) => [l.name, l.status])).toEqual([["p", "done"]])
     expect(g.handoffs.map((l) => l.name)).toEqual(["handoff-main"])
     expect(g.referencedBy.map((l) => l.address)).toEqual(["o/r/other/note/about.md"])
     expect(g.refs.map((l) => [l.type, l.name, l.known])).toEqual([

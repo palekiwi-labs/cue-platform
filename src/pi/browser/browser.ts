@@ -2116,7 +2116,7 @@ export class CueBrowser implements Component {
       } else if (r.kind === "task") {
         const mark = r.count > 0 ? fold(r.folded) : "  "
         const strong = sel || r.task.address === active
-        const tag = r.ownStatus && r.task.status === "in-progress"
+        const tag = r.ownStatus && r.task.status === "wip"
           ? " " + t.fg((STATUS_COLORS[r.task.status] ?? "muted") as Parameters<Theme["fg"]>[0], `(${r.task.status})`)
           : ""
         const type = t.fg(TYPE_COLOR.task ?? "muted", "task".padEnd(7))
@@ -2236,7 +2236,7 @@ export class CueBrowser implements Component {
 }
 
 function finishedStyle(t: Theme, status: string): ((slug: string) => string) | undefined {
-  if (status === "complete") return (slug) => t.fg("dim", slug)
+  if (status === "done") return (slug) => t.fg("dim", slug)
   if (status === "closed") return (slug) => t.fg("dim", t.strikethrough(slug))
   return undefined
 }

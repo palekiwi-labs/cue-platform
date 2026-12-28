@@ -35,10 +35,10 @@ converge.
 
 - `note/ideas/<slug>.md`
   Atomic idea notes. One idea per file.
-  - Status: the standard `metadata.status` (`open | complete | closed`),
+  - Status: the standard `metadata.status` (`open | done | closed`),
     set with `cue update <address> --set status=<status>`.
     - `open`: Live, under active discussion.
-    - `complete`: Agreed and ready to fold into the final blueprint.
+    - `done`: Agreed and ready to fold into the final blueprint.
     - `closed`: Rejected or dropped.
   - Convention: The first line of body text states the current verdict.
   - Closed notes state the reopen trigger (what evidence or condition would
@@ -49,7 +49,7 @@ converge.
 - `spec/index.md`
   The blueprint.
   - Stays empty during exploration.
-  - Assembled from `complete` ideas only when the design has converged.
+  - Assembled from `done` ideas only when the design has converged.
 
 - The context log (`log/`)
   Durable milestone history. Log key architectural discoveries and session
@@ -61,7 +61,7 @@ Do not rely on injecting all idea notes into prompt context. Agents query and
 filter idea notes directly using cue:
 
 - List open ideas: `cue list --context <slug> --type note --filter "metadata.status=open"`
-- List completed ideas: `cue list --context <slug> --type note --filter "metadata.status=complete"`
+- List done ideas: `cue list --context <slug> --type note --filter "metadata.status=done"`
 - List rejected ideas: `cue list --context <slug> --type note --filter "metadata.status=closed"`
 
 ## The Session Loop
@@ -75,7 +75,7 @@ filter idea notes directly using cue:
 2. **Harvest** (End of session)
    - The agent summarizes proposed deltas in one pass:
      - New idea notes to create for concepts raised.
-     - Status transitions for existing ideas (`open` -> `complete` / `closed`).
+     - Status transitions for existing ideas (`open` -> `done` / `closed`).
      - Reopen triggers for closed ideas.
    - The operator confirms or corrects the batch in a single interaction.
 
@@ -96,8 +96,8 @@ filter idea notes directly using cue:
 ## Completion
 
 A design task is complete when:
-- No ideas remain `open` (all are `complete`, `closed`, or explicitly deferred).
-- `spec/index.md` is assembled from the `complete` ideas and verified.
+- No ideas remain `open` (all are `done`, `closed`, or explicitly deferred).
+- `spec/index.md` is assembled from the `done` ideas and verified.
 - The operator explicitly confirms the design has converged.
 
 ## Anti-patterns

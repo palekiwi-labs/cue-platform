@@ -8,6 +8,11 @@ export const TOP_LEVEL_KEYS = new Set(["created_at", "updated_at", "archived_at"
 /** Directories of a context that hold no markdown artifacts with frontmatter. */
 const NON_ARTIFACT_DIRS = new Set(["tmp", "log", "bin", "review"])
 
+/** Statuses renamed with the move to metadata. */
+export const STATUS_RENAMES: Readonly<Record<string, string>> = { "in-progress": "wip", complete: "done" }
+
+const renameStatus = (v: unknown): unknown => (typeof v === "string" ? (STATUS_RENAMES[v] ?? v) : v)
+
 export class MigrationError extends Error {}
 
 export type Migration = { text: string; changed: boolean }
@@ -18,7 +23,8 @@ const isMap = (v: unknown): v is Record<string, unknown> =>
 /**
  * Move misplaced top-level keys of a markdown document under `metadata`.
  * Numbers and booleans become strings; every other value, lists included,
- * moves unchanged. The body is kept byte for byte.
+ * moves unchanged, except that statuses in-progress and complete become
+ * wip and done. The body is kept byte for byte.
  */
 export function migrateDocument(text: string): Migration {
   const m = /^---\r?\n([\s\S]*?)\r?\n---(\r?\n|$)/.exec(text)
@@ -33,12 +39,16 @@ export function migrateDocument(text: string): Migration {
   if (!isMap(fm)) throw new MigrationError("frontmatter is not a map")
   if ("metadata" in fm && !isMap(fm.metadata)) throw new MigrationError("metadata is not a map")
   const misplaced = Object.keys(fm).filter((k) => !TOP_LEVEL_KEYS.has(k))
-  if (misplaced.length === 0) return { text, changed: false }
+  const current = fm.metadata as Record<string, unknown> | undefined
+  const renamed = current !== undefined && renameStatus(current.status) !== current.status
+  if (misplaced.length === 0 && !renamed) return { text, changed: false }
 
-  const metadata: Record<string, unknown> = { ...((fm.metadata as Record<string, unknown>) ?? {}) }
+  const metadata: Record<string, unknown> = { ...(current ?? {}) }
+  if ("status" in metadata) metadata.status = renameStatus(metadata.status)
   for (const k of misplaced) {
     const v = fm[k]
-    const value = typeof v === "number" || typeof v === "boolean" ? String(v) : v
+    let value = typeof v === "number" || typeof v === "boolean" ? String(v) : v
+    if (k === "status") value = renameStatus(value)
     if (k in metadata && JSON.stringify(metadata[k]) !== JSON.stringify(value)) {
       throw new MigrationError(`${k} is set both at top level and in metadata`)
     }

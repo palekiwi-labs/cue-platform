@@ -67,3 +67,29 @@ describe("migrateStore", () => {
     expect(readFileSync(join(ctx, "tmp/x.md"), "utf8")).toBe("---\nstatus: open\n---\n")
   })
 })
+
+describe("status rename", () => {
+  test("renames a legacy top-level status while moving it", () => {
+    expect(fmOf(migrateDocument("---\nstatus: in-progress\n---\n").text).metadata).toEqual({ status: "wip" })
+    expect(fmOf(migrateDocument("---\nstatus: complete\n---\n").text).metadata).toEqual({ status: "done" })
+  })
+
+  test("renames a status already under metadata", () => {
+    const r = migrateDocument("---\ncreated_at: 1\nmetadata:\n  status: complete\n  kind: build\n---\nbody\n")
+    expect(r.changed).toBe(true)
+    expect(fmOf(r.text)).toEqual({ created_at: 1, metadata: { status: "done", kind: "build" } })
+    expect(r.text.endsWith("\n---\nbody\n")).toBe(true)
+  })
+
+  test("leaves open, closed, new names and other keys alone", () => {
+    for (const s of ["open", "closed", "wip", "done"]) {
+      const doc = `---\nmetadata:\n  status: ${s}\n---\n`
+      expect(migrateDocument(doc)).toEqual({ text: doc, changed: false })
+    }
+    expect(fmOf(migrateDocument("---\noutcome: complete\n---\n").text).metadata).toEqual({ outcome: "complete" })
+  })
+
+  test("compares renamed values when a status is set at both levels", () => {
+    expect(fmOf(migrateDocument("---\nstatus: complete\nmetadata:\n  status: done\n---\n").text).metadata).toEqual({ status: "done" })
+  })
+})
