@@ -12,6 +12,7 @@ import type { Target } from "../lib/default-target"
 import { readFileSync } from "node:fs"
 import type { SessionRowsProgress } from "../lib/session-files"
 import { saturationText } from "../lib/saturation-color"
+import { meta } from "../lib/metadata"
 import type { KeybindingsManager, Theme } from "@earendil-works/pi-coding-agent"
 import { getMarkdownTheme } from "@earendil-works/pi-coding-agent"
 import {
@@ -312,7 +313,7 @@ export class CueBrowser implements Component {
   private contextsFlat = false
   /** Contexts view lists archived contexts too. */
   private showArchived = false
-  /** Contexts view lists projects only (kind: project). */
+  /** Contexts view lists projects only (metadata.kind: project). */
   private projectsOnly = false
   /** What the contexts and sessions views list; S toggles repo and root. */
   private scope: BrowserScope = "store"
@@ -1134,7 +1135,7 @@ export class CueBrowser implements Component {
     if (!a) return
     if (a.type !== "task") return this.notify(`${field} is set on tasks only`)
     const fallback = field === "status" ? "open" : "normal"
-    const current = typeof a.frontmatter[field] === "string" ? (a.frontmatter[field] as string) : fallback
+    const current = meta(a.frontmatter, field) ?? fallback
     let handle: OverlayHandle | undefined
     const picker = new FieldPicker(this.theme, field, a.name, current, (value) => {
       handle?.hide()
@@ -2115,7 +2116,7 @@ export class CueBrowser implements Component {
       } else if (r.kind === "task") {
         const mark = r.count > 0 ? fold(r.folded) : "  "
         const strong = sel || r.task.address === active
-        const tag = r.ownStatus && r.task.status === "in-progress"
+        const tag = r.ownStatus && r.task.status === "wip"
           ? " " + t.fg((STATUS_COLORS[r.task.status] ?? "muted") as Parameters<Theme["fg"]>[0], `(${r.task.status})`)
           : ""
         const type = t.fg(TYPE_COLOR.task ?? "muted", "task".padEnd(7))
@@ -2132,7 +2133,7 @@ export class CueBrowser implements Component {
   /** One non-task artifact: type, name and ref mark, with status (or age) right-aligned. */
   private artifactRowText(a: StoreArtifact, width: number, viaRef: boolean, now?: number): string {
     const t = this.theme
-    const status = a.type === "task" && now !== undefined && typeof a.frontmatter.status === "string" ? a.frontmatter.status : ""
+    const status = a.type === "task" && now !== undefined ? (meta(a.frontmatter, "status") ?? "") : ""
     const age = now !== undefined ? t.fg("muted", relativeAge(createdAt(a), now).padStart(4)) : ""
     const right = [status ? t.fg((STATUS_COLORS[status] ?? "muted") as Parameters<Theme["fg"]>[0], status) : "", age]
       .filter(Boolean).join(" ")
@@ -2235,7 +2236,7 @@ export class CueBrowser implements Component {
 }
 
 function finishedStyle(t: Theme, status: string): ((slug: string) => string) | undefined {
-  if (status === "complete") return (slug) => t.fg("dim", slug)
+  if (status === "done") return (slug) => t.fg("dim", slug)
   if (status === "closed") return (slug) => t.fg("dim", t.strikethrough(slug))
   return undefined
 }

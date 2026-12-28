@@ -1,4 +1,5 @@
 import type { StoreArtifact } from "../task-graph/graph"
+import { meta } from "../lib/metadata"
 
 /** A task as the reader lists it. */
 export interface TaskRow {
@@ -10,10 +11,10 @@ export interface TaskRow {
 }
 
 /** Task status sections, in display order; unknown statuses follow. */
-export const STATUS_ORDER = ["in-progress", "open", "complete", "closed"]
+export const STATUS_ORDER = ["wip", "open", "done", "closed"]
 
 /** Status sections folded until the operator opens them. */
-export const FOLDED_STATUSES: ReadonlySet<string> = new Set(["complete", "closed"])
+export const FOLDED_STATUSES: ReadonlySet<string> = new Set(["done", "closed"])
 
 /** Rank of a status in STATUS_ORDER, unknown statuses last. */
 export function statusRank(status: string): number {
@@ -35,9 +36,9 @@ export const PRIORITY_COLORS: Record<string, string> = {
 }
 
 export const STATUS_COLORS: Record<string, string> = {
-  "in-progress": "warning",
+  wip: "warning",
   open: "accent",
-  complete: "success",
+  done: "success",
   closed: "dim",
 }
 
@@ -69,15 +70,15 @@ export function contextTasks(artifacts: readonly StoreArtifact[], context: strin
     .map((a) => ({
       address: a.address,
       name: a.name,
-      status: str(a.frontmatter.status) ?? "open",
-      priority: str(a.frontmatter.priority) ?? "normal",
-      kind: str(a.frontmatter.kind),
+      status: meta(a.frontmatter, "status") ?? "open",
+      priority: meta(a.frontmatter, "priority") ?? "normal",
+      kind: meta(a.frontmatter, "kind"),
     }))
 }
 
-/** Whether the task is complete or closed. */
+/** Whether the task is done or closed. */
 export function finished(task: { status: string }): boolean {
-  return task.status === "complete" || task.status === "closed"
+  return task.status === "done" || task.status === "closed"
 }
 
 function rank(order: string[], value: string): number {

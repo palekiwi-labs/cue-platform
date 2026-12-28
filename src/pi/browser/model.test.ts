@@ -16,8 +16,7 @@ import {
 const node = (context: string, extra: Record<string, unknown> = {}) => ({
   context,
   scope: "org/repo",
-  title: context.toUpperCase(),
-  kind: "work",
+  metadata: { kind: "work" },
   pinned: false,
   last_logged_at: 100,
   path: `/store/org/repo/${context}/context.md`,
@@ -57,22 +56,22 @@ describe("parseContextTree", () => {
 })
 
 describe("parseArtifacts", () => {
-  test("reads frontmatter and falls back to name", () => {
+  test("reads status and priority from frontmatter metadata", () => {
     const rows = parseArtifacts(
       JSON.stringify([
         {
           path: "/s/o/r/c/task/x.md",
           name: "x.md",
           type: "task",
-          frontmatter: { title: "X", status: "open", priority: "high", created_at: 5 },
+          frontmatter: { created_at: 5, metadata: { status: "open", priority: "high" } },
         },
         { path: "/s/o/r/c/note/y.md", name: "y.md", type: "note" },
         { name: "broken" },
       ]),
     )
     expect(rows).toEqual([
-      { path: "/s/o/r/c/task/x.md", name: "x.md", type: "task", title: "X", status: "open", priority: "high", createdAt: 5 },
-      { path: "/s/o/r/c/note/y.md", name: "y.md", type: "note", title: "y.md", status: null, priority: null, createdAt: null },
+      { path: "/s/o/r/c/task/x.md", name: "x.md", type: "task", status: "open", priority: "high", createdAt: 5 },
+      { path: "/s/o/r/c/note/y.md", name: "y.md", type: "note", status: null, priority: null, createdAt: null },
     ])
   })
 

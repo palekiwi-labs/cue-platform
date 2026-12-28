@@ -47,6 +47,7 @@ import { dropBackdrop, releaseBackdrop, showBackdrop } from "../lib/backdrop"
 import { currentWorkdir } from "../lib/session-workdir"
 import { registerMainViewKey } from "../lib/main-view-keys"
 import { CursorShape } from "../../lib/tui/cursor-shape"
+import { defaultMetadataFlags } from "../lib/metadata"
 
 /** Reader key that speaks the focused chunk in focus mode, else the displayed text. */
 export const READER_SPEAK_KEY = "s"
@@ -180,8 +181,7 @@ export function cueArtifactWriter(pi: Pick<ExtensionAPI, "exec">): ArtifactWrite
     try {
       const file = join(dir, "content")
       writeFileSync(file, content + "\n", "utf-8")
-      const status = type === "task" || type === "plan" ? ["-f", "status=open"] : []
-      const r = await pi.exec("cue", ["add", "--type", type, "--context", context, ...status, "--file", file, filename], { cwd })
+      const r = await pi.exec("cue", ["add", "--type", type, "--context", context, ...defaultMetadataFlags(type), "--file", file, filename], { cwd })
       const path = r.stdout.trim().split("\n").pop() ?? ""
       if (r.code !== 0 || !path.startsWith("/")) {
         return { error: (r.stderr || r.stdout).trim() || `cue add failed (${r.code})` }

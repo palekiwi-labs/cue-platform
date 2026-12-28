@@ -22,9 +22,9 @@ const show = (rows: TaskTreeRow[]): string[] =>
 describe("buildTaskTree", () => {
   const artifacts = [
     art("spec/index.md"),
-    art("task/root.md", { status: "in-progress", priority: "high" }),
+    art("task/root.md", { metadata: { status: "wip", priority: "high" } }),
     art("task/child.md", { parent: `${C}/task/root.md` }),
-    art("task/done.md", { status: "complete" }),
+    art("task/done.md", { metadata: { status: "done" } }),
     art("plan/p.md", { parent: `${C}/task/root.md` }),
     art("plan/master.md", { parent: C }),
     art("trace/handoff-a.md", { parent: `${C}/task/root.md`, created_at: 1 }),
@@ -39,7 +39,7 @@ describe("buildTaskTree", () => {
     expect(show(buildTaskTree(artifacts, C, new Set()))).toEqual([
       "[spec]",
       "  spec index",
-      "[in-progress]",
+      "[wip]",
       "  T root",
       "    plan p",
       "    note shared ↗",
@@ -48,7 +48,7 @@ describe("buildTaskTree", () => {
       "    T child!",
       "      note shared ↗",
       "      note other ↗",
-      "[complete]+",
+      "[done]+",
       "[context]",
       "  plan master",
       "[unattached]+",
@@ -56,7 +56,7 @@ describe("buildTaskTree", () => {
   })
 
   test("toggled keys flip the default fold", () => {
-    const toggled = new Set(["section:status:complete", "section:unattached", "unattached:note", `task:${C}/task/done.md`])
+    const toggled = new Set(["section:status:done", "section:unattached", "unattached:note", `task:${C}/task/done.md`])
     const rows = show(buildTaskTree(artifacts, C, toggled))
     expect(rows).toContain("  T done")
     expect(rows).toContain("    plan p2")

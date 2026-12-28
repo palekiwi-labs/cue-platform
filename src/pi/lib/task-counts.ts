@@ -1,4 +1,5 @@
 import { execFile } from "node:child_process"
+import { meta } from "./metadata"
 
 /**
  * Tasks of one context by state, shaped like the field a future
@@ -17,10 +18,10 @@ export interface TaskCounts {
 
 export type TaskState = "open" | "wip" | "done"
 
-/** Complete and closed are done; in-progress is wip; anything else is open. */
+/** Done and closed are done; wip is wip; anything else is open. */
 export function taskState(status: string | null | undefined): TaskState {
-  if (status === "complete" || status === "closed") return "done"
-  if (status === "in-progress") return "wip"
+  if (status === "done" || status === "closed") return "done"
+  if (status === "wip") return "wip"
   return "open"
 }
 
@@ -65,8 +66,8 @@ export function parseTaskRows(stdout: string): TaskFields[] {
     const fm = r.frontmatter ?? {}
     out.push({
       context: parts.slice(0, 3).join("/"),
-      status: typeof fm.status === "string" ? fm.status : null,
-      priority: typeof fm.priority === "string" ? fm.priority : null,
+      status: meta(fm, "status") ?? null,
+      priority: meta(fm, "priority") ?? null,
     })
   }
   return out

@@ -14,7 +14,9 @@ Publishes every hook event to NATS, core publish, fire and forget:
 The body is the hook payload plus `context`, `type`, `title`,
 `origin_session` (the payload's `session_id`, else null), `parent_event_id`,
 `root_event_id` and `depth`; artifacts may add `status`, contexts `kind`,
-log entries `trace`. Lineage is also sent as the headers
+log entries `trace`.
+`title` is the log entry title, or the file name on `artifact_create`,
+else null; `status` and `kind` come from the frontmatter `metadata`. Lineage is also sent as the headers
 `Cue-Root-Event-Id`, `Cue-Parent-Event-Id` (omitted at the root) and
 `Cue-Depth`.
 

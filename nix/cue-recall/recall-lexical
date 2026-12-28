@@ -115,25 +115,49 @@ def _unquote(v):
 
 
 def parse_yaml(src):
-    """Minimal YAML for cue frontmatter: scalars, lists, block scalars."""
+    """Minimal YAML for cue frontmatter: scalars, lists, block scalars
+    and the one-level `metadata` map."""
     out, key, mode, buf = {}, None, None, []
+    meta, mkey = None, None
     lines = src.splitlines()
 
     def flush():
-        if key is not None and mode == "block":
-            out[key] = "\n".join(buf).strip()
+        if mode == "block":
+            text = "\n".join(buf).strip()
+            if mkey is not None:
+                meta[mkey] = text
+            elif key is not None:
+                out[key] = text
 
     for line in lines:
         if mode == "block":
-            if line.startswith((" ", "\t")) or not line.strip():
+            # Block lines sit deeper than their key: four spaces under
+            # metadata, one at top level.
+            indent = 4 if mkey is not None else 1
+            if line.startswith(" " * indent) or line.startswith("\t") or not line.strip():
                 buf.append(line.strip())
                 continue
             flush()
-            mode = None
+            mode, mkey = None, None
+        if meta is not None and (line.startswith((" ", "\t"))
+                                 or not line.strip()):
+            m = re.match(r"^  ([A-Za-z_][\w-]*):\s*(.*)$", line)
+            if m:
+                mkey, val = m.group(1), m.group(2)
+                if val in ("|", ">", "|-", ">-", "|+", ">+"):
+                    mode, buf = "block", []
+                else:
+                    meta[mkey] = _unquote(val)
+                    mkey = None
+            continue
+        meta = None
         m = re.match(r"^([A-Za-z_][\w-]*):\s*(.*)$", line)
         if m:
             key, val = m.group(1), m.group(2)
-            if val in ("|", ">", "|-", ">-", "|+", ">+"):
+            if key == "metadata" and val == "":
+                meta = out[key] = {}
+                mode = None
+            elif val in ("|", ">", "|-", ">-", "|+", ">+"):
                 mode, buf = "block", []
             elif val == "":
                 out[key] = []
@@ -150,6 +174,10 @@ def parse_yaml(src):
         if isinstance(v, list) and not v:
             out[k] = None
     return out
+
+def metadata(fm):
+    m = fm.get("metadata")
+    return m if isinstance(m, dict) else {}
 
 
 def ctx_of(addr):
@@ -267,15 +295,9 @@ def build_index(ctxs):
         if fm.get("archived_at"):
             continue
         slug = a.split("/")[2]
-        title = fm.get("title") or ""
-        if isinstance(title, list):
-            title = " ".join(title)
-        desc = fm.get("description") or ""
-        if isinstance(desc, list):
-            desc = " ".join(desc)
+        desc = metadata(fm).get("description") or ""
         f = {}
-        f["slug"] = Counter(tokenize(slug.replace("-", " ") + " " + slug
-                                     + " " + title))
+        f["slug"] = Counter(tokenize(slug.replace("-", " ") + " " + slug))
         f["desc"] = Counter(tokenize(desc))
         spec = os.path.join(base, "spec", "index.md")
         f["spec"] = Counter(tokenize(split_frontmatter(read(spec))[1]))
@@ -283,17 +305,16 @@ def build_index(ctxs):
         tdir = os.path.join(base, "task")
         if os.path.isdir(tdir):
             for p in sorted(md_files(tdir)):
-                tfm, body = split_frontmatter(read(p))
-                tt.append(str(tfm.get("title") or "") + " "
-                          + os.path.basename(p)[:-3].replace("-", " ")
+                _, body = split_frontmatter(read(p))
+                tt.append(os.path.basename(p)[:-3].replace("-", " ")
                           + " " + body)
         f["task"] = Counter(tokenize("\n".join(tt)))
         nt = []
         ndir = os.path.join(base, "note")
         if os.path.isdir(ndir):
             for p in sorted(md_files(ndir)):
-                nfm, body = split_frontmatter(read(p))
-                nt.append(str(nfm.get("title") or "") + " " + body)
+                _, body = split_frontmatter(read(p))
+                nt.append(body)
         f["note"] = Counter(tokenize("\n".join(nt)))
         lt, lb, lbody, last_titles = [], [], [], []
         ldir = os.path.join(base, "log")
@@ -317,7 +338,7 @@ def build_index(ctxs):
         f["logbody"] = Counter(tokenize("\n".join(lbody)))
         docs.append(f)
         meta.append({
-            "addr": a, "slug": slug, "title": title,
+            "addr": a, "slug": slug,
             "parent": ctx_of(fm.get("parent")) if isinstance(
                 fm.get("parent"), str) else None,
             "refs": [r for r in (ctx_of(x) for x in as_list(fm.get("refs")))

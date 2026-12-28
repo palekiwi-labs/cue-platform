@@ -12,9 +12,9 @@ ctx_slug="hooktest-$$-$RANDOM"
 context="acme/demo/$ctx_slug"
 store=$work/store
 mkdir -p "$store/$context/note" "$store/$context/log" "$work/dump"
-printf -- '---\ntitle: Demo ctx\nkind: work\ncreated_at: 1\n---\n' \
+printf -- '---\ncreated_at: 1\nmetadata:\n  kind: work\n---\n' \
   >"$store/$context/context.md"
-printf -- "---\ntitle: 'It''s \"quoted\": yes'\nstatus: open\ncreated_at: 1\n---\nbody\n" \
+printf -- "---\ncreated_at: 1\nmetadata:\n  status: open\n---\nbody\n" \
   >"$store/$context/note/n1.md"
 printf 'body\n' >"$store/$context/note/plain.md"
 printf '{"timestamp":1,"title":"Log one","trace":null}\n' \
@@ -74,16 +74,16 @@ check() {
 check "eight messages" 'length == 8'
 check "context_update and payload session" '.[4] | .subject == "\($subject).context_update"
   and .body.type == "context" and .body.kind == "work"
-  and .body.title == "Demo ctx" and .body.origin_session == null'
+  and .body.title == null and .body.origin_session == null'
 check "context_create" '.[0] | .subject == "\($subject).context_create"
-  and .body.type == "context" and .body.title == "Demo ctx"
+  and .body.type == "context" and .body.title == null
   and .body.kind == "work" and .body.origin_session == null
   and .body.parent_event_id == null and .body.root_event_id == "e1"
   and .body.depth == 1 and .headers["Cue-Root-Event-Id"] == ["e1"]
   and .headers["Cue-Depth"] == ["1"]
   and (.headers | has("Cue-Parent-Event-Id") | not)'
-check "artifact title and session" '.[1] | .subject == "\($subject).artifact_create"
-  and .body.type == "note" and .body.title == "It'"'"'s \"quoted\": yes"
+check "artifact status and session" '.[1] | .subject == "\($subject).artifact_create"
+  and .body.type == "note" and .body.title == "n1.md"
   and .body.status == "open" and .body.origin_session == "sess-1"
   and .body.context == $ctx and .body.v == 1
   and .body.occurred_at == "2026-01-01T00:00:00Z"'

@@ -1,5 +1,6 @@
 import { contextOf, parentOf, refsOf, type StoreArtifact } from "../task-graph/graph"
 import { FOLDED_STATUSES, finished, sortTasks, statusRank, type TaskRow } from "../task-reader/tasks"
+import { meta } from "../lib/metadata"
 
 /** A node of the task tree, flattened in display order. */
 export type TaskTreeRow =
@@ -44,9 +45,9 @@ export function taskRow(a: StoreArtifact): TaskRow {
   return {
     address: a.address,
     name: a.name,
-    status: str(a.frontmatter.status) ?? "open",
-    priority: str(a.frontmatter.priority) ?? "normal",
-    kind: str(a.frontmatter.kind),
+    status: meta(a.frontmatter, "status") ?? "open",
+    priority: meta(a.frontmatter, "priority") ?? "normal",
+    kind: meta(a.frontmatter, "kind"),
   }
 }
 

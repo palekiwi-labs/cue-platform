@@ -7,6 +7,7 @@ import { relativeAge } from "./browser/model"
 import { PRIORITY_COLORS, PRIORITY_ICONS, STATUS_COLORS } from "./task-reader/tasks"
 import { cueBestEffort } from "./commands/common"
 import { currentWorkdir } from "./lib/session-workdir"
+import { meta } from "./lib/metadata"
 
 export const HEADER_TASKS = 20
 
@@ -53,9 +54,9 @@ export interface HeaderTask {
   createdAt: number
 }
 
-const STATUS_LABELS: Record<string, string> = { "in-progress": "wip", open: "open" }
+const STATUS_LABELS: Record<string, string> = { wip: "wip", open: "open" }
 
-/** Open and in-progress tasks from `cue list --frontmatter` JSON: wip first, each newest first. */
+/** Open and wip tasks from `cue list --frontmatter` JSON: wip first, each newest first. */
 export function headerTasks(json: string, limit: number): HeaderTask[] {
   let rows: unknown
   try {
@@ -67,17 +68,17 @@ export function headerTasks(json: string, limit: number): HeaderTask[] {
   return rows
     .flatMap((r): HeaderTask[] => {
       const fm = r?.frontmatter ?? {}
-      const status = String(fm.status ?? "")
+      const status = meta(fm, "status") ?? ""
       if (!(status in STATUS_LABELS)) return []
       return [{
         slug: String(r.name ?? "").replace(/\.md$/, ""),
         context: String(r.context ?? ""),
         status,
-        priority: String(fm.priority ?? "normal"),
+        priority: meta(fm, "priority") ?? "normal",
         createdAt: Number(fm.created_at) || 0,
       }]
     })
-    .sort((a, b) => (a.status === b.status ? b.createdAt - a.createdAt : a.status === "in-progress" ? -1 : 1))
+    .sort((a, b) => (a.status === b.status ? b.createdAt - a.createdAt : a.status === "wip" ? -1 : 1))
     .slice(0, limit)
 }
 

@@ -1,0 +1,48 @@
+#!/usr/bin/env bun
+// Moves every top-level frontmatter key other than created_at, updated_at,
+// archived_at, parent and refs under a `metadata:` map, in every markdown
+// file of a cue store, renaming statuses in-progress and complete to wip
+// and done.
+//
+// Usage: migrate-frontmatter-metadata [--dry-run] [--store PATH]
+//
+// --dry-run copies the store to a temporary directory, migrates the copy
+// and reports; the store itself is never written.
+import { cpSync, mkdtempSync, statSync } from "node:fs"
+import { homedir, tmpdir } from "node:os"
+import { join } from "node:path"
+import { migrateStore } from "../src/migrate/frontmatter-metadata"
+
+function main(argv: string[]): number {
+  let dryRun = false
+  let store = process.env.CUE_STORE || join(homedir(), "cue")
+  for (let i = 0; i < argv.length; i++) {
+    const a = argv[i]
+    if (a === "--dry-run") dryRun = true
+    else if (a === "--store") store = argv[++i] ?? ""
+    else if (a === "-h" || a === "--help") {
+      console.log("usage: migrate-frontmatter-metadata [--dry-run] [--store PATH]")
+      return 0
+    } else {
+      console.error(`unknown argument: ${a}`)
+      return 2
+    }
+  }
+  if (!store || !statSync(store, { throwIfNoEntry: false })?.isDirectory()) {
+    console.error(`no store at ${store}`)
+    return 2
+  }
+  let root = store
+  if (dryRun) {
+    root = join(mkdtempSync(join(tmpdir(), "cue-migrate-")), "store")
+    cpSync(store, root, { recursive: true, verbatimSymlinks: true })
+    console.log(`dry run: migrating a copy at ${root}`)
+  }
+  const report = migrateStore(root)
+  for (const e of report.errors) console.error(`error ${e.file}: ${e.message}`)
+  console.log(`${report.scanned} files scanned, ${report.migrated} migrated, ${report.errors.length} errors`)
+  if (dryRun) console.log(`inspect the result at ${root}; the store was not written`)
+  return report.errors.length > 0 ? 1 : 0
+}
+
+process.exit(main(process.argv.slice(2)))

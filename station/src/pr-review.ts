@@ -107,7 +107,7 @@ export function listRuns(sources: ReviewSource[], store = storeRoot()): RunEntry
 
 /** Adds `target` to the refs of review-pr-N, creating the context when missing. */
 export async function linkContext(dir: string, pr: number, target: string): Promise<void> {
-  const address = await ensureContext(dir, `review-pr-${pr}`, `Review PR #${pr}`);
+  const address = await ensureContext(dir, `review-pr-${pr}`);
   await spawnAsync("cue", ["update", address, "--add-ref", target], dir);
 }
 

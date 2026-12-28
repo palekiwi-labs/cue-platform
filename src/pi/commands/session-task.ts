@@ -18,9 +18,9 @@ export function taskItems(listJson: string, context: string): PickItem[] {
     .filter((a) => a.type === "task" && !isFinished(a.status))
     .map((a) => ({
       value: `${context}/task/${a.name}`,
-      text: `${a.name} ${a.title}`,
-      label: a.title,
-      right: a.name.replace(/\.md$/, ""),
+      text: a.name,
+      label: a.name.replace(/\.md$/, ""),
+      ...(a.status ? { right: a.status } : {}),
     }))
   return [{ value: CLEAR, label: "clear active task" }, ...tasks]
 }

@@ -60,7 +60,7 @@ export function shownContexts(
       ? sortFlatContexts(candidates)
       : collapseTree(tree, collapsed).rows
   }
-  return fuzzyFilter(candidates, query, (r) => `${r.slug} ${r.title} ${r.scope}`)
+  return fuzzyFilter(candidates, query, (r) => `${r.slug} ${r.scope}`)
 }
 
 /** Slug column width fitting `rows`, never below `min`; contextLine caps it to the row width. */
@@ -77,7 +77,7 @@ export interface ContextLineOpts {
   here: string | undefined
   /** Slug colours by address (e.g. a branch link), after `here`. */
   tones?: ReadonlyMap<string, Parameters<Theme["fg"]>[0]>
-  /** Rows span several scopes: show the scope in place of the title. */
+  /** Rows span several scopes: show the scope after the slug. */
   mixed: boolean
   /** Folded rows and how many descendants they hide. */
   hidden: ReadonlyMap<string, number>
@@ -156,7 +156,7 @@ const TEMPERATURE_TONES: Record<Temperature, Tone | undefined> = {
 }
 
 /**
- * One context row: pin, tree and slug, age, title. With task counts the
+ * One context row: pin, tree and slug, age, scope when mixed. With task counts the
  * task bar and age lead the row instead, so they hold a fixed column.
  */
 export function contextLine(t: Theme, r: ContextRow, o: ContextLineOpts): string {
@@ -182,8 +182,7 @@ export function contextLine(t: Theme, r: ContextRow, o: ContextLineOpts): string
   const name = clip(t.fg("dim", prefix) + styled + t.fg("dim", marker), slugW)
   const archived = r.archivedAt !== null ? `${t.fg("dim", "ARCHIVED")} ` : ""
   const age = t.fg("muted", relativeAge(r.lastLoggedAt, o.now).padStart(4))
-  // Cross-repo lists show the scope in place of the title, as cue.nvim does.
-  const rest = o.mixed ? t.fg("muted", r.scope) : t.fg("muted", r.title)
+  const rest = o.mixed ? t.fg("muted", r.scope) : ""
   const tasks = o.tasks ? taskCell(t, o.tasks.get(r.address)) : ""
   if (o.tasks) return clip(`${tasks} ${age} ${pin}${hereMark}${name} ${archived}${rest}`, o.width)
   return clip(`${pin}${hereMark}${name} ${age} ${archived}${rest}`, o.width)

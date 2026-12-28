@@ -92,7 +92,7 @@ export function walkthroughName(now: number): string {
 /** Writes a validated walkthrough file into review-pr-N and returns its canonical address. */
 export async function saveWalkthrough(repo: string, file: string, pr: number, now: number): Promise<string> {
   const context = `review-pr-${pr}`;
-  const address = await ensureContext(repo, context, `Review PR #${pr}`);
+  const address = await ensureContext(repo, context);
   const name = walkthroughName(now);
   const tmp = mkdtempSync(join(tmpdir(), "station-walkthrough-"));
   try {

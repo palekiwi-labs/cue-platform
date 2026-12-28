@@ -39,9 +39,9 @@ test("markProjectContext records only project contexts and keeps the mark", () =
   const root = mkdtempSync(join(tmpdir(), "project-"))
   const put = (slug: string, fm: string) => {
     mkdirSync(join(root, "o/r", slug), { recursive: true })
-    writeFileSync(join(root, "o/r", slug, "context.md"), `---\ntitle: x\n${fm}---\nbody\n`)
+    writeFileSync(join(root, "o/r", slug, "context.md"), `---\ncreated_at: 1\n${fm}---\nbody\n`)
   }
-  put("p", "kind: project\n")
+  put("p", "metadata:\n  kind: project\n")
   put("w", "")
   const branch: BranchEntry[] = []
   const pi = recorder(branch)

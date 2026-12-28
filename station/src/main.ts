@@ -356,7 +356,7 @@ function prTabs(
 
 async function startChat(router: Router, review: Review, pr: number, repo: string): Promise<void> {
   try {
-    const context = await ensureContext(repo, `review-pr-${pr}`, `Review PR #${pr}`);
+    const context = await ensureContext(repo, `review-pr-${pr}`);
     await openChat(prChatTarget(review.repo, pr, review.repoPath, context));
   } catch (e) {
     router.showPopup({ title: "chat", text: e instanceof Error ? e.message : String(e), error: true, footer: "any key" }, true);

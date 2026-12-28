@@ -59,7 +59,7 @@ describe("parsing", () => {
   })
 
   test.each([
-    ["frontmatter", "---\ntitle: x\n---\n\nBody\n", "Body"],
+    ["frontmatter", "---\nmetadata:\n  kind: x\n---\n\nBody\n", "Body"],
     ["none", "Body\n", "Body"],
     ["BOM and CRLF", "\uFEFF---\r\na: b\r\n---\r\nBody\r\n", "Body"],
     ["metadata only", "---\na: b\n---\n", ""],
@@ -87,42 +87,44 @@ describe("exploreContext", () => {
     store = await mkdtemp(join(tmpdir(), "cue-explore-"))
     fake = {
       contexts: [
-        { scope: "o/r", context: "demo", title: "Demo",
+        { scope: "o/r", context: "demo", metadata: { description: "Demo things" },
           parent: "o/r/root", refs: ["x/y/other", "o/r/root/spec/index.md"] },
-        { scope: "o/r", context: "root", title: "Root" },
-        { scope: "x/y", context: "other", title: "Other scope" },
-        { scope: "o/r", context: "kid", title: "Kid", parent: A },
+        { scope: "o/r", context: "root", metadata: { description: "Root" } },
+        { scope: "x/y", context: "other", metadata: { kind: "work" } },
+        { scope: "o/r", context: "kid", metadata: { description: "Kid" }, parent: A },
       ],
       artifacts: [],
       logs: [],
     }
-    await write(`${A}/context.md`, "---\ntitle: Demo\n---\n\nDo X here.\n")
+    await write(`${A}/context.md`, "---\nmetadata:\n  description: Demo things\n---\n\nDo X here.\n")
   })
 
   afterEach(async () => {
     await rm(store, { recursive: true, force: true })
   })
 
-  test("identity lists links with titles and nothing else", async () => {
+  test("identity lists the description and bare link addresses and nothing else", async () => {
     const out = await exploreContext(fakeExec(store, fake), "/w", A, "identity", NOW)
-    expect(out).toContain("title: Demo")
-    expect(out).toContain("  - o/r/root  Root")
-    expect(out).toContain("  - x/y/other  Other scope")
-    expect(out).toContain("  - o/r/root/spec/index.md")
-    expect(out).toContain("children (1):\n  - o/r/kid  Kid")
+    expect(out).toContain("description: Demo things")
+    expect(out).not.toContain("title:")
+    expect(out).toContain("parent:\n  - o/r/root\n")
+    expect(out).toContain("refs:\n  - x/y/other\n  - o/r/root/spec/index.md\n")
+    expect(out).toContain("children (1):\n  - o/r/kid\n")
+    expect(out).not.toContain("Root")
+    expect(out).not.toContain("Kid")
     expect(out).not.toContain("<context-body")
     expect(out).toContain(`Read an artifact at ${store}/<address>`)
   })
 
   test("brief attributes the body, lists outstanding tasks and document addresses", async () => {
     fake.artifacts = [
-      art("task", "b.md", { status: "open", priority: "low", title: "Low" }),
-      art("task", "a.md", { status: "in-progress", priority: "high", title: "High" }),
-      art("task", "c.md", { status: "complete" }),
+      art("task", "b.md", { metadata: { status: "open", priority: "low" } }),
+      art("task", "a.md", { metadata: { status: "wip", priority: "high" } }),
+      art("task", "c.md", { metadata: { status: "done" } }),
       art("spec", "index.md"),
       art("plan", "index.md"),
-      art("plan", "open.md", { status: "open" }),
-      art("plan", "done.md", { status: "complete" }),
+      art("plan", "open.md", { metadata: { status: "open" } }),
+      art("plan", "done.md", { metadata: { status: "done" } }),
       art("trace", "handoff-new.md", { created_at: 1767225600 }),
       art("trace", "handoff-old.md", { created_at: 1 }),
       art("trace", "handoff-mid.md", { created_at: 1767139200 }),
@@ -138,7 +140,7 @@ describe("exploreContext", () => {
     const out = await exploreContext(fakeExec(store, fake), "/w", A, "brief", NOW)
     expect(out).toContain(`<context-body address="${A}">\nDo X here.\n</context-body>`)
     expect(out).toContain(
-      `in-progress  high  ${A}/task/a.md  High\nopen  low  ${A}/task/b.md  Low\n</tasks>`,
+      `wip  high  ${A}/task/a.md\nopen  low  ${A}/task/b.md\n</tasks>`,
     )
     expect(out).not.toContain("task/c.md")
     expect(out).toContain('<log latest="3" total="4">')

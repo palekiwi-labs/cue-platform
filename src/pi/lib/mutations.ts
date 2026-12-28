@@ -4,12 +4,12 @@ import { execFile } from "node:child_process"
 export const OPERATOR_ACTOR = "operator"
 
 /** Task statuses in the order the status picker offers them. */
-export const STATUSES = ["open", "in-progress", "complete", "closed"] as const
+export const STATUSES = ["open", "wip", "done", "closed"] as const
 
 /** Task priorities in the order the priority picker offers them. */
 export const PRIORITIES = ["critical", "high", "normal", "low"] as const
 
-/** Frontmatter fields the pi pickers set. */
+/** Metadata keys the pi pickers set. */
 export type PickedField = "status" | "priority"
 
 /** One changed frontmatter field, as `cue update --json` reports it. */
@@ -64,7 +64,9 @@ export async function updateField(
   value: string,
   run: CueRunner = runAsOperator,
 ): Promise<MutationResult> {
-  const r = await run(cwd, ["update", address, `--${field}`, value, "--json"])
+  const allowed: readonly string[] = field === "status" ? STATUSES : PRIORITIES
+  if (!allowed.includes(value)) return { error: `invalid ${field} '${value}': expected one of ${allowed.join(", ")}` }
+  const r = await run(cwd, ["update", address, "--set", `${field}=${value}`, "--json"])
   if (r.code !== 0) return { error: (r.stderr.trim() || r.stdout.trim() || `exit code ${r.code}`).replace(/^Error:\s*/, "") }
   try {
     const parsed = JSON.parse(r.stdout) as { changes?: FieldChange[] }
@@ -78,5 +80,5 @@ export async function updateField(
 export function describeResult(r: MutationResult): string {
   if ("error" in r) return `could not update: ${r.error.split("\n")[0]}`
   if (r.changes.length === 0) return "unchanged"
-  return r.changes.map((c) => `${c.field}: ${c.old ?? "(none)"} -> ${c.new ?? "(none)"}`).join(", ")
+  return r.changes.map((c) => `${c.field.replace(/^metadata\./, "")}: ${c.old ?? "(none)"} -> ${c.new ?? "(none)"}`).join(", ")
 }

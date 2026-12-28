@@ -14,16 +14,16 @@ describe("revisionText", () => {
 })
 
 const row = (name: string, context: string, status: string, created_at: number, priority = "normal") =>
-  ({ name: `${name}.md`, context, frontmatter: { status, priority, created_at } })
+  ({ name: `${name}.md`, context, frontmatter: { created_at, metadata: { status, priority } } })
 
 describe("headerTasks", () => {
-  test("open and in-progress only, wip first, each newest first, capped", () => {
+  test("open and wip only, wip first, each newest first, capped", () => {
     const json = JSON.stringify([
       row("old-open", "c", "open", 10),
       row("new-open", "c", "open", 30),
-      row("done", "c", "complete", 50),
-      row("old-wip", "c", "in-progress", 5),
-      row("new-wip", "c", "in-progress", 20),
+      row("done", "c", "done", 50),
+      row("old-wip", "c", "wip", 5),
+      row("new-wip", "c", "wip", 20),
       row("gone", "c", "closed", 60),
     ])
     expect(headerTasks(json, 10).map((k) => k.slug)).toEqual(["new-wip", "old-wip", "new-open", "old-open"])
@@ -39,7 +39,7 @@ describe("headerTasks", () => {
 describe("headerLines", () => {
   const rev = { hash: "abc1234", branch: "main", dirty: false }
   const tasks = headerTasks(JSON.stringify([
-    row("fix-login", "auth", "in-progress", 1000 - 120, "high"),
+    row("fix-login", "auth", "wip", 1000 - 120, "high"),
     row("docs", "inbox", "open", 1000 - 7200, "critical"),
     row("tidy", "inbox", "open", 1000 - 86400 * 3),
   ]), 20)

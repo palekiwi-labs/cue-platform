@@ -6,12 +6,12 @@
  */
 
 import { PROJECT_KIND } from "../lib/context-kind"
+import { meta } from "../lib/metadata"
 
 export interface ContextRow {
   address: string
   scope: string
   slug: string
-  title: string
   pinned: boolean
   /** Unix seconds of the newest log entry, or null when never logged. */
   lastLoggedAt: number | null
@@ -19,7 +19,7 @@ export interface ContextRow {
   createdAt: number | null
   /** Unix seconds of archival, or null when not archived. */
   archivedAt: number | null
-  /** The context's `kind:` frontmatter, when set. */
+  /** The context's `metadata.kind`, when set. */
   kind?: string
   /** Shown only because a descendant passed the recency filter. */
   ancestorOnly?: boolean
@@ -35,7 +35,6 @@ export interface ArtifactRow {
   path: string
   name: string
   type: string
-  title: string
   status: string | null
   priority: string | null
   /** Unix seconds, or null when unknown. */
@@ -71,16 +70,16 @@ export function parseContextTree(stdout: string): ContextRow[] {
     const slug = str(n?.context)
     const scope = str(n?.scope)
     if (!slug || !scope) return
+    const kind = meta(n, "kind")
     out.push({
       address: `${scope}/${slug}`,
       scope,
       slug,
-      title: str(n.title) ?? slug,
       pinned: n.pinned === true,
       lastLoggedAt: num(n.last_logged_at),
       createdAt: num(n.created_at),
       archivedAt: num(n.archived_at),
-      ...(str(n.kind) ? { kind: str(n.kind)! } : {}),
+      ...(kind ? { kind } : {}),
       path: str(n.path) ?? "",
       depth,
       connectors,
@@ -132,9 +131,8 @@ export function parseArtifacts(stdout: string): ArtifactRow[] {
       path,
       name,
       type,
-      title: str(fm.title) ?? name,
-      status: str(fm.status),
-      priority: str(fm.priority),
+      status: meta(fm, "status") ?? null,
+      priority: meta(fm, "priority") ?? null,
       createdAt,
     })
   }
@@ -142,7 +140,7 @@ export function parseArtifacts(stdout: string): ArtifactRow[] {
 }
 
 export const isFinished = (status: string | null): boolean =>
-  status === "complete" || status === "closed"
+  status === "done" || status === "closed"
 
 /** Compact age: now, 12m, 3h, 6d, 1y; "—" when unknown. */
 export function relativeAge(ts: number | null, now: number): string {

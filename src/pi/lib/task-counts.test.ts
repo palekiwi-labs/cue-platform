@@ -2,12 +2,12 @@ import { describe, expect, test } from "bun:test"
 import { foldTasks, loadTaskCounts, taskState } from "./task-counts"
 
 describe("taskState", () => {
-  test("complete and closed are done", () => {
-    expect(taskState("complete")).toBe("done")
+  test("done and closed are done", () => {
+    expect(taskState("done")).toBe("done")
     expect(taskState("closed")).toBe("done")
   })
-  test("in-progress is wip", () => {
-    expect(taskState("in-progress")).toBe("wip")
+  test("wip is wip", () => {
+    expect(taskState("wip")).toBe("wip")
   })
   test("missing, legacy and unknown statuses are open", () => {
     expect(taskState(undefined)).toBe("open")
@@ -22,8 +22,8 @@ describe("foldTasks", () => {
   test("counts tasks by state and keeps the top outstanding priority", () => {
     const m = foldTasks([
       { context: "a/b/x", status: "open", priority: "high" },
-      { context: "a/b/x", status: "in-progress", priority: "normal" },
-      { context: "a/b/x", status: "complete", priority: "critical" },
+      { context: "a/b/x", status: "wip", priority: "normal" },
+      { context: "a/b/x", status: "done", priority: "critical" },
       { context: "a/b/y", status: "closed", priority: "critical" },
       { context: "a/b/z" },
     ])
@@ -35,11 +35,11 @@ describe("foldTasks", () => {
 
 describe("loadTaskCounts", () => {
   test("folds store-wide cue list task rows of the given contexts", async () => {
-    const row = (address: string, frontmatter: Record<string, unknown>) => ({ address, type: "task", frontmatter })
+    const row = (address: string, metadata: Record<string, unknown>) => ({ address, type: "task", frontmatter: { created_at: 1, metadata } })
     const stdout = JSON.stringify([
       row("o/r/one/task/a.md", { status: "open", priority: "critical" }),
-      row("o/r/one/task/b.md", { status: "in-progress" }),
-      row("o/r/one/task/c.md", { status: "complete" }),
+      row("o/r/one/task/b.md", { status: "wip" }),
+      row("o/r/one/task/c.md", { status: "done" }),
       row("o/r/one/task/sub/d.md", { status: "open" }),
       row("o/r/two/task/d.md", {}),
       row("o/r/other/task/e.md", { status: "open" }),

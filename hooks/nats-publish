@@ -41,7 +41,7 @@ cue_read() {
 case $event in
   context_create|context_update)
     extra=$(cue_read status --context "$context" --json \
-      | jq -c '{title: (.title // null), kind: (.kind // null)}') ;;
+      | jq -c '{kind: (.metadata.kind // null)}') ;;
   log_entry_add)
     extra=$(jq -c '{title: (.title // null), trace: (.trace // null)}' \
       "$store/$address" 2>/dev/null) ;;
@@ -51,9 +51,8 @@ case $event in
       | jq -c --arg name "$name" '
         map(select(.name == $name)) | first | (.frontmatter // {})
         | if type == "object" then . else {} end
-        | {title: (if (.title | type) == "string" or (.title | type) == "number"
-                   then .title | tostring else null end),
-           status: (if (.status | type) == "string" then .status else null end)}
+        | (.metadata // {}) | if type == "object" then . else {} end
+        | {status: (if (.status | type) == "string" then .status else null end)}
         ') ;;
 esac
 if [ "$event" = artifact_create ]; then

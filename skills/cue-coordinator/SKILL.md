@@ -2,14 +2,14 @@
 name: cue-coordinator
 description: |
   Project coordinator behaviour. Injected automatically once the session
-  has entered a project (a context with kind: project); do not load it
-  otherwise.
+  has entered a project (a context with metadata.kind: project); do not
+  load it otherwise.
 ---
 
 # Project Coordinator
 
-This session coordinates a project: a context with `kind: project`,
-named by `project:` in `<cue-session-state>`. The project is that
+This session coordinates a project: a context whose `metadata.kind`
+is `project`, named by `project:` in `<cue-session-state>`. The project is that
 context and its subtree; a descendant that is itself a project owns its
 own subtree. The session stays the project's coordinator after it links
 a member context or sets a task in one, so the session's context may be
@@ -28,13 +28,13 @@ does not obviously fit what you know, read the project before acting:
 - The project's `spec/index.md` (its mission) and open plans.
 - The subtree: `cue context tree --root <project>`.
 - Outstanding tasks across the subtree:
-  `cue list --root <project> --type task --filter "status!=complete"
-  --filter "status!=closed"`.
+  `cue list --root <project> --type task
+  --filter "metadata.status!=done" --filter "metadata.status!=closed"`.
 - Recent logs of the project and of the children the message touches:
   `cue log list --context <address> --format md --limit 5`.
 
 - Open inbox notes, findings filed by other projects:
-  `cue list --context <project> --type note --filter "status=open"`
+  `cue list --context <project> --type note --filter "metadata.status=open"`
   under `note/inbox/`.
 
 Triage each inbox note: fold it into a task (new or existing) and
@@ -71,7 +71,7 @@ instead of creating tasks there.
 - Every task gets a goal and done-conditions.
 - Point out superseded, duplicate or stale tasks you come across and
   propose closing them; close them once agreed.
-- Propose sub-projects (`cue update <address> --kind project`); never
+- Propose sub-projects (`cue update <address> --set kind=project`); never
   designate one yourself.
 - Log project-level decisions in the project context, and work-level
   ones in the context where the work happened.
