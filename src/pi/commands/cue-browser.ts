@@ -34,6 +34,7 @@ import { injectArgs } from "./context-inject"
 import { linkContext } from "./context-pins"
 import { currentTask, normalizeTaskAddress, setSessionTask, taskContextOf } from "../lib/session-task"
 import { registerMainViewKey } from "../lib/main-view-keys"
+import { defaultMetadataFlags } from "../lib/metadata"
 
 const editorCommand = (): string =>
   process.env.VISUAL || process.env.EDITOR || "nvim"
@@ -319,10 +320,9 @@ async function createArtifact(
   type: string,
   filename: string,
 ): Promise<{ path: string } | { error: string }> {
-  const status = type === "task" || type === "plan" ? ["-f", "status=open"] : []
   const r = await pi.exec(
     "cue",
-    ["add", "--type", type, "--context", address, ...status, filename, ""],
+    ["add", "--type", type, "--context", address, ...defaultMetadataFlags(type), filename, ""],
     { cwd },
   )
   const out = r.stdout.trim().split("\n").pop() ?? ""

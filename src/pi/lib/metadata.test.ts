@@ -1,5 +1,5 @@
 import { describe, expect, test } from "bun:test"
-import { meta, metadataOf } from "./metadata"
+import { defaultMetadataFlags, meta, metadataOf } from "./metadata"
 
 describe("metadataOf", () => {
   test("returns the metadata map of a row", () => {
@@ -26,5 +26,14 @@ describe("meta", () => {
     expect(meta({ metadata: { kind: "" } }, "kind")).toBeUndefined()
     expect(meta({ metadata: { kind: 3 } }, "kind")).toBeUndefined()
     expect(meta(undefined, "kind")).toBeUndefined()
+  })
+})
+
+describe("defaultMetadataFlags", () => {
+  test("tasks start open at normal priority, plans and notes open, others bare", () => {
+    expect(defaultMetadataFlags("task")).toEqual(["-f", "status=open", "-f", "priority=normal"])
+    expect(defaultMetadataFlags("plan")).toEqual(["-f", "status=open"])
+    expect(defaultMetadataFlags("note")).toEqual(["-f", "status=open"])
+    expect(defaultMetadataFlags("trace")).toEqual([])
   })
 })

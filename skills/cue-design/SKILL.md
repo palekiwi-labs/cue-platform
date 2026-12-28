@@ -35,7 +35,8 @@ converge.
 
 - `note/ideas/<slug>.md`
   Atomic idea notes. One idea per file.
-  - Status: reuses standard cue frontmatter (`status: open | complete | closed`).
+  - Status: the standard `metadata.status` (`open | complete | closed`),
+    set with `cue update <address> --set status=<status>`.
     - `open`: Live, under active discussion.
     - `complete`: Agreed and ready to fold into the final blueprint.
     - `closed`: Rejected or dropped.
@@ -59,9 +60,9 @@ converge.
 Do not rely on injecting all idea notes into prompt context. Agents query and
 filter idea notes directly using cue:
 
-- List open ideas: `cue list --context <slug> --type note --filter "status=open"`
-- List completed ideas: `cue list --context <slug> --type note --filter "status=complete"`
-- List rejected ideas: `cue list --context <slug> --type note --filter "status=closed"`
+- List open ideas: `cue list --context <slug> --type note --filter "metadata.status=open"`
+- List completed ideas: `cue list --context <slug> --type note --filter "metadata.status=complete"`
+- List rejected ideas: `cue list --context <slug> --type note --filter "metadata.status=closed"`
 
 ## The Session Loop
 
@@ -106,4 +107,4 @@ A design task is complete when:
 - Asking the operator to classify or confirm status after every single exchange.
 - Promoting invariants without explicit operator sign-off.
 - Compounding imagined complexity across sessions without building a slice.
-- Inventing custom status names instead of using standard cue frontmatter.
+- Inventing custom status names instead of the standard statuses.

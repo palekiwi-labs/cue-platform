@@ -313,7 +313,7 @@ export class CueBrowser implements Component {
   private contextsFlat = false
   /** Contexts view lists archived contexts too. */
   private showArchived = false
-  /** Contexts view lists projects only (kind: project). */
+  /** Contexts view lists projects only (metadata.kind: project). */
   private projectsOnly = false
   /** What the contexts and sessions views list; S toggles repo and root. */
   private scope: BrowserScope = "store"

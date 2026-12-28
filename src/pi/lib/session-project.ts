@@ -5,7 +5,7 @@ import type { BranchEntry } from "./current-context"
 /**
  * The session's project: the newest `custom` entry of this type on the
  * active branch. Recorded whenever the session associates a context with
- * `kind: project`, and kept while the session moves to other contexts, so
+ * `metadata.kind: project`, and kept while the session moves to other contexts, so
  * a coordinator session stays one after linking a member context or
  * setting a task in it.
  */
@@ -36,7 +36,7 @@ export function setSessionProject(
   pi.appendEntry(SESSION_PROJECT_TYPE, { project } satisfies SessionProjectData)
 }
 
-/** Record `context` as the session's project when it has `kind: project`. */
+/** Record `context` as the session's project when it has `metadata.kind: project`. */
 export function markProjectContext(
   pi: Pick<ExtensionAPI, "appendEntry">,
   branch: readonly BranchEntry[],

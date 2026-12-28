@@ -6,8 +6,13 @@
 - Stay in scope; capture the rest as a task or note.
 - Log after every commit, discovery or dead end.
 - Give delegated agents their context in the prompt and `$CUE_CONTEXT`.
-- Mark tasks `in-progress` when starting and `complete` when done;
-  never attest steps the operator must verify.
+- cue sets no defaults and checks no values; supply them. Create a
+  task with `-f status=open -f priority=normal -f kind=<kind>`, a plan
+  or note with `-f status=open`. Use only the statuses and priorities
+  listed above.
+- Mark tasks `in-progress` when starting and `complete` when done, with
+  `cue update <address> --set status=<status>`; never attest steps the
+  operator must verify.
 - When stopping mid-task, hand over with `cue-handover`.
 - Act only on a hand-over selected for this session; others are
   history.

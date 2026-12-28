@@ -14,7 +14,7 @@ not implementation—never create a task or start building.
 
 - Target context: `inbox` in the current repository scope.
 - If `inbox` does not exist in this scope, create it first:
-  `cue context create inbox --title "Inbox"`.
+  `cue context create inbox`.
 
 ## Protocol
 

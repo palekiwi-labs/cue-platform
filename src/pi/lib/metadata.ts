@@ -9,3 +9,10 @@ export function meta(row: unknown, key: string): string | undefined {
   const v = metadataOf(row)[key]
   return typeof v === "string" && v !== "" ? v : undefined
 }
+
+/** `cue add` flags for the metadata a new artifact of `type` starts with; cue sets none. */
+export function defaultMetadataFlags(type: string): string[] {
+  if (type === "task") return ["-f", "status=open", "-f", "priority=normal"]
+  if (type === "plan" || type === "note") return ["-f", "status=open"]
+  return []
+}
