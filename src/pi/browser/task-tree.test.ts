@@ -22,9 +22,9 @@ const show = (rows: TaskTreeRow[]): string[] =>
 describe("buildTaskTree", () => {
   const artifacts = [
     art("spec/index.md"),
-    art("task/root.md", { status: "in-progress", priority: "high" }),
+    art("task/root.md", { metadata: { status: "in-progress", priority: "high" } }),
     art("task/child.md", { parent: `${C}/task/root.md` }),
-    art("task/done.md", { status: "complete" }),
+    art("task/done.md", { metadata: { status: "complete" } }),
     art("plan/p.md", { parent: `${C}/task/root.md` }),
     art("plan/master.md", { parent: C }),
     art("trace/handoff-a.md", { parent: `${C}/task/root.md`, created_at: 1 }),

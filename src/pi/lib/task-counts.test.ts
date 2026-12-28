@@ -35,7 +35,7 @@ describe("foldTasks", () => {
 
 describe("loadTaskCounts", () => {
   test("folds store-wide cue list task rows of the given contexts", async () => {
-    const row = (address: string, frontmatter: Record<string, unknown>) => ({ address, type: "task", frontmatter })
+    const row = (address: string, frontmatter: Record<string, unknown>) => ({ address, type: "task", frontmatter: { created_at: 1, metadata: frontmatter } })
     const stdout = JSON.stringify([
       row("o/r/one/task/a.md", { status: "open", priority: "critical" }),
       row("o/r/one/task/b.md", { status: "in-progress" }),

@@ -14,7 +14,7 @@ def running-sessions []: nothing -> list<string> {
 
 def pick []: nothing -> string {
   let running = (running-sessions)
-  let projects = (^cue context list --scope store --filter kind=project | lines)
+  let projects = (^cue context list --scope store --filter metadata.kind=project | lines)
   if ($projects | is-empty) { error make --unspanned { msg: "no projects in the store" } }
   let rows = ($projects | each {|a|
     let parts = ($a | split row "/")

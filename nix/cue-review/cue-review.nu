@@ -173,7 +173,7 @@ def slugify [name: string] {
 # Create the review context if missing. With strict, an existing context
 # must carry exactly the requested parent; otherwise a default parent is
 # only applied at creation and an existing context keeps its own parent.
-def ensure-context [repo: path, slug: string, title: string, parent: any, strict: bool] {
+def ensure-context [repo: path, slug: string, parent: any, strict: bool] {
   let status = (do { ^cue status -C $repo --context $slug --json } | complete)
   if $status.exit_code == 0 {
     # cue has no reparent: refuse a parent the existing context lacks
@@ -185,7 +185,7 @@ def ensure-context [repo: path, slug: string, title: string, parent: any, strict
     }
   } else {
     let args = if $parent == null { [] } else { [--parent $parent] }
-    let created = (do { ^cue context create $slug --title $title -C $repo ...$args } | complete)
+    let created = (do { ^cue context create $slug -C $repo ...$args } | complete)
     if $created.exit_code != 0 { die $created.stderr }
     log $"created context ($slug)"
   }
@@ -196,7 +196,7 @@ def ensure-context [repo: path, slug: string, title: string, parent: any, strict
 def default-parent [repo: path] {
   let status = (do { ^cue status -C $repo --context pr-reviews --json } | complete)
   if $status.exit_code == 0 { return ($status.stdout | from json | get address) }
-  let created = (do { ^cue context create pr-reviews --title "PR reviews" --kind coord -C $repo } | complete)
+  let created = (do { ^cue context create pr-reviews --set kind=coord -C $repo } | complete)
   if $created.exit_code != 0 { die $created.stderr }
   log "created context pr-reviews"
   let again = (do { ^cue status -C $repo --context pr-reviews --json } | complete)
@@ -809,7 +809,7 @@ def sh-quote [s: string] {
 # fire a review tmux window. Detached success means accepted, not reviewed.
 # t: { kind, base_sha, head_sha, refs, context, title, window, pr? }
 def dispatch [repo: path, manifest: path, t: record, --foreground, --force] {
-  ensure-context $repo $t.context $t.title $t.parent ($t | get -o strict_parent | default false)
+  ensure-context $repo $t.context $t.parent ($t | get -o strict_parent | default false)
   if $foreground {
     exit (run-review $manifest $t.context $t.base_sha $t.head_sha $repo $t)
   }

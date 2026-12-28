@@ -12,6 +12,7 @@ import type { Target } from "../lib/default-target"
 import { readFileSync } from "node:fs"
 import type { SessionRowsProgress } from "../lib/session-files"
 import { saturationText } from "../lib/saturation-color"
+import { meta } from "../lib/metadata"
 import type { KeybindingsManager, Theme } from "@earendil-works/pi-coding-agent"
 import { getMarkdownTheme } from "@earendil-works/pi-coding-agent"
 import {
@@ -1134,7 +1135,7 @@ export class CueBrowser implements Component {
     if (!a) return
     if (a.type !== "task") return this.notify(`${field} is set on tasks only`)
     const fallback = field === "status" ? "open" : "normal"
-    const current = typeof a.frontmatter[field] === "string" ? (a.frontmatter[field] as string) : fallback
+    const current = meta(a.frontmatter, field) ?? fallback
     let handle: OverlayHandle | undefined
     const picker = new FieldPicker(this.theme, field, a.name, current, (value) => {
       handle?.hide()
@@ -2132,7 +2133,7 @@ export class CueBrowser implements Component {
   /** One non-task artifact: type, name and ref mark, with status (or age) right-aligned. */
   private artifactRowText(a: StoreArtifact, width: number, viaRef: boolean, now?: number): string {
     const t = this.theme
-    const status = a.type === "task" && now !== undefined && typeof a.frontmatter.status === "string" ? a.frontmatter.status : ""
+    const status = a.type === "task" && now !== undefined ? meta(a.frontmatter, "status") ?? "" : ""
     const age = now !== undefined ? t.fg("muted", relativeAge(createdAt(a), now).padStart(4)) : ""
     const right = [status ? t.fg((STATUS_COLORS[status] ?? "muted") as Parameters<Theme["fg"]>[0], status) : "", age]
       .filter(Boolean).join(" ")

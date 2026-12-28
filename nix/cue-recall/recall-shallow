@@ -103,7 +103,8 @@ def build_cards(meta):
         base = os.path.join(LX.STORE, a)
         fm, _ = LX.split_frontmatter(LX.read(os.path.join(base,
                                                           "context.md")))
-        desc = " ".join(_str(fm.get("description")).split())
+        fmeta = LX.metadata(fm)
+        desc = " ".join(_str(fmeta.get("description")).split())
         intent = desc
         if not intent:
             sp = os.path.join(base, "spec", "index.md")
@@ -114,12 +115,12 @@ def build_cards(meta):
         if os.path.isdir(tdir):
             for p in LX.md_files(tdir):
                 tfm, _ = LX.split_frontmatter(LX.read(p))
-                t = _str(tfm.get("title")) or os.path.basename(p)[:-3]
+                t = os.path.basename(p)[:-3]
                 try:
                     ts = int(str(tfm.get("created_at") or 0))
                 except ValueError:
                     ts = 0
-                tasks.append((ts, _str(tfm.get("status")), t))
+                tasks.append((ts, _str(LX.metadata(tfm).get("status")), t))
         tasks.sort(key=lambda x: -x[0])
         if not intent and tasks:
             intent = tasks[0][2]
@@ -143,8 +144,8 @@ def build_cards(meta):
                 logs.append((title, bl, frozenset(LX.tokenize(title)),
                              [frozenset(LX.tokenize(b)) for b in bl]))
         out[a] = {
-            "title": m["title"], "kind": _str(fm.get("kind")),
-            "mode": _str(fm.get("mode")), "intent": intent,
+            "kind": _str(fmeta.get("kind")),
+            "mode": _str(fmeta.get("mode")), "intent": intent,
             "parent": m["parent"], "refs": m["refs"],
             "tasks": [t for _, _, t in tasks], "logs": logs,
         }
@@ -201,8 +202,6 @@ def make_card(addr, raw, qt, idf, n_recent=3, n_match=3, n_tasks=3,
 
     def render(nr, nm, nt, bullets):
         head = addr
-        if raw["title"]:
-            head += f" ({_words(raw['title'], 14)})"
         lines = [f"context: {head}"]
         if raw["intent"]:
             lines.append(f"intent: {_words(raw['intent'], 35)}")
@@ -310,7 +309,7 @@ def evidence(raw, qt, idf, n=2, words=24):
     """Up to n lines of the context that best match the query.
 
     Log entries first (title plus best bullet, scored by the IDF of
-    the query tokens they contain), then task titles, then the intent.
+    the query tokens they contain), then task slugs, then the intent.
     """
     scored = []
     for i, (title, bl, ttok, btok) in enumerate(raw["logs"]):
@@ -362,11 +361,11 @@ def agent_report(idx, cards_raw, res, query, terms=None, scope=None,
         a, raw = r["address"], cards_raw[r["address"]]
         row = rows.get(a, {})
         results.append({
-            "address": a, "title": row.get("title") or raw["title"],
+            "address": a,
             "bucket": b, "probability": round(r["probability"], 3),
             "score": r["score"], "lexical_rank": r["lexical_rank"],
-            "root": r["root"], "kind": row.get("kind") or raw["kind"],
-            "mode": row.get("mode") or raw["mode"],
+            "root": r["root"], "kind": raw["kind"],
+            "mode": raw["mode"],
             "parent": row.get("parent") or raw["parent"],
             "last_logged_at": row.get("last_logged_at"),
             "evidence": evidence(raw, qt, idf),
@@ -397,8 +396,7 @@ def agent_report(idx, cards_raw, res, query, terms=None, scope=None,
             lines += ["", labels[x["bucket"]]]
             last = x["bucket"]
         k += 1
-        title = f" - {_words(x['title'], 14)}" if x["title"] else ""
-        lines.append(f"{k}. {x['address']}{title}")
+        lines.append(f"{k}. {x['address']}")
         meta = [y for y in (x["kind"], x["mode"]) if y]
         bits = ["/".join(meta)] if meta else []
         if x["parent"]:

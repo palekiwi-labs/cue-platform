@@ -1,4 +1,5 @@
 import { execFile } from "node:child_process"
+import { meta } from "./metadata"
 
 /**
  * Tasks of one context by state, shaped like the field a future
@@ -65,8 +66,8 @@ export function parseTaskRows(stdout: string): TaskFields[] {
     const fm = r.frontmatter ?? {}
     out.push({
       context: parts.slice(0, 3).join("/"),
-      status: typeof fm.status === "string" ? fm.status : null,
-      priority: typeof fm.priority === "string" ? fm.priority : null,
+      status: meta(fm, "status") ?? null,
+      priority: meta(fm, "priority") ?? null,
     })
   }
   return out

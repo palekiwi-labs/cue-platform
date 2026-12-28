@@ -84,14 +84,14 @@ describe("temperature", () => {
 describe("projects", () => {
   const forest = parseContextTree(JSON.stringify({ roots: [{
     context: "area", scope: "org/repo", children: [
-      { context: "proj", scope: "org/repo", kind: "project", children: [
+      { context: "proj", scope: "org/repo", metadata: { kind: "project" }, children: [
         { context: "member", scope: "org/repo", children: [] },
       ] },
-      { context: "other", scope: "org/repo", children: [] },
+      { context: "other", scope: "org/repo", kind: "project", children: [] },
     ],
   }] }))
 
-  test("the tree parses kind", () => {
+  test("the tree parses kind from metadata only", () => {
     expect(forest.find(r => r.slug === "proj")?.kind).toBe("project")
     expect(forest.find(r => r.slug === "other")?.kind).toBeUndefined()
   })

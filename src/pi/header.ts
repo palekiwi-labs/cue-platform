@@ -7,6 +7,7 @@ import { relativeAge } from "./browser/model"
 import { PRIORITY_COLORS, PRIORITY_ICONS, STATUS_COLORS } from "./task-reader/tasks"
 import { cueBestEffort } from "./commands/common"
 import { currentWorkdir } from "./lib/session-workdir"
+import { meta } from "./lib/metadata"
 
 export const HEADER_TASKS = 20
 
@@ -67,13 +68,13 @@ export function headerTasks(json: string, limit: number): HeaderTask[] {
   return rows
     .flatMap((r): HeaderTask[] => {
       const fm = r?.frontmatter ?? {}
-      const status = String(fm.status ?? "")
+      const status = meta(fm, "status") ?? ""
       if (!(status in STATUS_LABELS)) return []
       return [{
         slug: String(r.name ?? "").replace(/\.md$/, ""),
         context: String(r.context ?? ""),
         status,
-        priority: String(fm.priority ?? "normal"),
+        priority: meta(fm, "priority") ?? "normal",
         createdAt: Number(fm.created_at) || 0,
       }]
     })

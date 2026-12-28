@@ -1,4 +1,5 @@
 import type { StoreArtifact } from "../task-graph/graph"
+import { meta } from "../lib/metadata"
 
 /** A task as the reader lists it. */
 export interface TaskRow {
@@ -69,9 +70,9 @@ export function contextTasks(artifacts: readonly StoreArtifact[], context: strin
     .map((a) => ({
       address: a.address,
       name: a.name,
-      status: str(a.frontmatter.status) ?? "open",
-      priority: str(a.frontmatter.priority) ?? "normal",
-      kind: str(a.frontmatter.kind),
+      status: meta(a.frontmatter, "status") ?? "open",
+      priority: meta(a.frontmatter, "priority") ?? "normal",
+      kind: meta(a.frontmatter, "kind"),
     }))
 }
 

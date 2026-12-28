@@ -1,3 +1,5 @@
+import { meta } from "../lib/metadata"
+
 /** One artifact of the store as `cue list --json --frontmatter` reports it, keyed by canonical address. */
 export interface StoreArtifact {
   address: string
@@ -16,7 +18,6 @@ export interface Link {
   /** Canonical address of the context holding the target. */
   context: string
   status?: string
-  title?: string
   /** False when the target is not among the loaded artifacts. */
   known: boolean
 }
@@ -100,8 +101,7 @@ function link(address: string, index: Map<string, StoreArtifact>): Link {
     type: parts[3]!,
     name: parts.slice(4).join("/").replace(/\.md$/, ""),
     context: contextOf(address),
-    status: hit ? str(hit.frontmatter.status) : undefined,
-    title: hit ? str(hit.frontmatter.title) : undefined,
+    status: hit ? meta(hit.frontmatter, "status") : undefined,
     known: hit !== undefined,
   }
 }

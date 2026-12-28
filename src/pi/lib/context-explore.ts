@@ -2,6 +2,7 @@ import type { ExtensionAPI } from "@earendil-works/pi-coding-agent"
 import { readFile } from "node:fs/promises"
 import { join } from "node:path"
 import { contextRecency } from "./context-recency"
+import { meta } from "./metadata"
 
 export type Exec = Pick<ExtensionAPI, "exec">
 
@@ -18,8 +19,7 @@ export class ExploreError extends Error {}
 interface ContextRecord {
   context: string
   scope: string
-  title?: string | null
-  description?: string | null
+  metadata?: Record<string, unknown> | null
   archived_at?: number | null
   parent?: string | null
   refs?: string[] | null
@@ -97,31 +97,26 @@ function asList(v: unknown): string[] {
   return typeof v === "string" && v !== "" ? [v] : []
 }
 
-function linkLine(address: string, byAddress: Map<string, ContextRecord>): string {
-  const c = byAddress.get(address)
-  if (!c) return `  - ${address}`
-  return `  - ${address}${c.title ? `  ${c.title}` : ""}`
-}
+const linkLine = (address: string): string => `  - ${address}`
 
 function identityBlock(
   address: string,
   self: ContextRecord,
   children: ContextRecord[],
-  byAddress: Map<string, ContextRecord>,
 ): string {
   const lines = [`address: ${address}`]
-  if (self.title) lines.push(`title: ${self.title}`)
-  if (self.description) lines.push(`description: ${self.description}`)
+  const description = meta(self, "description")
+  if (description) lines.push(`description: ${description}`)
   if (self.archived_at) lines.push("archived: yes")
-  if (self.parent) lines.push("parent:", linkLine(self.parent, byAddress))
+  if (self.parent) lines.push("parent:", linkLine(self.parent))
   const refs = asList(self.refs)
   if (refs.length > 0) {
-    lines.push("refs:", ...refs.map((r) => linkLine(r, byAddress)))
+    lines.push("refs:", ...refs.map(linkLine))
   }
   if (children.length > 0) {
     lines.push(
       `children (${children.length}):`,
-      ...children.map((c) => linkLine(addressOf(c), byAddress)),
+      ...children.map((c) => linkLine(addressOf(c))),
     )
   }
   return `<identity>\n${lines.join("\n")}\n</identity>`
@@ -139,19 +134,18 @@ function tasksBlock(address: string, artifacts: ArtifactRecord[]): string {
   const tasks = artifacts
     .filter((a) => a.type === "task")
     .filter((a) => {
-      const s = String(a.frontmatter?.status ?? "open")
+      const s = meta(a.frontmatter, "status") ?? "open"
       return s !== "complete" && s !== "closed"
     })
     .sort(
       (a, b) =>
-        rank(a.frontmatter?.priority) - rank(b.frontmatter?.priority) ||
+        rank(meta(a.frontmatter, "priority")) - rank(meta(b.frontmatter, "priority")) ||
         a.name.localeCompare(b.name),
     )
   if (tasks.length === 0) return ""
   const lines = tasks.map((t) => {
-    const fm = t.frontmatter ?? {}
-    const title = fm.title ? `  ${String(fm.title)}` : ""
-    return `${String(fm.status ?? "open")}  ${String(fm.priority ?? "normal")}  ${artifactAddress(address, t)}${title}`
+    const fm = t.frontmatter
+    return `${meta(fm, "status") ?? "open"}  ${meta(fm, "priority") ?? "normal"}  ${artifactAddress(address, t)}`
   })
   return `<tasks outstanding>\n${lines.join("\n")}\n</tasks>`
 }
@@ -210,7 +204,7 @@ function selectDocuments(artifacts: ArtifactRecord[]): Documents {
     masterPlan: plans.find((p) => p.name === "index.md"),
     openPlans: plans
       .filter((p) => p.name !== "index.md")
-      .filter((p) => OPEN.has(String(p.frontmatter?.status ?? "open")))
+      .filter((p) => OPEN.has(meta(p.frontmatter, "status") ?? "open"))
       .sort(byName),
     handoffs: handoffs.slice(0, HANDOFF_HISTORY).reverse(),
     olderHandoffs: Math.max(0, handoffs.length - HANDOFF_HISTORY),
@@ -371,7 +365,7 @@ function footer(store: string): string {
 
 /**
  * Describe one context at the given detail. Linked contexts are listed
- * with titles, never expanded. Output depends only on
+ * by address, never expanded. Output depends only on
  * the store and the address, not on the calling session.
  */
 export async function exploreContext(
@@ -388,8 +382,7 @@ export async function exploreContext(
   const contexts = await cueJson<ContextRecord[]>(
     pi, cwd, ["context", "list", "--no-root", "--scope", "store", "--archived", "--json"], [],
   )
-  const byAddress = new Map(contexts.map((c) => [addressOf(c), c]))
-  const self = byAddress.get(address)
+  const self = contexts.find((c) => addressOf(c) === address)
   if (!self || !status.store) {
     throw new ExploreError(`no such context ${address}`)
   }
@@ -398,7 +391,7 @@ export async function exploreContext(
     .filter((c) => c.parent === address)
     .sort((a, b) => addressOf(a).localeCompare(addressOf(b)))
 
-  const sections = [identityBlock(address, self, children, byAddress)]
+  const sections = [identityBlock(address, self, children)]
   if (detail !== "identity") {
     const [body, recency, artifacts, logs] = await Promise.all([
       readText(join(store, address, "context.md")),

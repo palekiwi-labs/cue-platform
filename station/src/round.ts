@@ -104,12 +104,12 @@ export function roundName(now: number): string {
   return `station/round-${now}.json`;
 }
 
-export async function ensureContext(dir: string, context: string, title: string): Promise<string> {
+export async function ensureContext(dir: string, context: string): Promise<string> {
   let status: string;
   try {
     status = await spawnAsync("cue", ["status", "-C", dir, "--context", context, "--json"], dir);
   } catch {
-    await spawnAsync("cue", ["context", "create", context, "--title", title, "-C", dir], dir);
+    await spawnAsync("cue", ["context", "create", context, "-C", dir], dir);
     status = await spawnAsync("cue", ["status", "-C", dir, "--context", context, "--json"], dir);
   }
   return (JSON.parse(status) as { address: string }).address;
@@ -117,7 +117,7 @@ export async function ensureContext(dir: string, context: string, title: string)
 
 /** Writes the round as a review artifact and returns its canonical address. */
 export async function submitRound(dir: string, context: string, round: Round): Promise<string> {
-  const address = await ensureContext(dir, context, `Review ${round.branch ?? context}`);
+  const address = await ensureContext(dir, context);
   const name = roundName(round.submitted_at);
   const tmp = mkdtempSync(join(tmpdir(), "station-round-"));
   try {

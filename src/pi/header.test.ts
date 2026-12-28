@@ -14,7 +14,7 @@ describe("revisionText", () => {
 })
 
 const row = (name: string, context: string, status: string, created_at: number, priority = "normal") =>
-  ({ name: `${name}.md`, context, frontmatter: { status, priority, created_at } })
+  ({ name: `${name}.md`, context, frontmatter: { created_at, metadata: { status, priority } } })
 
 describe("headerTasks", () => {
   test("open and in-progress only, wip first, each newest first, capped", () => {

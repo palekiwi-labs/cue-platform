@@ -10,14 +10,14 @@ const task = (name: string, status: string, priority: string, extra: Record<stri
   address: `${C}/task/${name}.md`,
   type: "task",
   name,
-  frontmatter: { status, priority, kind: "build", ...extra },
+  frontmatter: { metadata: { status, priority, kind: "build" }, ...extra },
 })
 const artifacts: StoreArtifact[] = [
   task("done-high", "complete", "high"),
   task("low", "open", "low"),
   task("high", "in-progress", "high", { refs: [`${C}/note/n.md`, "o/r/other/task/x.md"] }),
   { address: `${C}/note/n.md`, type: "note", name: "n", frontmatter: {} },
-  { address: `${C}/plan/p.md`, type: "plan", name: "p", frontmatter: { parent: `${C}/task/high.md`, status: "open" } },
+  { address: `${C}/plan/p.md`, type: "plan", name: "p", frontmatter: { parent: `${C}/task/high.md`, metadata: { status: "open" } } },
   task("other-ctx", "open", "high"),
 ].map((a) => (a.name === "other-ctx" ? { ...a, address: "o/r/other/task/other-ctx.md" } : a))
 
@@ -145,7 +145,7 @@ describe("TaskReader", () => {
   test("reload keeps the highlighted task after it re-sorts", () => {
     const g = reader()
     expect(g.current()?.name).toBe("high")
-    const changed = artifacts.map((a) => (a.name === "high" ? { ...a, frontmatter: { ...a.frontmatter, status: "complete" } } : a))
+    const changed = artifacts.map((a) => (a.name === "high" ? { ...a, frontmatter: { ...a.frontmatter, metadata: { ...(a.frontmatter.metadata as object), status: "complete" } } } : a))
     g.reload(contextTasks(changed, C), changed)
     expect(g.current()?.name).toBe("high")
     expect(g.current()?.status).toBe("complete")
@@ -170,7 +170,7 @@ describe("TaskReader", () => {
 
   test("reload opens the section a task moved to", () => {
     const g = reader()
-    const changed = artifacts.map((a) => (a.name === "high" ? { ...a, frontmatter: { ...a.frontmatter, status: "closed" } } : a))
+    const changed = artifacts.map((a) => (a.name === "high" ? { ...a, frontmatter: { ...a.frontmatter, metadata: { ...(a.frontmatter.metadata as object), status: "closed" } } } : a))
     g.reload(contextTasks(changed, C), changed)
     expect(g.current()?.name).toBe("high")
     expect(g.render(60).map(plain).some((l) => l.includes("▾ closed"))).toBe(true)

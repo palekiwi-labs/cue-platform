@@ -37,7 +37,7 @@ async function setup(view: BrowserStart["view"] = "contexts", days = 30, taskCou
     setPriority: async (address: string, priority: string) => {
       setPriorities.push([address, priority])
       const a = artifacts.find((x) => x.address === address)
-      if (a) a.frontmatter.priority = priority
+      if (a) a.frontmatter.metadata = { ...(a.frontmatter.metadata as object), priority }
       return { changes: [] }
     },
     newSession: (address: string, target: string, task?: string) => {
@@ -159,7 +159,7 @@ describe("CueBrowser navigation keys", () => {
   test("artifacts: l sets the selected task as the active task", async () => {
     const s = await setup("artifacts", 30)
     s.artifacts.push(
-      { address: "o/r/fresh/task/t.md", type: "task", name: "t", frontmatter: { status: "open" } },
+      { address: "o/r/fresh/task/t.md", type: "task", name: "t", frontmatter: { metadata: { status: "open" } } },
     )
     s.browser.handleInput("v")
     s.browser.handleInput("r")
@@ -176,7 +176,7 @@ describe("CueBrowser navigation keys", () => {
   test("artifacts: P picks a priority for the selected task and redrawing shows it", async () => {
     const s = await setup("artifacts", 30)
     s.artifacts.push(
-      { address: "o/r/fresh/task/t.md", type: "task", name: "t", frontmatter: { status: "open", priority: "normal", kind: "build" } },
+      { address: "o/r/fresh/task/t.md", type: "task", name: "t", frontmatter: { metadata: { status: "open", priority: "normal", kind: "build" } } },
     )
     s.browser.handleInput("v")
     s.browser.handleInput("r")
@@ -197,7 +197,7 @@ describe("CueBrowser navigation keys", () => {
     const s = await setup("artifacts", 30)
     s.artifacts.push(
       { address: "o/r/fresh/spec/index.md", type: "spec", name: "index", frontmatter: {} },
-      { address: "o/r/fresh/task/t.md", type: "task", name: "t", frontmatter: { status: "open", priority: "low", kind: "build" } },
+      { address: "o/r/fresh/task/t.md", type: "task", name: "t", frontmatter: { metadata: { status: "open", priority: "low", kind: "build" } } },
     )
     s.browser.handleInput("v")
     s.browser.handleInput("r")
@@ -217,7 +217,7 @@ describe("CueBrowser navigation keys", () => {
   test("artifacts: task tree with plan under its task, n starts a session on it", async () => {
     const s = await setup("artifacts", 30)
     s.artifacts.push(
-      { address: "o/r/fresh/task/t.md", type: "task", name: "t", frontmatter: { status: "open", kind: "build" } },
+      { address: "o/r/fresh/task/t.md", type: "task", name: "t", frontmatter: { metadata: { status: "open", kind: "build" } } },
       { address: "o/r/fresh/plan/p.md", type: "plan", name: "p", frontmatter: { parent: "o/r/fresh/task/t.md" } },
     )
     s.browser.handleInput("v")
@@ -235,7 +235,7 @@ describe("CueBrowser navigation keys", () => {
 
   test("artifacts: j and k are not bound", async () => {
     const s = await setup("artifacts", 30)
-    s.artifacts.push({ address: "o/r/fresh/task/t.md", type: "task", name: "t", frontmatter: { status: "open" } })
+    s.artifacts.push({ address: "o/r/fresh/task/t.md", type: "task", name: "t", frontmatter: { metadata: { status: "open" } } })
     s.browser.handleInput("v")
     s.browser.handleInput("r")
     await tick()

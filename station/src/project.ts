@@ -196,7 +196,7 @@ function tmuxSession(env: NodeJS.ProcessEnv): string | null {
 /** Detects the project from `--project` or the tmux session and loads its subtree and repositories. */
 export function detectProject(flag: string | undefined, env: NodeJS.ProcessEnv = process.env): Project | null {
   const address = chooseProject(flag, tmuxSession(env), () =>
-    parseAddresses(capture("cue", ["context", "list", "--scope", "store", "--filter", "kind=project"])),
+    parseAddresses(capture("cue", ["context", "list", "--scope", "store", "--filter", "metadata.kind=project"])),
   );
   if (address === null) return null;
   const subtree = parseAddresses(capture("cue", ["context", "list", "--root", address, "--scope", "store"]));

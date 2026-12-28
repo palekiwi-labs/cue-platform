@@ -1,15 +1,15 @@
 import { readFileSync, statSync } from "node:fs"
 import { join } from "node:path"
-import { cueStoreRoot, parseFrontmatterField } from "./store-fields"
+import { cueStoreRoot, parseMetadataField } from "./store-fields"
 
 /** The kinds of work a task can be; they select the session's mode skill. */
 export const TASK_KINDS = ["research", "design", "build", "review", "learn"] as const
 
 export type TaskKind = (typeof TASK_KINDS)[number]
 
-/** The task's `kind:` when it is one of TASK_KINDS, else undefined. */
+/** The task's `metadata.kind` when it is one of TASK_KINDS, else undefined. */
 export function parseTaskKind(text: string): TaskKind | undefined {
-  const value = parseFrontmatterField(text, "kind")
+  const value = parseMetadataField(text, "kind")
   return (TASK_KINDS as readonly string[]).includes(value ?? "") ? (value as TaskKind) : undefined
 }
 
