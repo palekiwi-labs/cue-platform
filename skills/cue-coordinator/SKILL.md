@@ -117,7 +117,8 @@ React by outcome:
 - `no_report`: the turn ended without `thread_report`. Read the
   commits and send a message asking it to finish and report.
 - `crashed`, `timed_out`, `failed_to_start`, `vanished`: look at the
-  facts; resend with a narrower step or a larger `timeoutSec`. If it
+  facts; resend with a narrower step, or with a larger `timeoutSec` on
+  `thread_send` (seconds, default 3600). If it
   fails twice, escalate to the operator.
 - `cancelled`: you or the operator stopped it; nothing to do.
 
