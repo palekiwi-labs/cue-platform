@@ -83,7 +83,7 @@ describe("readTmuxNames", () => {
 
 describe("readContextTitle", () => {
   test("reads the title from the store and never throws", () => {
-    const store = tempStore({ "o/r/ctx": "---\ntitle: The title\n---\n", "o/r/desc": "---\ndescription: Desc\n---\n" })
+    const store = tempStore({ "o/r/ctx": "---\nmetadata:\n  title: The title\n---\n", "o/r/desc": "---\nmetadata:\n  description: Desc\n---\n" })
     try {
       expect(readContextTitle("o/r/ctx", { CUE_STORE: store })).toBe("The title")
       expect(readContextTitle("o/r/desc", { CUE_STORE: store })).toBe("Desc")
@@ -115,7 +115,7 @@ describe.skipIf(!natsServerBin)("registerNatsTelemetry", () => {
     const { server, nc } = await setup()
     const { pi, fire } = fakePi()
     const sid = "20261114-134753-ae2a53-builder-1"
-    const store = tempStore({ "o/r/first": "---\ntitle: First\n---\n", "o/r/second": "---\ntitle: Second\n---\n" })
+    const store = tempStore({ "o/r/first": "---\nmetadata:\n  title: First\n---\n", "o/r/second": "---\nmetadata:\n  title: Second\n---\n" })
     cleanups.push(async () => rmSync(store, { recursive: true, force: true }))
     const branch: unknown[] = [
       { type: "custom", customType: "session-description", data: { text: "Initial description" } },

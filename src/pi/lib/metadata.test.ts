@@ -21,11 +21,17 @@ describe("meta", () => {
     expect(meta({ metadata: { kind: "project" } }, "kind")).toBe("project")
   })
 
-  test("ignores top-level keys, empty and non-string values", () => {
+  test("ignores top-level keys, empty values and lists", () => {
     expect(meta({ kind: "project" }, "kind")).toBeUndefined()
     expect(meta({ metadata: { kind: "" } }, "kind")).toBeUndefined()
-    expect(meta({ metadata: { kind: 3 } }, "kind")).toBeUndefined()
+    expect(meta({ metadata: { kind: ["a"] } }, "kind")).toBeUndefined()
     expect(meta(undefined, "kind")).toBeUndefined()
+  })
+
+  test("renders number and boolean values as strings", () => {
+    const row = { metadata: { priority: 1, flag: true } }
+    expect(meta(row, "priority")).toBe("1")
+    expect(meta(row, "flag")).toBe("true")
   })
 })
 

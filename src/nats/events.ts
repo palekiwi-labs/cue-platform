@@ -1,3 +1,5 @@
+import { parseMetadataField } from "../pi/lib/store-fields"
+
 export const SCHEMA_VERSION = 1
 export const EVENT_STREAM = "AGENT_EVENTS"
 export const REGISTRY_BUCKET = "agents"
@@ -82,36 +84,13 @@ export function agentNameOf(env: NodeJS.ProcessEnv): string | undefined {
   return env.CUE_AGENT_NAME?.trim() || undefined
 }
 
-function scalar(raw: string): string | undefined {
-  const value = raw.trim()
-  if (!value) return undefined
-  if (value.length >= 2 && value.startsWith('"') && value.endsWith('"')) {
-    try {
-      return (JSON.parse(value) as string).trim() || undefined
-    } catch {
-      return undefined
-    }
-  }
-  if (value.length >= 2 && value.startsWith("'") && value.endsWith("'")) {
-    return value.slice(1, -1).replaceAll("''", "'").trim() || undefined
-  }
-  return value.replace(/\s+#.*$/, "").trim() || undefined
-}
-
 /**
- * Title of a context from its `context.md`: the frontmatter `title`,
- * falling back to `description`. Single-line scalars only.
+ * Title of a context from its `context.md`: `metadata.title`, falling
+ * back to `metadata.description`.
  */
 export function contextTitleOf(markdown: string): string | undefined {
-  const lines = markdown.split(/\r?\n/)
-  if (lines[0]?.trim() !== "---") return undefined
-  const fields: Record<string, string | undefined> = {}
-  for (const line of lines.slice(1)) {
-    if (line.trim() === "---") break
-    const m = /^(title|description):(.*)$/.exec(line)
-    if (m) fields[m[1] as string] = scalar(m[2] as string)
-  }
-  const title = fields.title ?? fields.description
+  const clean = (v: string | undefined) => v?.replace(/\s+/g, " ").trim() || undefined
+  const title = clean(parseMetadataField(markdown, "title")) ?? clean(parseMetadataField(markdown, "description"))
   return title ? truncate(title, INPUT_PREVIEW_CHARS) : undefined
 }
 
