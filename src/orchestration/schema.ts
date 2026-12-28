@@ -2,7 +2,9 @@ import { createHash } from "node:crypto"
 
 export const THREAD_BUCKET = "cue_threads"
 export const TURN_STREAM = "CUE_THREAD_TURNS"
-export const TURN_SUBJECT_ROOT = "cue.thread.v1.turn"
+export const THREAD_SUBJECT_ROOT = "cue.thread.v1"
+// Subject token of turn-ended events; the event type is "turn.ended".
+export const TURN_ENDED = "turn_ended"
 
 export const OUTCOMES = [
   "done",
@@ -52,6 +54,7 @@ export interface TurnEndedEvent {
   v: 1
   type: "turn.ended"
   role: string
+  task: string
   threadId: string
   runId: string
   session: number
@@ -67,20 +70,31 @@ export function isToken(value: string): boolean {
   return TOKEN.test(value)
 }
 
-export function sanitizeRole(project: string): string {
+export function sanitizeToken(project: string): string {
   return project.replace(/[^A-Za-z0-9_-]+/g, "_")
 }
 
-export function turnSubject(role: string, threadId: string): string {
-  return `${TURN_SUBJECT_ROOT}.${role}.${threadId}`
+function base64urlToken(value: string): string {
+  return Buffer.from(value, "utf8").toString("base64url")
 }
 
-export function roleSubjects(role: string): string {
-  return `${TURN_SUBJECT_ROOT}.${role}.>`
+/** Subject prefix of one task: base64url tokens, since addresses may contain dots. */
+export function taskSubjectPrefix(task: string): string {
+  // <org>/<repo>/<context>/task/<name>.md: the name is everything after the type segment.
+  const name = task.split("/").slice(4).join("/").replace(/\.md$/, "")
+  return `${THREAD_SUBJECT_ROOT}.${base64urlToken(taskContext(task))}.${base64urlToken(name)}`
 }
 
-export function consumerName(role: string): string {
-  return `coord_${role}`
+export function turnSubject(task: string): string {
+  return `${taskSubjectPrefix(task)}.${TURN_ENDED}`
+}
+
+export function taskFilter(task: string): string {
+  return `${taskSubjectPrefix(task)}.*`
+}
+
+export function sessionConsumerName(sessionId: string): string {
+  return `sess_${sanitizeToken(sessionId)}`
 }
 
 export function unitName(threadId: string, runId: string): string {

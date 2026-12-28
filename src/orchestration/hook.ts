@@ -17,7 +17,7 @@ export async function publishWithRetry(
   let last: unknown
   for (let i = 0; i < attempts; i++) {
     try {
-      await js.publish(turnSubject(event.role, event.threadId), JSON.stringify(event), { msgID: event.runId, timeout: 3_000 })
+      await js.publish(turnSubject(event.task), JSON.stringify(event), { msgID: event.runId, timeout: 3_000 })
       return
     } catch (error) {
       last = error
@@ -64,6 +64,7 @@ export async function endTurn(
       v: 1,
       type: "turn.ended",
       role: record.role,
+      task: record.task,
       threadId,
       runId,
       session: record.session,

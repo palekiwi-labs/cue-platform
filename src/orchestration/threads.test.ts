@@ -59,7 +59,7 @@ describe.skipIf(!natsServerBin)("thread operations", () => {
     expect(listed[0]!.state).toBe("idle")
     expect(listed[0]!.last?.outcome).toBe("vanished")
     await listThreads(ops, "lazy")
-    const consumer = await turnConsumer(orch, "lazy", record.id)
+    const consumer = await turnConsumer(orch, record.task)
     const msg = await consumer.next({ expires: 2_000 })
     expect(msg!.json<TurnEndedEvent>().runId).toBe(runId)
     expect(await consumer.next({ expires: 1_000 })).toBeNull()
