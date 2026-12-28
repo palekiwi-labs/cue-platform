@@ -1,6 +1,7 @@
 import type { JetStreamClient } from "@nats-io/jetstream"
 import type { KV } from "@nats-io/kv"
 import { deriveOutcome, type ExitEvidence, type ReportRead } from "./outcome"
+import type { TurnFacts, TurnReport } from "./report"
 import { readRecord, ThreadConflict, writeRecord } from "./records"
 import { turnSubject, type Outcome, type ThreadRecord, type TurnEndedEvent } from "./schema"
 
@@ -28,7 +29,8 @@ export async function publishWithRetry(
 }
 
 export interface EndTurnOptions {
-  derive: (record: ThreadRecord) => { outcome: Outcome; note: string }
+  derive: (record: ThreadRecord) => { outcome: Outcome; note: string; report?: TurnReport }
+  facts?: (record: ThreadRecord) => TurnFacts
   evidence: ExitEvidence | null
   now?: number
   publishAttempts?: number
@@ -52,14 +54,17 @@ export async function endTurn(
 ): Promise<TurnEndedEvent | null> {
   const now = options.now ?? Date.now()
   const attempts = options.attempts ?? 5
-  let derived: { outcome: Outcome; note: string } | undefined
+  let derived: { outcome: Outcome; note: string; report?: TurnReport } | undefined
+  let facts: TurnFacts | undefined
   for (let i = 0; ; i++) {
     const current = await readRecord(kv, threadId)
     if (!current) return null
     const { record, revision } = current
     if (record.state !== "running" || record.run?.runId !== runId) return null
+    // Computed once so that a retry after a lost race publishes the same outcome and facts.
     derived ??= options.derive(record)
-    const { outcome, note } = derived
+    if (options.facts) facts ??= options.facts(record)
+    const { outcome, note, report } = derived
     const event: TurnEndedEvent = {
       v: 1,
       type: "turn.ended",
@@ -72,6 +77,8 @@ export async function endTurn(
       note,
       endedAt: now,
       evidence: options.evidence,
+      ...(report ? { report } : {}),
+      ...(facts ? { facts } : {}),
     }
     await publishWithRetry(js, event, options.publishAttempts)
     try {
@@ -81,7 +88,15 @@ export async function endTurn(
         run: undefined,
         turns: record.turns + 1,
         updatedAt: now,
-        last: { runId, session: record.session, outcome, note, endedAt: now },
+        last: {
+          runId,
+          session: record.session,
+          outcome,
+          note,
+          endedAt: now,
+          ...(report ? { report } : {}),
+          ...(facts ? { facts } : {}),
+        },
       }, revision)
       return event
     } catch (error) {

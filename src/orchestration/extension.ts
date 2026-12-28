@@ -9,6 +9,7 @@ import { formatEvents, formatSummary, sessionFilters, SessionFollowController } 
 import { natsSettings, openOrchestration, type Orchestration } from "./infra"
 import { stateRoot, type LaunchConfig } from "./launch"
 import { readRecord } from "./records"
+import { REPORT_STATUSES, validateReport, writeReport } from "./report"
 import { isTaskAddress, sanitizeToken, taskFilter, threadIdFor, type ThreadRecord } from "./schema"
 import { cancelTurn, createThread, endIfVanished, listThreads, sendTurn, type ThreadOps, type ThreadReadOps } from "./threads"
 
@@ -55,7 +56,34 @@ function sessionIdFor(ctx: ExtensionContext): string {
   return ctx.sessionManager.getSessionId()
 }
 
+export function registerThreadReport(pi: ExtensionAPI, reportPath: string): void {
+  pi.registerTool({
+    name: "thread_report",
+    label: "thread report",
+    description:
+      "End this thread turn with its report. Call it alone, as the last call of the turn: " +
+      "the turn ends with it. Commits, worktree state and cue artifacts of the turn are " +
+      "collected automatically; do not list them.",
+    parameters: Type.Object({
+      status: Type.Union(REPORT_STATUSES.map((s) => Type.Literal(s)), {
+        description: "done: the task is complete; waiting: you need an answer or decision; blocked: you cannot continue.",
+      }),
+      summary: Type.String({ description: "What this turn did and where it leaves the task." }),
+      questions: Type.Optional(Type.Array(Type.String(), { description: "Questions for the coordinator; required when waiting." })),
+      blockers: Type.Optional(Type.Array(Type.String(), { description: "What stops the work; required when blocked." })),
+    }),
+    async execute(_id, args) {
+      const report = validateReport(args)
+      if (typeof report === "string") throw new Error(report)
+      writeReport(reportPath, report, Date.now())
+      return { content: [{ type: "text" as const, text: `Reported ${report.status}.` }], details: {}, terminate: true }
+    },
+  })
+}
+
 export function registerThreadOrchestration(pi: ExtensionAPI): void {
+  // Thread turns report through this tool and register nothing else.
+  if (process.env.CUE_REPORT_PATH) registerThreadReport(pi, process.env.CUE_REPORT_PATH)
   // Thread turns are pi sessions too; they must never take events.
   if (process.env.CUE_THREAD_ID) return
 
@@ -142,13 +170,13 @@ export function registerThreadOrchestration(pi: ExtensionAPI): void {
     parameters: Type.Object({
       thread: Type.String({ description: "Thread id." }),
       prompt: Type.String({ description: "Message for the next turn." }),
-      fresh: Type.Optional(
+      newSession: Type.Optional(
         Type.Boolean({ description: "Start a new session: the prompt built from the task, with this message appended." }),
       ),
       timeoutSec: Type.Optional(Type.Integer({ minimum: 1, description: "Runtime limit of the turn. Default 3600." })),
     }),
     async execute(_id, args) {
-      const { runId } = await sendTurn(await ops(), args.thread, args.prompt, { timeoutSec: args.timeoutSec, fresh: args.fresh })
+      const { runId } = await sendTurn(await ops(), args.thread, args.prompt, { timeoutSec: args.timeoutSec, newSession: args.newSession })
       return textResult(`Thread ${args.thread}: turn ${runId} started.`)
     },
   })

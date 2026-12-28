@@ -201,4 +201,16 @@ describe.skipIf(!natsServerBin)("session subscriptions", () => {
   test("formatEvents names outcomes and tasks", () => {
     expect(formatEvents([event("o/r/c/task/fix.md", "x")])).toContain(`${THREAD} (o/r/c/task/fix.md): done: n`)
   })
+
+  test("formatEvents lists questions, blockers and facts", () => {
+    const text = formatEvents([{
+      ...event("o/r/c/task/fix.md", "x"),
+      outcome: "waiting",
+      report: { status: "waiting", summary: "n", questions: ["which?"], blockers: ["no key"] },
+      facts: { head: "abc", commits: ["abc fix"], dirty: true, artifacts: ["o/r/c/note/a.md"] },
+    }])
+    for (const line of ["  question: which?", "  blocker: no key", "  head: abc (uncommitted changes), 1 new commit(s)", "    abc fix", "  artifact: o/r/c/note/a.md"]) {
+      expect(text).toContain(line)
+    }
+  })
 })

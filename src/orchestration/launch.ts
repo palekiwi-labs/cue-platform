@@ -6,7 +6,8 @@ import { join } from "node:path"
 import type { KV } from "@nats-io/kv"
 import { ENV_ALLOWLIST } from "../supervisor/launch"
 import type { NatsSettings } from "./infra"
-import { mutateRecord } from "./records"
+import { mutateRecord, readRecord } from "./records"
+import { headOf } from "./report"
 import { sessionId, unitName, type ThreadRecord } from "./schema"
 
 export const DEFAULT_TIMEOUT_SEC = 3_600
@@ -112,7 +113,7 @@ export function assertTimeout(value: number): void {
 
 /**
  * Moves the thread from idle to running by compare-and-set and starts the
- * turn unit; `fresh` starts the turn in a new session in the same write.
+ * turn unit; `newSession` starts the turn in a new session in the same write.
  * A failed systemd-run puts the record back and rethrows.
  */
 export async function startTurn(
@@ -120,21 +121,30 @@ export async function startTurn(
   config: LaunchConfig,
   threadId: string,
   prompt: string,
-  options: { timeoutSec?: number; fresh?: boolean; now?: () => number; launchUnit?: LaunchUnit } = {},
+  options: {
+    timeoutSec?: number
+    newSession?: boolean
+    now?: () => number
+    launchUnit?: LaunchUnit
+    readHead?: (cwd: string) => string | undefined
+  } = {},
 ): Promise<{ record: ThreadRecord; runId: string }> {
   const now = options.now ?? Date.now
   const runId = newId()
   const timeoutSec = options.timeoutSec ?? DEFAULT_TIMEOUT_SEC
   const unit = unitName(threadId, runId)
   assertTimeout(timeoutSec)
+  // git runs once before the compare-and-set loop; the worktree of a thread never changes.
+  const existing = await readRecord(kv, threadId)
+  const startHead = existing ? (options.readHead ?? headOf)(existing.record.cwd) : undefined
   const claimed = await mutateRecord(kv, threadId, (record) =>
     record.state === "idle"
       ? {
           ...record,
           state: "running",
-          session: options.fresh ? record.session + 1 : record.session,
+          session: options.newSession ? record.session + 1 : record.session,
           updatedAt: now(),
-          run: { runId, unit, startedAt: now(), timeoutSec },
+          run: { runId, unit, startedAt: now(), timeoutSec, ...(startHead ? { startHead } : {}) },
         }
       : null,
   )
@@ -148,11 +158,11 @@ export async function startTurn(
     const argv = turnArgv(config, { threadId, runId, session: claimed.record.session, cwd: claimed.record.cwd, prompt, timeoutSec })
     ;(options.launchUnit ?? systemdRun)(argv, config.env)
   } catch (error) {
-    // The claim already counted a fresh session; undo it so the next turn resumes the old one.
+    // The claim already counted a new session; undo it so the next turn resumes the old one.
     const session = claimed.record.session
     await mutateRecord(kv, threadId, (record) =>
       record.run?.runId === runId
-        ? { ...record, state: "idle", run: undefined, session: options.fresh ? session - 1 : session, updatedAt: now() }
+        ? { ...record, state: "idle", run: undefined, session: options.newSession ? session - 1 : session, updatedAt: now() }
         : null,
     )
     const stderr = (error as { stderr?: string }).stderr?.trim()

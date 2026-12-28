@@ -33,7 +33,9 @@ export function readReport(runDir: string): Report | null {
     return { status: "blocked", note: "invalid report" };
   }
   if (report === null) return { status: "blocked", note: "no report" };
-  const { status, note } = report as Record<string, unknown>;
+  // thread_report writes summary; note is the field of the older report command.
+  const { status, note: legacyNote, summary } = report as Record<string, unknown>;
+  const note = legacyNote ?? summary;
   if (!REPORT_STATUSES.includes(status as Report["status"]) || (note !== undefined && typeof note !== "string")) {
     return { status: "blocked", note: "invalid report" };
   }

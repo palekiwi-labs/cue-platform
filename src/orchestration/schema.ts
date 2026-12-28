@@ -1,4 +1,5 @@
 import { createHash } from "node:crypto"
+import type { TurnFacts, TurnReport } from "./report"
 
 export const THREAD_BUCKET = "cue_threads"
 export const TURN_STREAM = "CUE_THREAD_TURNS"
@@ -26,6 +27,8 @@ export interface TurnSummary {
   outcome: Outcome
   note: string
   endedAt: number
+  report?: TurnReport
+  facts?: TurnFacts
 }
 
 export interface ThreadRecord {
@@ -45,6 +48,7 @@ export interface ThreadRecord {
     unit: string
     startedAt: number
     timeoutSec: number
+    startHead?: string
     cancelRequested?: boolean
   }
   last?: TurnSummary
@@ -62,6 +66,8 @@ export interface TurnEndedEvent {
   note: string
   endedAt: number
   evidence: { serviceResult: string; exitCode: string; exitStatus: string } | null
+  report?: TurnReport
+  facts?: TurnFacts
 }
 
 const TOKEN = /^[A-Za-z0-9_-]+$/

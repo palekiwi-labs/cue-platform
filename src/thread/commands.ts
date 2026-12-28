@@ -3,9 +3,7 @@ import { existsSync } from "node:fs";
 import { join } from "node:path";
 import { isTerminal, type SupervisorRunState } from "../pi/lib/supervisor-client";
 import { fetchRuns, submitWithRetry, SupervisorError, type SupervisorClient } from "../supervisor/client";
-import { REPORT_STATUSES, type Report } from "../supervisor/result";
 import type { RunSpec } from "../supervisor/spec";
-import { writeJsonAtomic } from "../supervisor/store";
 import { parseTaskAddress, storeRoot } from "./address";
 import { listThreads, readThread, resolveThread, saveThread, ThreadError, threadDir, type ThreadRecord } from "./registry";
 
@@ -197,22 +195,4 @@ export async function status(deps: ThreadDeps, options: { thread?: string; proje
     deps.out(JSON.stringify(rows, null, 2));
     return 0;
   });
-}
-
-/** `report done|blocked|waiting --note <text>`: write the turn's report for the supervisor. */
-export function report(deps: ThreadDeps, args: string[]): number {
-  const [statusArg, flag, note, ...rest] = args;
-  if (!REPORT_STATUSES.includes(statusArg as Report["status"]) || flag !== "--note" || !note?.trim() || rest.length) {
-    deps.err(`usage: cue-thread report ${REPORT_STATUSES.join("|")} --note <text>`);
-    return 2;
-  }
-  const path = deps.env.CUE_REPORT_PATH;
-  const missing = ["CUE_REPORT_PATH", "CUE_RUN_ID"].filter((name) => !deps.env[name]);
-  if (missing.length || !path) {
-    deps.err(`cue-thread: ${missing.join(" and ")} unset; report only works inside a supervisor run`);
-    return 2;
-  }
-  const value: Report = { status: statusArg as Report["status"], note };
-  writeJsonAtomic(path, value);
-  return 0;
 }

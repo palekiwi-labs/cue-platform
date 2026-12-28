@@ -124,21 +124,21 @@ export async function createThread(
 }
 
 /**
- * Runs the next turn of a thread. `fresh` starts it in a new session whose
+ * Runs the next turn of a thread. `newSession` starts it in a new session whose
  * first prompt is built from the task again, with `prompt` appended.
  */
 export async function sendTurn(
   ops: ThreadOps,
   threadId: string,
   prompt: string,
-  options: { timeoutSec?: number; fresh?: boolean } = {},
+  options: { timeoutSec?: number; newSession?: boolean } = {},
 ): Promise<{ record: ThreadRecord; runId: string }> {
   const current = await readRecord(ops.orch.kv, threadId)
   if (current) await endIfVanished(ops, current.record)
-  const message = options.fresh && current ? taskPrompt(current.record, prompt) : prompt
+  const message = options.newSession && current ? taskPrompt(current.record, prompt) : prompt
   return startTurn(ops.orch.kv, ops.config, threadId, message, {
     timeoutSec: options.timeoutSec,
-    fresh: options.fresh,
+    newSession: options.newSession,
     now: ops.now,
     launchUnit: ops.launchUnit,
   })

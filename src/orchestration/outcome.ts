@@ -1,3 +1,4 @@
+import { validateReport, type TurnReport } from "./report"
 import type { Outcome } from "./schema"
 
 export interface ExitEvidence {
@@ -9,9 +10,7 @@ export interface ExitEvidence {
 export type ReportRead =
   | { kind: "missing" }
   | { kind: "invalid"; reason: string }
-  | { kind: "ok"; status: "done" | "blocked" | "waiting"; note: string }
-
-const REPORT_STATUSES = ["done", "blocked", "waiting"]
+  | { kind: "ok"; report: TurnReport }
 
 export function parseReport(text: string | null): ReportRead {
   if (text === null) return { kind: "missing" }
@@ -21,12 +20,8 @@ export function parseReport(text: string | null): ReportRead {
   } catch {
     return { kind: "invalid", reason: "report is not JSON" }
   }
-  const { status, note } = (value ?? {}) as Record<string, unknown>
-  if (typeof status !== "string" || !REPORT_STATUSES.includes(status)) {
-    return { kind: "invalid", reason: "report has no valid status" }
-  }
-  if (note !== undefined && typeof note !== "string") return { kind: "invalid", reason: "report note is not a string" }
-  return { kind: "ok", status: status as "done" | "blocked" | "waiting", note: (note as string | undefined) ?? "" }
+  const report = validateReport(value)
+  return typeof report === "string" ? { kind: "invalid", reason: report } : { kind: "ok", report }
 }
 
 function exitDescription(evidence: ExitEvidence): string {
@@ -47,15 +42,15 @@ function failedToStart(evidence: ExitEvidence): boolean {
  */
 export function deriveOutcome(
   evidence: ExitEvidence,
-  report: ReportRead,
+  read: ReportRead,
   cancelRequested: boolean,
-): { outcome: Outcome; note: string } {
+): { outcome: Outcome; note: string; report?: TurnReport } {
   if (cancelRequested) return { outcome: "cancelled", note: "cancelled by the coordinator" }
   if (evidence.serviceResult === "timeout") return { outcome: "timed_out", note: "runtime limit reached" }
   if (failedToStart(evidence)) return { outcome: "failed_to_start", note: exitDescription(evidence) }
   const clean = evidence.serviceResult === "success" && evidence.exitCode === "exited" && evidence.exitStatus === "0"
   if (!clean) return { outcome: "crashed", note: exitDescription(evidence) }
-  if (report.kind === "missing") return { outcome: "no_report", note: "turn exited without a report" }
-  if (report.kind === "invalid") return { outcome: "no_report", note: report.reason }
-  return { outcome: report.status, note: report.note }
+  if (read.kind === "missing") return { outcome: "no_report", note: "turn exited without a report" }
+  if (read.kind === "invalid") return { outcome: "no_report", note: read.reason }
+  return { outcome: read.report.status, note: read.report.summary, report: read.report }
 }
