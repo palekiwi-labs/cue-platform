@@ -2,7 +2,7 @@ import { afterEach, describe, expect, test } from "bun:test"
 import { existsSync, mkdirSync, mkdtempSync, realpathSync, rmSync, writeFileSync } from "node:fs"
 import { tmpdir } from "node:os"
 import { join } from "node:path"
-import { addWorktree } from "./add"
+import { addWorktree, lookupRepoContext, syncMergeMethod } from "./add"
 import { main, parseAdd } from "./cli"
 
 const CONTEXT = "acme/app/feature"
@@ -175,24 +175,29 @@ describe("cue-worktree add", () => {
     expect(result.created).toBe(true)
   })
 
-  test("caches the merge method of the repo context and unsets it when missing", () => {
-    const { home, env, repo } = setup()
-    git(repo, "remote", "set-url", "origin", "https://github.com/acme/app.git")
-    const repoContext = join(home, "cue", "acme", "app", "repo")
-    const writeMerge = (merge: string) => {
-      mkdirSync(repoContext, { recursive: true })
-      writeFileSync(join(repoContext, "context.md"), `---\nmetadata:\n  merge: ${merge}\n---\n`)
-    }
-    writeMerge("direct")
-    const result = addWorktree({ repo, branch: "feat/m", context: CONTEXT }, env)
+  test("syncs cue.merge from the repo context lookup", () => {
+    const { env, repo } = setup()
+    const found = (metadata: Record<string, unknown> | null) => () => ({ ok: true as const, metadata })
+    const result = addWorktree({ repo, branch: "feat/m", context: CONTEXT }, env, found({ merge: "direct" }))
     expect(git(repo, "config", "--local", "--get", "cue.merge")).toBe("direct")
     expect(config(result.path, "cue.merge")).toBe("direct")
-    writeMerge("pr")
-    addWorktree({ repo, branch: "feat/m", context: CONTEXT }, env)
+    addWorktree({ repo, branch: "feat/m", context: CONTEXT }, env, found({ merge: "pr" }))
     expect(config(repo, "cue.merge")).toBe("pr")
-    rmSync(repoContext, { recursive: true, force: true })
-    expect(addWorktree({ repo, branch: "feat/n", context: CONTEXT }, env).created).toBe(true)
+    addWorktree({ repo, branch: "feat/m", context: CONTEXT }, env, () => ({ ok: false, error: "boom" }))
+    expect(config(repo, "cue.merge")).toBe("pr")
+    addWorktree({ repo, branch: "feat/m", context: CONTEXT }, env, found({ merge: "squash" }))
     expect(config(repo, "cue.merge")).toBeNull()
+    syncMergeMethod(repo, env, found({ merge: "pr" }))
+    addWorktree({ repo, branch: "feat/m", context: CONTEXT }, env, found({}))
+    expect(config(repo, "cue.merge")).toBeNull()
+    syncMergeMethod(repo, env, found({ merge: "pr" }))
+    expect(addWorktree({ repo, branch: "feat/n", context: CONTEXT }, env, found(null)).created).toBe(true)
+    expect(config(repo, "cue.merge")).toBeNull()
+  })
+
+  test("lookupRepoContext reports a missing cue binary as a failure", () => {
+    const { env, repo } = setup()
+    expect(lookupRepoContext(repo, { ...env, PATH: "/nonexistent" }).ok).toBe(false)
   })
 
   test("main exits 2 on usage errors and 1 on refused adds", () => {

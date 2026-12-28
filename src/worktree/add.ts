@@ -104,30 +104,59 @@ function writeConfig(root: string, branch: string, context: string, base: string
   must(root, "config", `branch.${branch}.cue-context`, context)
 }
 
-function repoMerge(root: string, env: NodeJS.ProcessEnv): string | null {
+export type RepoContextLookup =
+  | { ok: true; metadata: Record<string, unknown> | null }
+  | { ok: false; error: string }
+
+const MERGE_METHODS = ["direct", "pr"]
+
+/** Reads the metadata of the `repo` context in the scope of `root`; `metadata` is null when the context does not exist. */
+export function lookupRepoContext(root: string, env: NodeJS.ProcessEnv = process.env): RepoContextLookup {
   try {
-    const proc = Bun.spawnSync(["cue", "status", "-C", root, "--context", "repo", "--json"], {
+    const proc = Bun.spawnSync(["cue", "context", "list", "-C", root, "--scope", "repo", "--archived", "--json"], {
       stdout: "pipe",
       stderr: "pipe",
       env: { ...process.env, ...env },
+      timeout: 10_000,
     })
-    if (proc.exitCode !== 0) return null
-    const merge = JSON.parse(proc.stdout.toString())?.metadata?.merge
-    return merge === "direct" || merge === "pr" ? merge : null
-  } catch {
-    return null
+    if (proc.exitCode !== 0) return { ok: false, error: proc.stderr.toString().trim() || `exit ${proc.exitCode}` }
+    const contexts = JSON.parse(proc.stdout.toString()) as { context: string; metadata?: Record<string, unknown> }[]
+    const repo = contexts.find((c) => c.context === "repo")
+    return { ok: true, metadata: repo ? (repo.metadata ?? {}) : null }
+  } catch (error) {
+    return { ok: false, error: String(error) }
   }
 }
 
-/** Caches `metadata.merge` of the `<org>/<repo>/repo` context as `cue.merge` in the shared git config. */
-export function cacheMergeMethod(root: string, env: NodeJS.ProcessEnv = process.env): void {
-  const merge = repoMerge(root, env)
-  if (merge !== null) must(root, "config", "--local", "cue.merge", merge)
-  else if (git(root, "config", "--local", "--get", "cue.merge").ok) must(root, "config", "--local", "--unset-all", "cue.merge")
+/** Mirrors `metadata.merge` of the `repo` context into `cue.merge` of the shared git config, for the git hooks. */
+export function syncMergeMethod(
+  root: string,
+  env: NodeJS.ProcessEnv = process.env,
+  lookup: typeof lookupRepoContext = lookupRepoContext,
+): void {
+  const result = lookup(root, env)
+  if (!result.ok) {
+    process.stderr.write(`cue-worktree: cannot read the repo context, keeping cue.merge: ${result.error}\n`)
+    return
+  }
+  const merge = result.metadata?.merge
+  if (typeof merge === "string" && MERGE_METHODS.includes(merge)) {
+    must(root, "config", "--local", "cue.merge", merge)
+    return
+  }
+  if (merge !== undefined) {
+    process.stderr.write(`cue-worktree: invalid metadata.merge '${String(merge)}' in the repo context, unsetting cue.merge\n`)
+  }
+  // cue answered: no valid merge method is declared, so a stale cached one must not steer the hooks.
+  if (git(root, "config", "--local", "--get", "cue.merge").ok) must(root, "config", "--local", "--unset-all", "cue.merge")
 }
 
 /** Creates or reuses the worktree of `branch`, linked to `context` and tracking origin/<branch>. */
-export function addWorktree(options: AddOptions, env: NodeJS.ProcessEnv = process.env): AddResult {
+export function addWorktree(
+  options: AddOptions,
+  env: NodeJS.ProcessEnv = process.env,
+  lookup: typeof lookupRepoContext = lookupRepoContext,
+): AddResult {
   const { branch, context } = options
   checkContext(context, env)
   if (!git(options.repo, "check-ref-format", "--branch", branch).ok) throw new AddError(`invalid branch name '${branch}'`)
@@ -150,7 +179,7 @@ export function addWorktree(options: AddOptions, env: NodeJS.ProcessEnv = proces
   const existing = existingWorktree(root, branch)
   if (existing !== null) {
     writeConfig(root, branch, context, newBase)
-    cacheMergeMethod(root, env)
+    syncMergeMethod(root, env, lookup)
     return { path: existing, created: false }
   }
 
@@ -171,6 +200,6 @@ export function addWorktree(options: AddOptions, env: NodeJS.ProcessEnv = proces
     must(root, "worktree", "add", "--no-track", "-b", branch, path, start)
   }
   writeConfig(root, branch, context, newBase)
-  cacheMergeMethod(root, env)
+  syncMergeMethod(root, env, lookup)
   return { path, created: true }
 }
