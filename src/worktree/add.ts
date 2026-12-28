@@ -105,26 +105,43 @@ function writeConfig(root: string, branch: string, context: string, base: string
 }
 
 export type RepoContextLookup =
-  | { ok: true; metadata: Record<string, unknown> | null }
-  | { ok: false; error: string }
+  | { status: "absent" }
+  | { status: "present"; merge: unknown }
+  | { status: "failed"; error: string }
 
+export type CueRunner = (args: string[], env: NodeJS.ProcessEnv) => { exitCode: number | null; stdout: string; stderr: string }
+
+const REPO_CONTEXT = "repo"
+const CHECKOUT_SCOPE = "repo"
 const MERGE_METHODS = ["direct", "pr"]
 
-/** Reads the metadata of the `repo` context in the scope of `root`; `metadata` is null when the context does not exist. */
-export function lookupRepoContext(root: string, env: NodeJS.ProcessEnv = process.env): RepoContextLookup {
+function runCue(args: string[], env: NodeJS.ProcessEnv): ReturnType<CueRunner> {
+  const proc = Bun.spawnSync(["cue", ...args], { stdout: "pipe", stderr: "pipe", env, timeout: 10_000 })
+  return { exitCode: proc.exitCode, stdout: proc.stdout.toString(), stderr: proc.stderr.toString() }
+}
+
+/** Finds the context named `repo` in the JSON of `cue context list`. */
+export function parseRepoContext(json: string): RepoContextLookup {
+  const contexts = JSON.parse(json) as { context: string; metadata?: Record<string, unknown> }[]
+  const repo = contexts.find((c) => c.context === REPO_CONTEXT)
+  if (repo === undefined) return { status: "absent" }
+  return { status: "present", merge: repo.metadata?.merge }
+}
+
+/** Looks up the `repo` context of the repository at `root`, store-wide and regardless of CUE_ROOT. */
+export function lookupRepoContext(
+  root: string,
+  env: NodeJS.ProcessEnv = process.env,
+  run: CueRunner = runCue,
+): RepoContextLookup {
+  const { CUE_ROOT: _, ...cueEnv } = { ...process.env, ...env }
+  const args = ["context", "list", "-C", root, "--scope", CHECKOUT_SCOPE, "--no-root", "--archived", "--json"]
   try {
-    const proc = Bun.spawnSync(["cue", "context", "list", "-C", root, "--scope", "repo", "--archived", "--json"], {
-      stdout: "pipe",
-      stderr: "pipe",
-      env: { ...process.env, ...env },
-      timeout: 10_000,
-    })
-    if (proc.exitCode !== 0) return { ok: false, error: proc.stderr.toString().trim() || `exit ${proc.exitCode}` }
-    const contexts = JSON.parse(proc.stdout.toString()) as { context: string; metadata?: Record<string, unknown> }[]
-    const repo = contexts.find((c) => c.context === "repo")
-    return { ok: true, metadata: repo ? (repo.metadata ?? {}) : null }
+    const result = run(args, cueEnv)
+    if (result.exitCode !== 0) return { status: "failed", error: result.stderr.trim() || `exit ${result.exitCode}` }
+    return parseRepoContext(result.stdout)
   } catch (error) {
-    return { ok: false, error: String(error) }
+    return { status: "failed", error: String(error) }
   }
 }
 
@@ -135,11 +152,11 @@ export function syncMergeMethod(
   lookup: typeof lookupRepoContext = lookupRepoContext,
 ): void {
   const result = lookup(root, env)
-  if (!result.ok) {
+  if (result.status === "failed") {
     process.stderr.write(`cue-worktree: cannot read the repo context, keeping cue.merge: ${result.error}\n`)
     return
   }
-  const merge = result.metadata?.merge
+  const merge = result.status === "present" ? result.merge : undefined
   if (typeof merge === "string" && MERGE_METHODS.includes(merge)) {
     must(root, "config", "--local", "cue.merge", merge)
     return
@@ -147,7 +164,7 @@ export function syncMergeMethod(
   if (merge !== undefined) {
     process.stderr.write(`cue-worktree: invalid metadata.merge '${String(merge)}' in the repo context, unsetting cue.merge\n`)
   }
-  // cue answered: no valid merge method is declared, so a stale cached one must not steer the hooks.
+  // The hooks read cue.merge as the declared policy; with none declared in cue, a stale value would enforce a removed one.
   if (git(root, "config", "--local", "--get", "cue.merge").ok) must(root, "config", "--local", "--unset-all", "cue.merge")
 }
 
