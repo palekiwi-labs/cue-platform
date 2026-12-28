@@ -37,3 +37,10 @@ describe("defaultMetadataFlags", () => {
     expect(defaultMetadataFlags("trace")).toEqual([])
   })
 })
+
+test("meta renders number and boolean values as strings and skips lists", () => {
+  const row = { metadata: { priority: 1, flag: true, tags: ["a"] } }
+  expect(meta(row, "priority")).toBe("1")
+  expect(meta(row, "flag")).toBe("true")
+  expect(meta(row, "tags")).toBeUndefined()
+})

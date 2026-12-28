@@ -4,9 +4,10 @@ export function metadataOf(row: unknown): Record<string, unknown> {
   return m !== null && typeof m === "object" && !Array.isArray(m) ? (m as Record<string, unknown>) : {}
 }
 
-/** A non-empty string metadata value of a frontmatter object or JSON row. */
+/** A non-empty scalar metadata value of a frontmatter object or JSON row, as a string. */
 export function meta(row: unknown, key: string): string | undefined {
   const v = metadataOf(row)[key]
+  if (typeof v === "number" || typeof v === "boolean") return String(v)
   return typeof v === "string" && v !== "" ? v : undefined
 }
 
