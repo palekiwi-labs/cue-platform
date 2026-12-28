@@ -1,4 +1,4 @@
-{ pkgs }:
+{ pkgs, cue }:
 let
   source = builtins.path {
     path = ../src;
@@ -27,6 +27,7 @@ pkgs.writeShellApplication {
   runtimeInputs = [
     pkgs.bun
     pkgs.git
+    cue
   ];
   text = ''
     exec bun ${bundle}/cli.js "$@"

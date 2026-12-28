@@ -175,6 +175,26 @@ describe("cue-worktree add", () => {
     expect(result.created).toBe(true)
   })
 
+  test("caches the merge method of the repo context and unsets it when missing", () => {
+    const { home, env, repo } = setup()
+    git(repo, "remote", "set-url", "origin", "https://github.com/acme/app.git")
+    const repoContext = join(home, "cue", "acme", "app", "repo")
+    const writeMerge = (merge: string) => {
+      mkdirSync(repoContext, { recursive: true })
+      writeFileSync(join(repoContext, "context.md"), `---\nmetadata:\n  merge: ${merge}\n---\n`)
+    }
+    writeMerge("direct")
+    const result = addWorktree({ repo, branch: "feat/m", context: CONTEXT }, env)
+    expect(git(repo, "config", "--local", "--get", "cue.merge")).toBe("direct")
+    expect(config(result.path, "cue.merge")).toBe("direct")
+    writeMerge("pr")
+    addWorktree({ repo, branch: "feat/m", context: CONTEXT }, env)
+    expect(config(repo, "cue.merge")).toBe("pr")
+    rmSync(repoContext, { recursive: true, force: true })
+    expect(addWorktree({ repo, branch: "feat/n", context: CONTEXT }, env).created).toBe(true)
+    expect(config(repo, "cue.merge")).toBeNull()
+  })
+
   test("main exits 2 on usage errors and 1 on refused adds", () => {
     expect(main(["remove", "x"])).toBe(2)
     expect(main(["add", "feat/x"])).toBe(2)

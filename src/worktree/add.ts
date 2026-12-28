@@ -104,6 +104,28 @@ function writeConfig(root: string, branch: string, context: string, base: string
   must(root, "config", `branch.${branch}.cue-context`, context)
 }
 
+function repoMerge(root: string, env: NodeJS.ProcessEnv): string | null {
+  try {
+    const proc = Bun.spawnSync(["cue", "status", "-C", root, "--context", "repo", "--json"], {
+      stdout: "pipe",
+      stderr: "pipe",
+      env: { ...process.env, ...env },
+    })
+    if (proc.exitCode !== 0) return null
+    const merge = JSON.parse(proc.stdout.toString())?.metadata?.merge
+    return merge === "direct" || merge === "pr" ? merge : null
+  } catch {
+    return null
+  }
+}
+
+/** Caches `metadata.merge` of the `<org>/<repo>/repo` context as `cue.merge` in the shared git config. */
+export function cacheMergeMethod(root: string, env: NodeJS.ProcessEnv = process.env): void {
+  const merge = repoMerge(root, env)
+  if (merge !== null) must(root, "config", "--local", "cue.merge", merge)
+  else if (git(root, "config", "--local", "--get", "cue.merge").ok) must(root, "config", "--local", "--unset-all", "cue.merge")
+}
+
 /** Creates or reuses the worktree of `branch`, linked to `context` and tracking origin/<branch>. */
 export function addWorktree(options: AddOptions, env: NodeJS.ProcessEnv = process.env): AddResult {
   const { branch, context } = options
@@ -128,6 +150,7 @@ export function addWorktree(options: AddOptions, env: NodeJS.ProcessEnv = proces
   const existing = existingWorktree(root, branch)
   if (existing !== null) {
     writeConfig(root, branch, context, newBase)
+    cacheMergeMethod(root, env)
     return { path: existing, created: false }
   }
 
@@ -148,5 +171,6 @@ export function addWorktree(options: AddOptions, env: NodeJS.ProcessEnv = proces
     must(root, "worktree", "add", "--no-track", "-b", branch, path, start)
   }
   writeConfig(root, branch, context, newBase)
+  cacheMergeMethod(root, env)
   return { path, created: true }
 }

@@ -9,7 +9,10 @@
 let
   system = pkgs.stdenv.hostPlatform.system;
   cue-supervisor = import ./cue-supervisor.nix { inherit pkgs; };
-  cue-worktree = import ./cue-worktree.nix { inherit pkgs; };
+  cue-worktree = import ./cue-worktree.nix {
+    inherit pkgs;
+    inherit (cue.packages.${system}) cue;
+  };
 in
 {
   pi = pkgs.pi-coding-agent;
