@@ -94,10 +94,10 @@ review in its done-conditions; the operator edits that line.
 
 Resolve the settings for the branch's repository:
 
-- `landing:` in the body of `<org>/<repo>/repo`: `local` or `pr`.
-  Unset means `pr`.
-- `merge_approval:` in the task, else the project context: `auto`
-  or `operator`. Unset means `operator`. Ignored with landing `pr`.
+- `metadata.merge` of `<org>/<repo>/repo`: `direct` or `pr`. Unset
+  means `pr`.
+- `metadata.merge_approval` of the task, else of the project context:
+  `auto` or `operator`. Unset means `operator`. Ignored with merge `pr`.
 
 Say when you fall back to a default.
 
@@ -109,13 +109,13 @@ cue-review range $base..<branch> --foreground \
   --context review-<branch-slug> --parent <project>
 ```
 
-For landing `pr`, first fetch and rebase the branch on
-`origin/<default>`, then review against it; for `local`, use the local
+For merge `pr`, first fetch and rebase the branch on
+`origin/<default>`, then review against it; for `direct`, use the local
 default branch. Only a run whose state is `completed` counts as a
 review; a failed or incomplete run must be repeated.
 
 Read the verifier report and decide which verified findings block
-landing. Send blocking ones to the thread with `cue-thread send` (or
+merging. Send blocking ones to the thread with `cue-thread send` (or
 fix them yourself); file the rest as tasks. Re-review when the fixes
 are substantial. After two rounds, or when you cannot judge a finding,
 escalate to the operator. Log each review: run, reviewed commit,
@@ -124,9 +124,9 @@ verified and refuted counts, decision, filed tasks.
 Land only when the last reviewed commit is the branch HEAD, so no
 change made after the review lands unreviewed.
 
-- `local` + `auto`: merge, run the repo's checks, roll out, remove
+- `direct` + `auto`: merge, run the repo's checks, roll out, remove
   the worktree and branch.
-- `local` + `operator`: stop and ask, with the review summary.
+- `direct` + `operator`: stop and ask, with the review summary.
 - `pr`: run checks, save a PR title and
   body (with the review outcome) as a trace, keep the worktree, and
   list the push and `gh pr create` commands under Operator actions.
