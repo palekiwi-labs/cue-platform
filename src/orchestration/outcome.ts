@@ -42,7 +42,7 @@ function failedToStart(evidence: ExitEvidence): boolean {
  */
 export function deriveOutcome(
   evidence: ExitEvidence,
-  report: ReportRead,
+  read: ReportRead,
   cancelRequested: boolean,
 ): { outcome: Outcome; note: string; report?: TurnReport } {
   if (cancelRequested) return { outcome: "cancelled", note: "cancelled by the coordinator" }
@@ -50,7 +50,7 @@ export function deriveOutcome(
   if (failedToStart(evidence)) return { outcome: "failed_to_start", note: exitDescription(evidence) }
   const clean = evidence.serviceResult === "success" && evidence.exitCode === "exited" && evidence.exitStatus === "0"
   if (!clean) return { outcome: "crashed", note: exitDescription(evidence) }
-  if (report.kind === "missing") return { outcome: "no_report", note: "turn exited without a report" }
-  if (report.kind === "invalid") return { outcome: "no_report", note: report.reason }
-  return { outcome: report.report.status, note: report.report.summary, report: report.report }
+  if (read.kind === "missing") return { outcome: "no_report", note: "turn exited without a report" }
+  if (read.kind === "invalid") return { outcome: "no_report", note: read.reason }
+  return { outcome: read.report.status, note: read.report.summary, report: read.report }
 }

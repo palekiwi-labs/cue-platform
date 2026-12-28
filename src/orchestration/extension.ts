@@ -82,6 +82,7 @@ export function registerThreadReport(pi: ExtensionAPI, reportPath: string): void
 }
 
 export function registerThreadOrchestration(pi: ExtensionAPI): void {
+  // Thread turns report through this tool and register nothing else.
   if (process.env.CUE_REPORT_PATH) registerThreadReport(pi, process.env.CUE_REPORT_PATH)
   // Thread turns are pi sessions too; they must never take events.
   if (process.env.CUE_THREAD_ID) return

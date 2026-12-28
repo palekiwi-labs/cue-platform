@@ -61,6 +61,7 @@ export async function endTurn(
     if (!current) return null
     const { record, revision } = current
     if (record.state !== "running" || record.run?.runId !== runId) return null
+    // Computed once so that a retry after a lost race publishes the same outcome and facts.
     derived ??= options.derive(record)
     if (options.facts) facts ??= options.facts(record)
     const { outcome, note, report } = derived

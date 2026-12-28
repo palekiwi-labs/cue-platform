@@ -14,8 +14,9 @@ describe("validateReport", () => {
   test("rejects a missing status or summary and non-string lists", () => {
     expect(validateReport({ status: "x", summary: "s" })).toBe("report has no valid status")
     expect(validateReport({ status: "done", summary: " " })).toBe("report has no summary")
-    expect(validateReport({ status: "done", summary: "s", questions: [1] })).toBe("report questions are not a list of strings")
-    expect(validateReport({ status: "done", summary: "s", blockers: "b" })).toBe("report blockers are not a list of strings")
+    expect(validateReport({ status: "done", summary: "s", questions: [1] })).toBe("report questions are not a list of non-empty strings")
+    expect(validateReport({ status: "done", summary: "s", questions: [" "] })).toBe("report questions are not a list of non-empty strings")
+    expect(validateReport({ status: "done", summary: "s", blockers: "b" })).toBe("report blockers are not a list of non-empty strings")
   })
   test("waiting needs a question, blocked a blocker", () => {
     expect(validateReport({ status: "waiting", summary: "s" })).toBe("a waiting report needs at least one question")
@@ -75,5 +76,18 @@ describe("collectFacts", () => {
       dirty: null,
       artifacts: [],
     })
+  })
+})
+
+describe("thread_report tool", () => {
+  test("writes the report and terminates the turn; rejects an invalid one", async () => {
+    const { registerThreadReport } = await import("./extension")
+    const path = join(mkdtempSync(join(tmpdir(), "report-tool-")), "report.json")
+    let tool: any
+    registerThreadReport({ registerTool: (t: unknown) => (tool = t) } as any, path)
+    const result = await tool.execute("id", { status: "done", summary: "ok" })
+    expect(result.terminate).toBe(true)
+    expect(parseReport(readFileSync(path, "utf8"))).toMatchObject({ kind: "ok", report: { status: "done", summary: "ok" } })
+    await expect(tool.execute("id", { status: "waiting", summary: "s" })).rejects.toThrow("at least one question")
   })
 })

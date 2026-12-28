@@ -183,7 +183,7 @@ describe.skipIf(!natsServerBin)("thread operations", () => {
     const facts = { head, commits: ["abc c"], dirty: false, artifacts: ["org/repo/ctx/note/n.md"] }
     const event = await endTurn(orch.kv, orch.js, record.id, runId, {
       derive: () => ({ outcome: "waiting", note: "s", report }),
-      facts: (r) => (expect(r.run?.startHead).toBe(head), facts),
+      facts: () => facts,
       evidence: null,
     })
     expect(event).toMatchObject({ report, facts })

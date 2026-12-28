@@ -126,7 +126,7 @@ export async function startTurn(
     newSession?: boolean
     now?: () => number
     launchUnit?: LaunchUnit
-    headOf?: (cwd: string) => string | undefined
+    readHead?: (cwd: string) => string | undefined
   } = {},
 ): Promise<{ record: ThreadRecord; runId: string }> {
   const now = options.now ?? Date.now
@@ -134,8 +134,9 @@ export async function startTurn(
   const timeoutSec = options.timeoutSec ?? DEFAULT_TIMEOUT_SEC
   const unit = unitName(threadId, runId)
   assertTimeout(timeoutSec)
+  // git runs once before the compare-and-set loop; the worktree of a thread never changes.
   const existing = await readRecord(kv, threadId)
-  const startHead = existing ? (options.headOf ?? headOf)(existing.record.cwd) : undefined
+  const startHead = existing ? (options.readHead ?? headOf)(existing.record.cwd) : undefined
   const claimed = await mutateRecord(kv, threadId, (record) =>
     record.state === "idle"
       ? {

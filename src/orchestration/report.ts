@@ -23,7 +23,7 @@ export const MAX_ARTIFACTS = 50
 const COMMAND_TIMEOUT_MS = 5_000
 
 function isStringArray(value: unknown): value is string[] {
-  return Array.isArray(value) && value.every((v) => typeof v === "string")
+  return Array.isArray(value) && value.every((v) => typeof v === "string" && v.trim() !== "")
 }
 
 /** Validates a report written by the model; returns the reason it is invalid. */
@@ -33,8 +33,8 @@ export function validateReport(value: unknown): TurnReport | string {
     return "report has no valid status"
   }
   if (typeof summary !== "string" || !summary.trim()) return "report has no summary"
-  if (!isStringArray(questions)) return "report questions are not a list of strings"
-  if (!isStringArray(blockers)) return "report blockers are not a list of strings"
+  if (!isStringArray(questions)) return "report questions are not a list of non-empty strings"
+  if (!isStringArray(blockers)) return "report blockers are not a list of non-empty strings"
   if (status === "waiting" && questions.length === 0) return "a waiting report needs at least one question"
   if (status === "blocked" && blockers.length === 0) return "a blocked report needs at least one blocker"
   return { status: status as ReportStatus, summary, questions, blockers }
@@ -94,13 +94,13 @@ export function collectFacts(
         )
       : []
   const dirty = attempt<boolean | null>(() => exec("git", ["status", "--porcelain"], input.cwd).trim() !== "", null)
-  const since = Math.floor(input.startedAt / 1000)
+  const sinceSec = Math.floor(input.startedAt / 1000)
   const artifacts = attempt(() => {
     const listed = JSON.parse(
       exec("cue", ["list", "--context", taskContext(input.task), "--json", "--frontmatter"], input.cwd),
     ) as Listed[]
     return listed
-      .filter((a) => (a.frontmatter?.updated_at ?? a.frontmatter?.created_at ?? 0) >= since)
+      .filter((a) => (a.frontmatter?.updated_at ?? a.frontmatter?.created_at ?? 0) >= sinceSec)
       .map((a) => a.address)
       .slice(0, MAX_ARTIFACTS)
   }, [])
