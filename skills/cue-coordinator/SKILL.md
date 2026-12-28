@@ -78,9 +78,60 @@ instead of creating tasks there.
 
 ## Do the work
 
-You may do the work yourself, following the kind skill of the active
-task. Starting other sessions or delegating is fine when the operator
-asks for it or the work clearly calls for it.
+Do short, conversational or exploratory work yourself, following the
+kind skill of the active task: design, triage, small fixes, anything
+the operator wants to steer turn by turn. Hand a task to a thread when
+it is a build that can run on its own from its done-conditions, or
+when several tasks should progress in parallel.
+
+## Threads
+
+A thread is a persistent headless pi session working one task in its
+own branch worktree, one turn at a time, as a systemd unit. A task has
+at most one thread. Threads never merge; you review and land them.
+
+Start one:
+
+1. The task exists in the project with a goal and done-conditions,
+   `status: wip`.
+2. Create the worktree in the task's repository:
+   `cue-worktree add <branch> --context <task context>`.
+3. `thread_start` with the task address and the worktree root. Add
+   `prompt` only for instructions the task does not hold.
+
+`thread_start` subscribes this session to the task. When a turn ends,
+a message arrives on its own with the outcome, the thread's summary,
+questions, blockers, new commits, uncommitted changes and cue
+artifacts it wrote. Never poll and never sleep waiting for it; carry
+on with other work or end your turn.
+
+React by outcome:
+
+- `done`: check the done-conditions against the commits, then review
+  and land (below).
+- `waiting`: answer the questions with `thread_send` if the project's
+  artifacts settle them; otherwise ask the operator and relay the
+  answer.
+- `blocked`: remove the blocker (or have the operator do it), then
+  `thread_send`; or close the task with the reason.
+- `no_report`: the turn ended without `thread_report`. Read the
+  commits and send a message asking it to finish and report.
+- `crashed`, `timed_out`, `failed_to_start`, `vanished`: look at the
+  facts; resend with a narrower step, or with a larger `timeoutSec` on
+  `thread_send` (seconds, default 3600). If it
+  fails twice, escalate to the operator.
+- `cancelled`: you or the operator stopped it; nothing to do.
+
+`thread_send` with `newSession: true` restarts the thread in a new pi
+session built from the task again; use it when the old session went
+astray or its history is too long. `thread_cancel` stops a running
+turn. `thread_list` gives the overview, marking the threads this
+session follows.
+
+Subscriptions belong to this pi session. After a restart, a session
+switch or a hand-over, `thread_subscribe` each task whose thread you
+follow; the result shows its state and last outcome. Use
+`thread_unsubscribe` when another session takes a thread over.
 
 ## Review and land
 
@@ -115,7 +166,7 @@ default branch. Only a run whose state is `completed` counts as a
 review; a failed or incomplete run must be repeated.
 
 Read the verifier report and decide which verified findings block
-merging. Send blocking ones to the thread with `cue-thread send` (or
+merging. Send blocking ones to the thread with `thread_send` (or
 fix them yourself); file the rest as tasks. Re-review when the fixes
 are substantial. After two rounds, or when you cannot judge a finding,
 escalate to the operator. Log each review: run, reviewed commit,
