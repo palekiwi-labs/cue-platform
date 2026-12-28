@@ -104,8 +104,76 @@ function writeConfig(root: string, branch: string, context: string, base: string
   must(root, "config", `branch.${branch}.cue-context`, context)
 }
 
+export type RepoContextLookup =
+  | { status: "absent" }
+  | { status: "present"; merge: unknown }
+  | { status: "failed"; error: string }
+
+export type CueRunner = (args: string[], env: NodeJS.ProcessEnv) => { exitCode: number | null; stdout: string; stderr: string }
+
+const REPO_CONTEXT = "repo"
+const CHECKOUT_SCOPE = "repo"
+const MERGE_METHODS = ["direct", "pr"]
+
+function runCue(args: string[], env: NodeJS.ProcessEnv): ReturnType<CueRunner> {
+  const proc = Bun.spawnSync(["cue", ...args], { stdout: "pipe", stderr: "pipe", env, timeout: 10_000 })
+  return { exitCode: proc.exitCode, stdout: proc.stdout.toString(), stderr: proc.stderr.toString() }
+}
+
+/** Finds the context named `repo` in the JSON of `cue context list`. */
+export function parseRepoContext(json: string): RepoContextLookup {
+  const contexts = JSON.parse(json) as { context: string; metadata?: Record<string, unknown> }[]
+  const repo = contexts.find((c) => c.context === REPO_CONTEXT)
+  if (repo === undefined) return { status: "absent" }
+  return { status: "present", merge: repo.metadata?.merge }
+}
+
+/** Looks up the `repo` context of the repository at `root`, store-wide and regardless of CUE_ROOT. */
+export function lookupRepoContext(
+  root: string,
+  env: NodeJS.ProcessEnv = process.env,
+  run: CueRunner = runCue,
+): RepoContextLookup {
+  const { CUE_ROOT: _, ...cueEnv } = { ...process.env, ...env }
+  const args = ["context", "list", "-C", root, "--scope", CHECKOUT_SCOPE, "--no-root", "--archived", "--json"]
+  try {
+    const result = run(args, cueEnv)
+    if (result.exitCode !== 0) return { status: "failed", error: result.stderr.trim() || `exit ${result.exitCode}` }
+    return parseRepoContext(result.stdout)
+  } catch (error) {
+    return { status: "failed", error: String(error) }
+  }
+}
+
+/** Mirrors `metadata.merge` of the `repo` context into `cue.merge` of the shared git config, for the git hooks. */
+export function syncMergeMethod(
+  root: string,
+  env: NodeJS.ProcessEnv = process.env,
+  lookup: typeof lookupRepoContext = lookupRepoContext,
+): void {
+  const result = lookup(root, env)
+  if (result.status === "failed") {
+    process.stderr.write(`cue-worktree: cannot read the repo context, keeping cue.merge: ${result.error}\n`)
+    return
+  }
+  const merge = result.status === "present" ? result.merge : undefined
+  if (typeof merge === "string" && MERGE_METHODS.includes(merge)) {
+    must(root, "config", "--local", "cue.merge", merge)
+    return
+  }
+  if (merge !== undefined) {
+    process.stderr.write(`cue-worktree: invalid metadata.merge '${String(merge)}' in the repo context, unsetting cue.merge\n`)
+  }
+  // The hooks read cue.merge as the declared policy; with none declared in cue, a stale value would enforce a removed one.
+  if (git(root, "config", "--local", "--get", "cue.merge").ok) must(root, "config", "--local", "--unset-all", "cue.merge")
+}
+
 /** Creates or reuses the worktree of `branch`, linked to `context` and tracking origin/<branch>. */
-export function addWorktree(options: AddOptions, env: NodeJS.ProcessEnv = process.env): AddResult {
+export function addWorktree(
+  options: AddOptions,
+  env: NodeJS.ProcessEnv = process.env,
+  lookup: typeof lookupRepoContext = lookupRepoContext,
+): AddResult {
   const { branch, context } = options
   checkContext(context, env)
   if (!git(options.repo, "check-ref-format", "--branch", branch).ok) throw new AddError(`invalid branch name '${branch}'`)
@@ -128,6 +196,7 @@ export function addWorktree(options: AddOptions, env: NodeJS.ProcessEnv = proces
   const existing = existingWorktree(root, branch)
   if (existing !== null) {
     writeConfig(root, branch, context, newBase)
+    syncMergeMethod(root, env, lookup)
     return { path: existing, created: false }
   }
 
@@ -148,5 +217,6 @@ export function addWorktree(options: AddOptions, env: NodeJS.ProcessEnv = proces
     must(root, "worktree", "add", "--no-track", "-b", branch, path, start)
   }
   writeConfig(root, branch, context, newBase)
+  syncMergeMethod(root, env, lookup)
   return { path, created: true }
 }

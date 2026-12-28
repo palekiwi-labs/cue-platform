@@ -2,7 +2,7 @@ import { afterEach, describe, expect, test } from "bun:test"
 import { existsSync, mkdirSync, mkdtempSync, realpathSync, rmSync, writeFileSync } from "node:fs"
 import { tmpdir } from "node:os"
 import { join } from "node:path"
-import { addWorktree } from "./add"
+import { addWorktree, lookupRepoContext, parseRepoContext, syncMergeMethod } from "./add"
 import { main, parseAdd } from "./cli"
 
 const CONTEXT = "acme/app/feature"
@@ -173,6 +173,53 @@ describe("cue-worktree add", () => {
     git(repo, "remote", "set-url", "origin", "/nonexistent")
     const result = addWorktree({ repo, branch: "feat/offline", context: CONTEXT }, env)
     expect(result.created).toBe(true)
+  })
+
+  test("syncs cue.merge from the repo context lookup", () => {
+    const { env, repo } = setup()
+    const repoContextWith = (merge: unknown) => () => ({ status: "present" as const, merge })
+    const absent = () => ({ status: "absent" as const })
+    const result = addWorktree({ repo, branch: "feat/m", context: CONTEXT }, env, repoContextWith("direct"))
+    expect(git(repo, "config", "--local", "--get", "cue.merge")).toBe("direct")
+    expect(config(result.path, "cue.merge")).toBe("direct")
+    addWorktree({ repo, branch: "feat/m", context: CONTEXT }, env, repoContextWith("pr"))
+    expect(config(repo, "cue.merge")).toBe("pr")
+    addWorktree({ repo, branch: "feat/m", context: CONTEXT }, env, () => ({ status: "failed", error: "boom" }))
+    expect(config(repo, "cue.merge")).toBe("pr")
+    addWorktree({ repo, branch: "feat/m", context: CONTEXT }, env, repoContextWith("squash"))
+    expect(config(repo, "cue.merge")).toBeNull()
+    syncMergeMethod(repo, env, repoContextWith("pr"))
+    addWorktree({ repo, branch: "feat/m", context: CONTEXT }, env, repoContextWith(undefined))
+    expect(config(repo, "cue.merge")).toBeNull()
+    syncMergeMethod(repo, env, repoContextWith("pr"))
+    expect(addWorktree({ repo, branch: "feat/n", context: CONTEXT }, env, absent).created).toBe(true)
+    expect(config(repo, "cue.merge")).toBeNull()
+  })
+
+  test("lookupRepoContext ignores CUE_ROOT and reports cue failures", () => {
+    let seen: { args: string[]; env: NodeJS.ProcessEnv } | null = null
+    const result = lookupRepoContext("/r", { CUE_ROOT: "acme/app/feature" }, (args, env) => {
+      seen = { args, env }
+      return { exitCode: 0, stdout: "[]", stderr: "" }
+    })
+    expect(result).toEqual({ status: "absent" })
+    expect(seen!.args).toContain("--no-root")
+    expect(seen!.env.CUE_ROOT).toBeUndefined()
+    const failed = lookupRepoContext("/r", {}, () => ({ exitCode: 1, stdout: "", stderr: "store error" }))
+    expect(failed).toEqual({ status: "failed", error: "store error" })
+    const thrown = lookupRepoContext("/r", {}, () => { throw new Error("ENOENT") })
+    expect(thrown.status).toBe("failed")
+    expect(lookupRepoContext("/r", {}, () => ({ exitCode: 0, stdout: "not json", stderr: "" })).status).toBe("failed")
+  })
+
+  test("parseRepoContext reads cue context list output", () => {
+    const listed = (merge?: string) => JSON.stringify([
+      { context: "projects", scope: "acme/app", archived_at: null, metadata: { title: "Projects", kind: "project" } },
+      { context: "repo", scope: "acme/app", archived_at: null, metadata: { title: "app notes", kind: "reference", ...(merge ? { merge } : {}) } },
+    ])
+    expect(parseRepoContext(listed("pr"))).toEqual({ status: "present", merge: "pr" })
+    expect(parseRepoContext(listed())).toEqual({ status: "present", merge: undefined })
+    expect(parseRepoContext(JSON.stringify([{ context: "projects", scope: "acme/app", metadata: {} }]))).toEqual({ status: "absent" })
   })
 
   test("main exits 2 on usage errors and 1 on refused adds", () => {
