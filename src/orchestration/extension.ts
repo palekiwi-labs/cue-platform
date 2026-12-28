@@ -5,12 +5,12 @@ import { fileURLToPath } from "node:url"
 import type { ExtensionAPI, ExtensionContext } from "@earendil-works/pi-coding-agent"
 import { Type } from "typebox"
 import { currentProject } from "../pi/lib/session-project"
-import { formatEvents, formatSummary, RoleFollower } from "./coordinator"
+import { formatEvents, formatSummary, sessionFilters, SessionFollowing } from "./coordinator"
 import { natsSettings, openOrchestration, type Orchestration } from "./infra"
 import { stateRoot, type LaunchConfig } from "./launch"
-import { listRecords } from "./records"
-import { sanitizeRole, type ThreadRecord, type TurnEndedEvent } from "./schema"
-import { cancelTurn, createThread, listThreads, sendTurn, type ThreadOps, type ThreadReadOps } from "./threads"
+import { readRecord } from "./records"
+import { isTaskAddress, sanitizeRole, taskFilter, threadIdFor, type ThreadRecord } from "./schema"
+import { cancelTurn, createThread, endIfVanished, listThreads, sendTurn, type ThreadOps, type ThreadReadOps } from "./threads"
 
 export const THREAD_EVENTS_TYPE = "cue-thread-events"
 
@@ -42,18 +42,25 @@ function roleFor(ctx: ExtensionContext): string | undefined {
   return project ? sanitizeRole(project) : undefined
 }
 
-function formatThread(r: ThreadRecord): string {
-  const head = `${r.id}  ${r.state}  turns ${r.turns}  session ${r.session}  ${r.task}`
+function formatThread(r: ThreadRecord, followed: boolean): string {
+  const head = `${followed ? "* " : ""}${r.id}  ${r.state}  turns ${r.turns}  session ${r.session}  ${r.task}`
   const last = r.last ? `\n  last: ${r.last.outcome}${r.last.note ? `: ${r.last.note}` : ""}` : ""
   return `${head}\n  branch: ${r.branch}\n  worktree: ${r.cwd}${last}`
 }
 
+function sessionIdFor(ctx: ExtensionContext): string {
+  if (!ctx.sessionManager.getSessionFile()) {
+    throw new Error("this session is ephemeral: a thread subscription needs a session that can be resumed")
+  }
+  return ctx.sessionManager.getSessionId()
+}
+
 export function registerThreadOrchestration(pi: ExtensionAPI): void {
+  // Thread turns are pi sessions too; they must never take events.
+  if (process.env.CUE_THREAD_ID) return
+
   let orch: Orchestration | undefined
   let opening: Promise<Orchestration> | undefined
-  let follower: RoleFollower | undefined
-  let following: Promise<string> | undefined
-  let tasks = new Map<string, string>()
 
   const open = async (): Promise<Orchestration> => {
     if (orch) return orch
@@ -64,52 +71,27 @@ export function registerThreadOrchestration(pi: ExtensionAPI): void {
   const ops = async (): Promise<ThreadOps> => ({ orch: await open(), config: launchConfig() })
   const readOps = async (): Promise<ThreadReadOps> => ({ orch: await open() })
 
-  const deliver = async (events: TurnEndedEvent[]) => {
-    const o = await open()
-    for (const r of await listRecords(o.kv)) tasks.set(r.id, r.task)
+  const following = new SessionFollowing(open, (events) => {
     pi.sendMessage(
-      { customType: THREAD_EVENTS_TYPE, content: formatEvents(events, tasks), display: true, details: { events } },
+      { customType: THREAD_EVENTS_TYPE, content: formatEvents(events), display: true, details: { events } },
       { triggerTurn: true, deliverAs: "followUp" },
     )
-  }
+  })
 
-  const switchFollower = async (role: string): Promise<string> => {
-    await follower?.stop()
-    follower = undefined
-    const next = new RoleFollower(await open(), role, deliver)
-    await next.start()
-    follower = next
-    return role
-  }
-
-  const follow = async (ctx: ExtensionContext): Promise<string> => {
-    const role = roleFor(ctx)
-    if (!role) throw new Error("this session is not a coordinator: it has no project")
-    if (follower?.role === role) return role
-    following ??= switchFollower(role).finally(() => (following = undefined))
-    return following
-  }
-
-  pi.on("session_start", async (event, ctx) => {
-    if (!roleFor(ctx)) return
+  pi.on("session_start", async (_event, ctx) => {
     try {
-      const role = await follow(ctx)
-      if (event.reason !== "startup" && event.reason !== "new" && event.reason !== "resume") return
-      const summary = formatSummary(await listThreads(await readOps(), role))
+      const filters = await following.switchTo(ctx.sessionManager.getSessionId())
+      if (!filters?.length) return
+      const records = await listThreads(await readOps())
+      const summary = formatSummary(records.filter((r) => filters.includes(taskFilter(r.task))))
       if (summary) pi.sendMessage({ customType: THREAD_EVENTS_TYPE, content: summary, display: true }, { deliverAs: "nextTurn" })
     } catch (error) {
       if (ctx.hasUI) ctx.ui.notify(`thread orchestration: ${(error as Error).message}`, "warning")
     }
   })
 
-  pi.on("before_agent_start", async (_event, ctx) => {
-    if (!roleFor(ctx) || follower?.role === roleFor(ctx)) return
-    await follow(ctx).catch(() => undefined)
-  })
-
   pi.on("session_shutdown", async () => {
-    await follower?.stop()
-    follower = undefined
+    await following.stop()
     await orch?.close().catch(() => undefined)
     orch = undefined
   })
@@ -122,8 +104,9 @@ export function registerThreadOrchestration(pi: ExtensionAPI): void {
     description:
       "Start the thread of a task: a persistent headless pi session working on the " +
       "task in an existing git worktree, running its first turn now as a systemd " +
-      "unit. A task has one thread; a second start is refused. When the turn ends, " +
-      "this session receives a message with the outcome; do not poll.",
+      "unit. A task has one thread; a second start is refused. This session is " +
+      "subscribed to the task: when a turn ends it receives a message with the " +
+      "outcome; do not poll.",
     parameters: Type.Object({
       task: Type.String({ description: "Canonical task address <org>/<repo>/<context>/task/<name>.md." }),
       worktree: Type.String({ description: "Root of an existing git worktree, created with cue-worktree add." }),
@@ -131,16 +114,24 @@ export function registerThreadOrchestration(pi: ExtensionAPI): void {
       timeoutSec: Type.Optional(Type.Integer({ minimum: 1, description: "Runtime limit of the turn. Default 3600." })),
     }),
     async execute(_id, args, _signal, _update, ctx) {
-      const role = await follow(ctx)
-      const { record, runId } = await createThread(await ops(), {
-        role,
-        task: args.task,
-        worktree: args.worktree,
-        prompt: args.prompt,
-        timeoutSec: args.timeoutSec,
-      })
-      tasks.set(record.id, record.task)
-      return textResult(`Thread ${record.id} started (run ${runId}) on branch ${record.branch} in ${record.cwd}.`)
+      const role = roleFor(ctx)
+      if (!role) throw new Error("this session is not a coordinator: it has no project")
+      if (!isTaskAddress(args.task)) throw new Error(`not a task address: ${args.task}`)
+      const sessionId = sessionIdFor(ctx)
+      const added = await following.subscribe(sessionId, args.task)
+      try {
+        const { record, runId } = await createThread(await ops(), {
+          role,
+          task: args.task,
+          worktree: args.worktree,
+          prompt: args.prompt,
+          timeoutSec: args.timeoutSec,
+        })
+        return textResult(`Thread ${record.id} started (run ${runId}) on branch ${record.branch} in ${record.cwd}.`)
+      } catch (error) {
+        if (added) await following.unsubscribe(sessionId, args.task).catch(() => undefined)
+        throw error
+      }
     },
   })
 
@@ -156,8 +147,7 @@ export function registerThreadOrchestration(pi: ExtensionAPI): void {
       ),
       timeoutSec: Type.Optional(Type.Integer({ minimum: 1, description: "Runtime limit of the turn. Default 3600." })),
     }),
-    async execute(_id, args, _signal, _update, ctx) {
-      await follow(ctx)
+    async execute(_id, args) {
       const { runId } = await sendTurn(await ops(), args.thread, args.prompt, { timeoutSec: args.timeoutSec, fresh: args.fresh })
       return textResult(`Thread ${args.thread}: turn ${runId} started.`)
     },
@@ -174,15 +164,49 @@ export function registerThreadOrchestration(pi: ExtensionAPI): void {
   })
 
   pi.registerTool({
+    name: "thread_subscribe",
+    label: "thread subscribe",
+    description:
+      "Follow a task's thread from this session: every turn that ends afterwards " +
+      "wakes this session with its outcome. Returns the thread's current state and last outcome.",
+    parameters: Type.Object({ task: Type.String({ description: "Canonical task address." }) }),
+    async execute(_id, args, _signal, _update, ctx) {
+      if (!isTaskAddress(args.task)) throw new Error(`not a task address: ${args.task}`)
+      await following.subscribe(sessionIdFor(ctx), args.task)
+      const current = await readRecord((await open()).kv, threadIdFor(args.task))
+      if (!current) return textResult(`Subscribed to ${args.task}; it has no thread yet.`)
+      const vanished = await endIfVanished(await readOps(), current.record)
+      const record = (await readRecord((await open()).kv, current.record.id))?.record ?? current.record
+      if (record.last) following.current?.markDelivered(record.last.runId)
+      if (vanished) following.current?.markDelivered(vanished.runId)
+      return textResult(`Subscribed to ${args.task}.\n${formatThread(record, true)}`)
+    },
+  })
+
+  pi.registerTool({
+    name: "thread_unsubscribe",
+    label: "thread unsubscribe",
+    description: "Stop following a task's thread from this session.",
+    parameters: Type.Object({ task: Type.String({ description: "Canonical task address." }) }),
+    async execute(_id, args, _signal, _update, ctx) {
+      const rest = await following.unsubscribe(ctx.sessionManager.getSessionId(), args.task)
+      return textResult(`Unsubscribed from ${args.task}; following ${rest?.length ?? 0} task(s).`)
+    },
+  })
+
+  pi.registerTool({
     name: "thread_list",
     label: "thread list",
-    description: "List this coordinator's threads with task, branch, worktree, state and last outcome.",
+    description:
+      "List threads with task, branch, worktree, state and last outcome; those this " +
+      "session follows are marked. A session with a project lists the project's threads.",
     parameters: Type.Object({}),
     async execute(_id, _args, _signal, _update, ctx) {
-      const role = roleFor(ctx)
-      if (!role) return textResult("This session is not a coordinator: it has no project.")
-      const records = await listThreads(await readOps(), role)
-      return textResult(records.length ? records.map(formatThread).join("\n") : "No threads.")
+      const filters = (await sessionFilters(await open(), ctx.sessionManager.getSessionId())) ?? []
+      const records = await listThreads(await readOps(), roleFor(ctx))
+      return textResult(
+        records.length ? records.map((r) => formatThread(r, filters.includes(taskFilter(r.task)))).join("\n") : "No threads.",
+      )
     },
   })
 }

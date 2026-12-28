@@ -10,7 +10,7 @@ import {
 } from "@nats-io/jetstream"
 import { Kvm, type KV } from "@nats-io/kv"
 import { resolveNatsUrl } from "../nats/client"
-import { THREAD_BUCKET, TURN_STREAM, TURN_SUBJECT_ROOT } from "./schema"
+import { THREAD_BUCKET, THREAD_SUBJECT_ROOT, TURN_STREAM } from "./schema"
 
 export interface NatsSettings {
   url: string
@@ -40,7 +40,7 @@ export async function ensureTurnStream(nc: NatsConnection, domain: string | unde
   const jsm = await jetstreamManager(nc, jsOpts(domain))
   const config: Partial<StreamConfig> & { name: string } = {
     name: TURN_STREAM,
-    subjects: [`${TURN_SUBJECT_ROOT}.>`],
+    subjects: [`${THREAD_SUBJECT_ROOT}.>`],
     storage: StorageType.File,
     max_age: nanos(30 * 24 * 60 * 60 * 1_000),
     // Longer than any retry of a turn-ended publish, so a republished event is dropped.

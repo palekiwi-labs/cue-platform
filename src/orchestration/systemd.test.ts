@@ -56,7 +56,7 @@ describe.skipIf(!enabled)("turn units under systemd", () => {
 
   // nth: position of the wanted turn-ended event in this thread's stream, from 0.
   async function ended(threadId: string, nth = 0): Promise<TurnEndedEvent> {
-    const consumer = await turnConsumer(orch, role, threadId)
+    const consumer = await turnConsumer(orch, (await readRecord(orch.kv, threadId))!.record.task)
     for (let i = 0; ; i++) {
       const msg = await consumer.next({ expires: 20_000 })
       if (!msg) throw new Error("no turn-ended event")
@@ -105,7 +105,7 @@ describe.skipIf(!enabled)("turn units under systemd", () => {
     await waitFor(async () => (await readRecord(orch.kv, id))!.record.state === "idle", 5_000)
     await sendTurn(ops, id, "done")
     expect((await ended(id, 1)).outcome).toBe("done")
-    expect((await readRecord(orch.kv, id))!.record.turns).toBe(2)
+    await waitFor(async () => (await readRecord(orch.kv, id))!.record.turns === 2, 5_000)
   }, 40_000)
 
   test("a fresh send runs the next turn in a new session", async () => {
@@ -117,7 +117,7 @@ describe.skipIf(!enabled)("turn units under systemd", () => {
     const event = await ended(id, 1)
     expect(event.outcome).toBe("done")
     expect(event.session).toBe(2)
-    expect((await readRecord(orch.kv, id))!.record.last?.session).toBe(2)
+    await waitFor(async () => (await readRecord(orch.kv, id))!.record.last?.session === 2, 5_000)
   }, 40_000)
 
   test("killing the unit is a crash ended by the hook", async () => {
