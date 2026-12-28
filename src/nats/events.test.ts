@@ -54,11 +54,12 @@ describe("identity sources", () => {
     expect(agentNameOf({})).toBeUndefined()
   })
 
-  test("context title prefers title, falls back to description", () => {
+  test("context title reads metadata.title, falls back to metadata.description", () => {
     expect(contextTitleOf("---\nmetadata:\n  title: Controller design\n  description: d\n---\nbody")).toBe("Controller design")
     expect(contextTitleOf("---\nmetadata:\n  kind: work\n  description: 'It''s the desc'\n---\n")).toBe("It's the desc")
     expect(contextTitleOf('---\nmetadata:\n  title: "Quoted: yes"\n---\n')).toBe("Quoted: yes")
     expect(contextTitleOf("---\nmetadata:\n  title:\n  description: fallback\n---\n")).toBe("fallback")
+    expect(contextTitleOf("---\nmetadata:\n  title: \"  \"\n  description: fallback\n---\n")).toBe("fallback")
     expect(contextTitleOf("---\ntitle: legacy top level\n---\n")).toBeUndefined()
     expect(contextTitleOf("---\nmetadata:\n  kind: work\n---\ntitle: not frontmatter\n")).toBeUndefined()
     expect(contextTitleOf("title: no frontmatter")).toBeUndefined()

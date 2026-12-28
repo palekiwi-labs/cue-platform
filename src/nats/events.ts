@@ -1,4 +1,5 @@
 import { parseMetadataField } from "../pi/lib/store-fields"
+
 export const SCHEMA_VERSION = 1
 export const EVENT_STREAM = "AGENT_EVENTS"
 export const REGISTRY_BUCKET = "agents"
@@ -88,8 +89,9 @@ export function agentNameOf(env: NodeJS.ProcessEnv): string | undefined {
  * back to `metadata.description`.
  */
 export function contextTitleOf(markdown: string): string | undefined {
-  const title = parseMetadataField(markdown, "title") ?? parseMetadataField(markdown, "description")
-  return title ? truncate(title.replace(/\s+/g, " ").trim(), INPUT_PREVIEW_CHARS) : undefined
+  const clean = (v: string | undefined) => v?.replace(/\s+/g, " ").trim() || undefined
+  const title = clean(parseMetadataField(markdown, "title")) ?? clean(parseMetadataField(markdown, "description"))
+  return title ? truncate(title, INPUT_PREVIEW_CHARS) : undefined
 }
 
 /** Make an arbitrary id usable as a single NATS subject token and KV key. */

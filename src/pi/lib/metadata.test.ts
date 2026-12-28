@@ -27,6 +27,12 @@ describe("meta", () => {
     expect(meta({ metadata: { kind: ["a"] } }, "kind")).toBeUndefined()
     expect(meta(undefined, "kind")).toBeUndefined()
   })
+
+  test("renders number and boolean values as strings", () => {
+    const row = { metadata: { priority: 1, flag: true } }
+    expect(meta(row, "priority")).toBe("1")
+    expect(meta(row, "flag")).toBe("true")
+  })
 })
 
 describe("defaultMetadataFlags", () => {
@@ -36,11 +42,4 @@ describe("defaultMetadataFlags", () => {
     expect(defaultMetadataFlags("note")).toEqual(["-f", "status=open"])
     expect(defaultMetadataFlags("trace")).toEqual([])
   })
-})
-
-test("meta renders number and boolean values as strings and skips lists", () => {
-  const row = { metadata: { priority: 1, flag: true, tags: ["a"] } }
-  expect(meta(row, "priority")).toBe("1")
-  expect(meta(row, "flag")).toBe("true")
-  expect(meta(row, "tags")).toBeUndefined()
 })
