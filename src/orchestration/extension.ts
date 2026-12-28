@@ -9,7 +9,7 @@ import { formatEvents, formatSummary, sessionFilters, SessionFollowController } 
 import { natsSettings, openOrchestration, type Orchestration } from "./infra"
 import { stateRoot, type LaunchConfig } from "./launch"
 import { readRecord } from "./records"
-import { isTaskAddress, sanitizeRole, taskFilter, threadIdFor, type ThreadRecord } from "./schema"
+import { isTaskAddress, sanitizeToken, taskFilter, threadIdFor, type ThreadRecord } from "./schema"
 import { cancelTurn, createThread, endIfVanished, listThreads, sendTurn, type ThreadOps, type ThreadReadOps } from "./threads"
 
 export const THREAD_EVENTS_TYPE = "cue-thread-events"
@@ -37,9 +37,9 @@ export function launchConfig(env: NodeJS.ProcessEnv = process.env): LaunchConfig
 }
 
 function roleFor(ctx: ExtensionContext): string | undefined {
-  if (process.env.CUE_COORDINATOR_ROLE) return sanitizeRole(process.env.CUE_COORDINATOR_ROLE)
+  if (process.env.CUE_COORDINATOR_ROLE) return sanitizeToken(process.env.CUE_COORDINATOR_ROLE)
   const project = currentProject(ctx.sessionManager.getBranch())
-  return project ? sanitizeRole(project) : undefined
+  return project ? sanitizeToken(project) : undefined
 }
 
 function formatThread(r: ThreadRecord, followed: boolean): string {
@@ -176,11 +176,11 @@ export function registerThreadOrchestration(pi: ExtensionAPI): void {
       const kv = (await open()).kv
       const stored = await readRecord(kv, threadIdFor(args.task))
       if (!stored) return textResult(`Subscribed to ${args.task}; it has no thread yet.`)
-      const vanished = await endIfVanished(await readOps(), stored.record)
+      const vanishedEvent = await endIfVanished(await readOps(), stored.record)
       const record = (await readRecord(kv, stored.record.id))?.record ?? stored.record
       // The outcome shown in this result must not arrive again as an event.
       if (record.last) following.current?.markDelivered(record.last.runId)
-      if (vanished) following.current?.markDelivered(vanished.runId)
+      if (vanishedEvent) following.current?.markDelivered(vanishedEvent.runId)
       return textResult(`Subscribed to ${args.task}.\n${formatThread(record, true)}`)
     },
   })
@@ -191,7 +191,8 @@ export function registerThreadOrchestration(pi: ExtensionAPI): void {
     description: "Stop following a task's thread from this session.",
     parameters: Type.Object({ task: Type.String({ description: "Canonical task address." }) }),
     async execute(_id, args, _signal, _update, ctx) {
-      const rest = await following.unsubscribe(ctx.sessionManager.getSessionId(), args.task)
+      if (!isTaskAddress(args.task)) throw new Error(`not a task address: ${args.task}`)
+      const rest = await following.unsubscribe(sessionIdFor(ctx), args.task)
       return textResult(`Unsubscribed from ${args.task}; following ${rest?.length ?? 0} task(s).`)
     },
   })

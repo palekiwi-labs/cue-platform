@@ -70,7 +70,7 @@ export function isToken(value: string): boolean {
   return TOKEN.test(value)
 }
 
-export function sanitizeRole(project: string): string {
+export function sanitizeToken(project: string): string {
   return project.replace(/[^A-Za-z0-9_-]+/g, "_")
 }
 
@@ -80,6 +80,7 @@ function base64urlToken(value: string): string {
 
 /** Subject prefix of one task: base64url tokens, since addresses may contain dots. */
 export function taskSubjectPrefix(task: string): string {
+  // <org>/<repo>/<context>/task/<name>.md: the name is everything after the type segment.
   const name = task.split("/").slice(4).join("/").replace(/\.md$/, "")
   return `${THREAD_SUBJECT_ROOT}.${base64urlToken(taskContext(task))}.${base64urlToken(name)}`
 }
@@ -93,7 +94,7 @@ export function taskFilter(task: string): string {
 }
 
 export function sessionConsumerName(sessionId: string): string {
-  return `sess_${sanitizeRole(sessionId)}`
+  return `sess_${sanitizeToken(sessionId)}`
 }
 
 export function unitName(threadId: string, runId: string): string {

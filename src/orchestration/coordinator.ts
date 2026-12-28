@@ -128,7 +128,7 @@ export class SessionFollower {
   private flushing: Promise<void> = Promise.resolve()
   private loop: Promise<void> | undefined
   private delivered = new Set<string>()
-  private since: Record<string, string> = {}
+  private consumer: Consumer | undefined
   private batch: { stop(): void } | undefined
 
   constructor(
@@ -139,16 +139,17 @@ export class SessionFollower {
     private readonly debounceMs = 1_500,
   ) {}
 
-  private consumer: Consumer | undefined
-
-  /** Acks and drops messages from before their task's subscription. */
+  /**
+   * Acks and drops messages from before their task's subscription. The
+   * metadata is read on every flush, since a task may have been subscribed
+   * again with a later sequence while this follower runs.
+   */
   private async dropOlder(msgs: JsMsg[]): Promise<JsMsg[]> {
+    const metadata = this.consumer ? ((await this.consumer.info()).config.metadata ?? {}) : {}
+    // A subject is <task prefix>.<event>; its task filter is <task prefix>.*.
     const keyOf = (msg: JsMsg) => sinceKey(`${msg.subject.slice(0, msg.subject.lastIndexOf("."))}.*`)
-    if (msgs.some((msg) => this.since[keyOf(msg)] === undefined) && this.consumer) {
-      this.since = (await this.consumer.info()).config.metadata ?? {}
-    }
     return msgs.filter((msg) => {
-      const since = this.since[keyOf(msg)]
+      const since = metadata[keyOf(msg)]
       if (since === undefined || msg.seq > Number(since)) return true
       msg.ack()
       return false

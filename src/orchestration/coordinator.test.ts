@@ -106,6 +106,23 @@ describe.skipIf(!natsServerBin)("session subscriptions", () => {
     expect(got.map((e) => e.runId)).toEqual([`new-${s}`])
   }, 20_000)
 
+  test("a task subscribed again while the follower runs skips events from before", async () => {
+    const s = newSession()
+    const [keep, again] = [uniqueTask(), uniqueTask()]
+    await subscribeTask(orch, s, keep)
+    await subscribeTask(orch, s, again)
+    const got: TurnEndedEvent[] = []
+    const f = await follow(s, got)
+    await unsubscribeTask(orch, s, again)
+    await publishWithRetry(orch.js, event(again, `gap-${s}`))
+    await subscribeTask(orch, s, again)
+    await publishWithRetry(orch.js, event(again, `after-${s}`))
+    await waitFor(() => got.length >= 1, 10_000)
+    await Bun.sleep(500)
+    await f.stop()
+    expect(got.map((e) => e.runId)).toEqual([`after-${s}`])
+  }, 20_000)
+
   test("four threads ending together are delivered as one injection", async () => {
     const s = newSession()
     const tasks = [uniqueTask(), uniqueTask(), uniqueTask(), uniqueTask()]
