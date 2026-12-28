@@ -2133,7 +2133,7 @@ export class CueBrowser implements Component {
   /** One non-task artifact: type, name and ref mark, with status (or age) right-aligned. */
   private artifactRowText(a: StoreArtifact, width: number, viaRef: boolean, now?: number): string {
     const t = this.theme
-    const status = a.type === "task" && now !== undefined ? meta(a.frontmatter, "status") ?? "" : ""
+    const status = a.type === "task" && now !== undefined ? (meta(a.frontmatter, "status") ?? "") : ""
     const age = now !== undefined ? t.fg("muted", relativeAge(createdAt(a), now).padStart(4)) : ""
     const right = [status ? t.fg((STATUS_COLORS[status] ?? "muted") as Parameters<Theme["fg"]>[0], status) : "", age]
       .filter(Boolean).join(" ")

@@ -8,9 +8,8 @@ description: |
 
 # Project Coordinator
 
-This session coordinates a project: a context with `metadata.kind`
-`project`,
-named by `project:` in `<cue-session-state>`. The project is that
+This session coordinates a project: a context whose `metadata.kind`
+is `project`, named by `project:` in `<cue-session-state>`. The project is that
 context and its subtree; a descendant that is itself a project owns its
 own subtree. The session stays the project's coordinator after it links
 a member context or sets a task in one, so the session's context may be

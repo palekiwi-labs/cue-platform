@@ -38,3 +38,14 @@ describe("parseMetadataField", () => {
     expect(parseMetadataField("---\r\nmetadata:\r\n  kind: build\r\n---\r\n", "kind")).toBe("build")
   })
 })
+
+describe("parseMetadataField block scalars", () => {
+  const doc = "---\nmetadata:\n  description: |-\n    kind: project\n    more\n  status: open\n---\n"
+  test("keys inside block-scalar content do not match", () => {
+    expect(parseMetadataField(doc, "kind")).toBeUndefined()
+  })
+  test("a block-scalar value is returned as its text", () => {
+    expect(parseMetadataField(doc, "description")).toBe("kind: project\nmore")
+    expect(parseMetadataField(doc, "status")).toBe("open")
+  })
+})

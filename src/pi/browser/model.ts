@@ -70,6 +70,7 @@ export function parseContextTree(stdout: string): ContextRow[] {
     const slug = str(n?.context)
     const scope = str(n?.scope)
     if (!slug || !scope) return
+    const kind = meta(n, "kind")
     out.push({
       address: `${scope}/${slug}`,
       scope,
@@ -78,7 +79,7 @@ export function parseContextTree(stdout: string): ContextRow[] {
       lastLoggedAt: num(n.last_logged_at),
       createdAt: num(n.created_at),
       archivedAt: num(n.archived_at),
-      ...(meta(n, "kind") ? { kind: meta(n, "kind")! } : {}),
+      ...(kind ? { kind } : {}),
       path: str(n.path) ?? "",
       depth,
       connectors,

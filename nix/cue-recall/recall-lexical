@@ -131,14 +131,17 @@ def parse_yaml(src):
 
     for line in lines:
         if mode == "block":
+            # Block lines sit deeper than their key: four spaces under
+            # metadata, one at top level.
             indent = 4 if mkey is not None else 1
             if line.startswith(" " * indent) or line.startswith("\t") or not line.strip():
                 buf.append(line.strip())
                 continue
             flush()
             mode, mkey = None, None
-        if meta is not None:
-            m = re.match(r"^\s+([A-Za-z_][\w-]*):\s*(.*)$", line)
+        if meta is not None and (line.startswith((" ", "\t"))
+                                 or not line.strip()):
+            m = re.match(r"^  ([A-Za-z_][\w-]*):\s*(.*)$", line)
             if m:
                 mkey, val = m.group(1), m.group(2)
                 if val in ("|", ">", "|-", ">-", "|+", ">+"):
@@ -146,8 +149,8 @@ def parse_yaml(src):
                 else:
                     meta[mkey] = _unquote(val)
                     mkey = None
-                continue
-            meta = None
+            continue
+        meta = None
         m = re.match(r"^([A-Za-z_][\w-]*):\s*(.*)$", line)
         if m:
             key, val = m.group(1), m.group(2)

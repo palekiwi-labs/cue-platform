@@ -87,6 +87,7 @@ describe("projects", () => {
       { context: "proj", scope: "org/repo", metadata: { kind: "project" }, children: [
         { context: "member", scope: "org/repo", children: [] },
       ] },
+      // A top-level kind is not read; only metadata.kind marks a project.
       { context: "other", scope: "org/repo", kind: "project", children: [] },
     ],
   }] }))

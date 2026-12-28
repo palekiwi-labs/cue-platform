@@ -30,6 +30,7 @@
     "@nats-io/jetstream": "3.4.0",
     "@nats-io/kv": "3.4.0",
     "@nats-io/transport-node": "^3.4.0",
-    "gpt-tokenizer": "^4.1.2"
+    "gpt-tokenizer": "^4.1.2",
+    "yaml": "2.9.0"
   }
 }
